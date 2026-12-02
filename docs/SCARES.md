@@ -93,3 +93,23 @@ All of these respect the game's own rules (`rule_entities`, `rule_sounds`). None
 
 Proposed builds (one per test): **3** = 1, 2, 3, 5. **4** = stalker, switch flip, power cut. **5** = thrown object,
 knock, email. **6** = HUNT. **7** = Discord bot.
+
+# Research 2: Paranormal Activity (2026-12-02, after 1.6.0)
+
+Online search (Wikipedia, TV Tropes, WatchMojo, Kotaku, Looper on the Paranormal Activity films). The films' recurring
+events: doors moving a few inches or slamming, footsteps in sprinkled powder, sheets pulled off a sleeper, a
+chandelier swinging by itself (PA1) or falling (PA4), every kitchen cabinet bursting open at once (PA2, done as
+scare 25), kitchenware thrown, pool equipment acting up, a low bass rumble before something happens, lights coming on in
+an empty room, water and appliances turning on by themselves, keys and small things falling (done as scare 21).
+
+Checked against the dumps:
+
+| Idea | Game support | Verdict |
+|---|---|---|
+| Water turns on by itself (sink, shower, outdoor tap) | `sink_C.isOn` + `updIsOn()`; `prop_shower_C.running_cold` + `updWater()` (only when `useType == 0`); `faucet_C.active` + `upd()`. These are the same toggles the player's use action flips (minus its 2D click sound) | **Build next (26 "water")**: one tap within 20 m that is off turns on; stays on until the player turns it off; PANIC/mod off turns back off only the ones Haunt turned on |
+| A light comes on in a dark, empty room | the game's room switches (same code as scares 10/18, other direction) | **Build next (27 "light on")**: one switched-off room 8-25 m away switches on, never the player's own room |
+| A door creeps open a few inches, no slam | `prop_swinger_C` (1.6.0 code) with a small push | **After 1.6.0's door pushes are proven in the headset** (28 "creak") |
+| Low bass rumble before a scare | `newdroneLoop_distant`, `signal_bassechos1_low` (game sounds) | Optional "build-up" for bigger scares; needs a listen test first |
+| Chandelier swinging / falling | `ceilingLamp_hanging` has no physics | No |
+| Sheets pulled off / footprints in powder | scares never run while sleeping; no footprint decal class | No |
+| Pots and pans flying | already scare 12 (throw) | Done |
