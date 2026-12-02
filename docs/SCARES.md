@@ -22,7 +22,7 @@
 
 | 16 | soundboard | 1 | 2 s | Discord only: a friend's soundboard sound from a random spot, follows your head |
 | 17 | voice | 2 | 20 s | Discord only: a friend's `/voice` clip (first 10 s) from a random spot |
-| 18 | lights_out | 4 | 180 s | Every lit room with a wall switch within the reach (default 30 m, Haunt > Scare types > More > Even more) gets its switch flipped off with the game's own switch (click, switch flips). Stays off until you switch it back on |
+| 18 | lights_out | 4 | 180 s | Every lit room with a wall switch within the reach (default 30 m, Haunt > Scare types > More scare types > Scare types 18-20 > Scare 18 reach) gets its switch flipped off with the game's own switch (click, switch flips). Stays off until you switch it back on |
 | 19 | trip | 8 | 600 s | You fall over with the game's own ragdoll (like the ragdoll key) and get up after 4-7 s. Never when sitting, driving, on a ladder, climbing, in water, in a menu/screen, asleep, or with no ground within 2 m around you (drop edge). No damage. Never in random mode. PANIC gets you up |
 | 20 | flashlight_flicker | 2 | 45 s | Your flashlight blinks / blacks out in the Flicker page's style, then is exactly as the game has it. Only when the flashlight is on |
 
