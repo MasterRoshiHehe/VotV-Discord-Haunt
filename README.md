@@ -39,9 +39,9 @@ times. Every scare is time-limited, never hurts you, never touches story events 
 The game mod is installed with r2modman, the usual mod manager for this game. No .exe from this project is needed.
 
 1. Install [r2modman](https://thunderstore.io/package/ebkr/r2modman/), pick Voices of the Void, make a profile.
-2. In r2modman: *Online*, search **Haunt**, *Download*. Or, if it isn't on Thunderstore yet, download
-   `VotV_Haunt-<version>.zip` from this project's [Releases](../../releases) page and use *Settings > Import local
-   mod*. r2modman also installs its one dependency, `unreal_shimloader` (UE4SS), and shows mod updates by itself.
+2. Download `VotV_Haunt-<version>.zip` from this project's [Releases](../../releases) page. In r2modman:
+   *Settings > Import local mod*, pick that zip. (Haunt isn't on Thunderstore yet, so searching for it in r2modman
+   finds nothing.) r2modman also installs its one dependency, `unreal_shimloader` (UE4SS).
 3. Press **Start modded**. In game, F7 opens the Haunt menu: turn **Haunt mod** on.
 
 Only if you want friends to scare you through Discord: download `HauntBot-<version>.zip` from
