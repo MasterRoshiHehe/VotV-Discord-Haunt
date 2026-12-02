@@ -20,7 +20,7 @@ Nobody types anyone else's name. Each HauntBot adds its own name to the player c
 
 ## Using it
 
-- `/scare type:<scare> player:<name or everyone>`. Only that player's game reacts; with *everyone*, every player whose
+- `/spook` or `/scare` `type:<scare> player:<name or everyone>`. Only that player's game reacts; with *everyone*, every player whose
   HauntBot is running does. Each answer starts with `[name]`.
 - `/haunt-panel player:<name or everyone>` posts a button panel for that player (or for everyone).
 - `/voice`, `/haunt-status` and `/haunt-panic` have the same player option (empty = everyone for status and panic).

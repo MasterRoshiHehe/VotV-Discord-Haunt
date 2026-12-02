@@ -74,7 +74,7 @@ screen (terminal, keypad, mini game).
 
 Setup for the host and friends: [docs/DISCORD-SETUP.md](docs/DISCORD-SETUP.md). In short: make your own Discord
 bot (5 minutes, free), start `HauntBot.exe`, paste the token once, give friends a role named **Haunter**.
-Friends then use `/scare` or the button panel; only they see the answer.
+Friends then use `/spook` (smaller scares) or `/scare` (the big ones), or the button panel; only they see the answer.
 
 Several players at once, one bot: [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 

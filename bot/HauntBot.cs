@@ -625,8 +625,10 @@ static class HauntBot
         lock (guildNames) guildNames[gid] = gname;
         if (priceThread == null) { priceThread = new Thread(PriceLoop) { IsBackground = true, Name = "scare prices" }; priceThread.Start(); }
         var cmds = new object[] {
-            new Dictionary<string, object> { { "name", "scare" }, { "description", "Scare the player (needs the " + roleName + " role)" }, { "type", 1 },
-                { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare (type to search, cheapest first)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } }, multi ? PlayerOption(true) : null, DelayOption()) } },
+            new Dictionary<string, object> { { "name", "spook" }, { "description", "Smaller scares, cheapest first (needs the " + roleName + " role)" }, { "type", 1 },
+                { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare (cheapest first, type to search)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } }, multi ? PlayerOption(true) : null, DelayOption()) } },
+            new Dictionary<string, object> { { "name", "scare" }, { "description", "The big scares that don't fit in /spook (needs the " + roleName + " role)" }, { "type", 1 },
+                { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare (type to search)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } }, multi ? PlayerOption(true) : null, DelayOption()) } },
             new Dictionary<string, object> { { "name", "voice" }, { "description", "Your voice clip plays in the player's game from a random spot (needs the " + roleName + " role)" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "clip" }, { "description", "Audio file (mp3, wav, m4a), first seconds are played" }, { "type", 11 }, { "required", true } }, multi ? PlayerOption(true) : null, DelayOption()) } },
             new Dictionary<string, object> { { "name", "haunt-email" }, { "description", "Send the player an in-game email with your own words (needs the " + roleName + " role)" }, { "type", 1 },
@@ -639,7 +641,7 @@ static class HauntBot
             new Dictionary<string, object> { { "name", "haunt-panic" }, { "description", "Stop everything and turn the Haunt mod off (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(false) : null) } },
         };
         Http("PUT", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", Json.Serialize(cmds), true);
-        Log("Server '" + gname + "': commands /scare /voice /haunt-email /haunt-cancel /haunt-status /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
+        Log("Server '" + gname + "': commands /spook /scare /voice /haunt-email /haunt-cancel /haunt-status /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
             (haunterRole.ContainsKey(gid) ? "'" + roleName + "' role found." : "No role named '" + roleName + "' yet: create it and give it to the friends who may scare you (admins always can)."));
     }
 
@@ -682,7 +684,13 @@ static class HauntBot
             string q = (Opt(data, "type") ?? "").Trim();
             var all = PricedScares(Prices());
             var hits = all.Where(x => q == "" || x[1].IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 || x[0].IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
-            if (q == "") { hits.RemoveAll(x => x[0] == "random"); hits.Insert(0, all.First(x => x[0] == "random")); }   // random first, the most expensive drop off the end (typing finds them)
+            if (q == "")
+            {
+                // /spook: Random + the 24 cheapest; /scare: the rest (Discord shows at most 25). Typing searches all of them.
+                hits.RemoveAll(x => x[0] == "random");
+                if (Str(data, "name") == "scare") hits = hits.Skip(24).ToList();
+                else { hits = hits.Take(24).ToList(); hits.Insert(0, all.First(x => x[0] == "random")); }
+            }
             var choices = hits.Take(25).Select(x => (object)new Dictionary<string, object> { { "name", x[1] }, { "value", x[0] } }).ToArray();
             TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 8 }, { "data", new Dictionary<string, object> { { "choices", choices } } } }));
             return;
@@ -700,7 +708,7 @@ static class HauntBot
             string name = Str(data, "name");
             target = Opt(data, "player");
             if (name != "haunt-panel" && name != "haunt-cancel" && !ForMe(target)) return;   // another player's command
-            if (name == "scare")
+            if (name == "scare" || name == "spook")
             {
                 scare = Opt(data, "type");
                 delayText = Opt(data, "delay");
