@@ -190,11 +190,20 @@ local function rnd(a, b) return a + math.random() * (b - a) end
 local function around(c, deg, r, dz) local a = math.rad(deg); return { X = c.X + math.cos(a) * r, Y = c.Y + math.sin(a) * r, Z = c.Z + (dz or 0) } end
 local ROT0 = { Pitch = 0, Yaw = 0, Roll = 0 }
 
--- Run fn after sec seconds on the game thread; errors are logged, never thrown. Game-thread timers only: Lua running on
--- UE4SS's async thread at the same time as the game thread corrupted the Lua registry (friend's PANIC, 1.9.1).
-local function after(sec, fn)
-    ExecuteInGameThreadWithDelay(math.max(1, math.floor(sec * 1000)), safe("timer", fn))
-end
+-- Run fn after sec seconds on the game thread; errors are logged, never thrown. Haunt keeps its own timer list, run by
+-- one game-thread loop made at load. No UE4SS timer is made while playing:
+--  * ExecuteWithDelay + ExecuteInGameThread ran Lua on UE4SS's async thread too -> Lua registry broke (friend's PANIC);
+--  * ExecuteInGameThreadWithDelay re-armed from inside its own callback (eyes scare, every 0.1 s) -> heap corruption
+--    crash on the user's PC 2026-12-03 00:52 (UE4SS 3.0.1).
+local timers = {}
+local function after(sec, fn) timers[#timers + 1] = { os.clock() + sec, fn } end
+LoopInGameThreadWithDelay(50, safe("timers", function()
+    if #timers == 0 then return end
+    local now, due, keep = os.clock(), {}, {}
+    for _, t in ipairs(timers) do if t[1] <= now then due[#due + 1] = t[2] else keep[#keep + 1] = t end end
+    timers = keep   -- callbacks below add to the new list
+    for _, f in ipairs(due) do safe("timer", f)() end
+end))
 
 -- Why a scare can't happen right now (nil = OK). Commands are dropped, not queued.
 local function blocked()
@@ -349,7 +358,7 @@ local function run_lights(groups, steps, label)
         local ok, e = pcall(lamps_set, groups, st[1])
         if not ok then log("lights ERROR: " .. tostring(e)); lights_restore("error"); return end
         if st[2] <= 0 then step(); return end
-        ExecuteInGameThreadWithDelay(math.max(1, math.floor(st[2] * 1000)), safe("steps", step))
+        after(st[2], step)
     end
     step()
 end
@@ -505,7 +514,7 @@ local function fx_flashlight()
         if not pl or not pl.flashlight then flash_restore("player switched it off"); return end
         pcall(function() pl.light_R:SetVisibility(st[1], false) end)
         if st[2] <= 0 then step(); return end
-        ExecuteInGameThreadWithDelay(math.max(1, math.floor(st[2] * 1000)), safe("steps", step))
+        after(st[2], step)
     end
     step()
     return true, string.format("flashlight flicker '%s': %d steps, %.1f s", name, #steps, total)
