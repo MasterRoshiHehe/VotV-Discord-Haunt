@@ -43,6 +43,10 @@
 | 36 | eyes | 8 | 1800 s | Lights near you go out; two glowing eyes (the game's eyer, its own logic off, harmless) watch from 8 m. Look 1 s: they grin and vanish, then come back at 5 m, then 3 m; the last time the sting and lights back |
 | 37 | presence | 5 | 1200 s | 60 s of something invisible 2-4 m behind you that the ghost detector picks up (comp_paranormal); breaths, flashlight blinks; ends with a door |
 | 38 | fog_hunt | 8 | 1800 s | Fog only (else "not usable now"). 30-40 s: footsteps circling in the fog, closer and closer, three figures stand at the fog's edge for a moment, then steps run up behind you and breathe |
+| 39 | atv_light | 1 | 900 s | While the player rides an ATV with headlights on (and moving), light_L/light_R (+ PointLight children) go invisible: 0.12 s blip, then out ~1 s, then back to the game's own `lights` state. ATV_C dump: isDriven, player, lights |
+| 40 | atv_moved | 1 | 1800 s | A parked ATV (not ridden, still) 30 m+ away and not in view gets one impulse (vel. change 1.2-2.2 m/s) along its forward axis, so its wheels roll it 1-3 m; stopped 2.5 s later; moved distance logged. Test: 5 m |
+| 41 | atv_engine | 1 | 900 s | While riding (>3 m/s), the ATV's own engine loop (audio_car_drive_loop.Sound) plays faintly 40 m behind the ATV and follows it; stops when the ATV slows below 1.5 m/s, the player gets off, or after 25 s |
+| - | (mirror idea) | - | - | Skipped: ATV_C has no mirror or scene capture component |
 
 Fixed in 1.5.0: scare 11 (power cut) left every room switched off after the power came back (the game's own
 `trigger_lightRoot.powerChanged` switches all rooms off on power loss and never back on). Haunt now saves each room's

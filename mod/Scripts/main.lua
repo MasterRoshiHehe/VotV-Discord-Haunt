@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.8.2"
+local VERSION = "haunt 1.8.3"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -75,7 +75,8 @@ local DEFS = {
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
                       "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker",
                       "tip", "moved", "bang", "cupboard", "cupboards", "water", "light_on", "doorside",
-                      "chase", "false_hunt", "lockdown", "storm", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt" }
+                      "chase", "false_hunt", "lockdown", "storm", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt",
+                      "atv_light", "atv_moved", "atv_engine" }
 -- Scares 16-17 come only from Discord: the companion plays the friend's soundboard sound / voice clip at a spot
 -- this mod picks. Never picked by random mode, no test button (they need a sound file from Discord).
 local DISCORD_ONLY = { soundboard = true, voice = true }
@@ -85,9 +86,10 @@ local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "door
     soundboard = "Discord soundboard", voice = "Discord voice clips", lights_out = "lights out", trip = "trip",
     flashlight_flicker = "flashlight flicker", tip = "falling item", moved = "moved item", bang = "bang",
     cupboard = "cupboard", cupboards = "cupboards", water = "water", light_on = "light on", doorside = "door side",
-    chase = "the chase", false_hunt = "false hunt", lockdown = "lockdown", storm = "storm reveal", dont_look = "don't look", mannequin = "mannequin", ceiling = "in the ceiling", eyes = "eyes in the dark", presence = "presence", fog_hunt = "fog hunt" }
+    chase = "the chase", false_hunt = "false hunt", lockdown = "lockdown", storm = "storm reveal", dont_look = "don't look", mannequin = "mannequin", ceiling = "in the ceiling", eyes = "eyes in the dark", presence = "presence", fog_hunt = "fog hunt",
+    atv_light = "ATV 1", atv_moved = "ATV 2", atv_engine = "ATV 3" }
 -- Scare numbers whose names surprise mode hides (16-17 are Discord's own, 24-25 cupboards were the player's idea).
-local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 38) end
+local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 41) end
 -- Never picked by random mode (big ones); friends and test buttons only.
 local NOT_RANDOM = { hunt = true, trip = true, chase = true, false_hunt = true, lockdown = true, storm = true, dont_look = true, mannequin = true, ceiling = true, eyes = true, presence = true, fog_hunt = true }
 for i, n in ipairs(SCARE_ORDER) do
@@ -1805,6 +1807,96 @@ LoopAsync(100, safe("pose", function()
     ExecuteInGameThread(safe("pose", write_pose))
 end))
 
+-------------------------------------------------------------------------------- ATV (1.8.3, scares 39-41)
+-- Checked in the dump (objects/ATV): ATV_C is a Pawn; isDriven + player = someone rides it; lights = headlights on
+-- (SpotLights light_L / light_R, each with a PointLight child); mesh is the physics body (wheels hang on constraints);
+-- audio_car_drive_loop is its engine loop. No mirror or scene capture on it, so no mirror scare.
+local function atvs()
+    local list = {}
+    for _, a in ipairs(FindAllOf("ATV_C") or {}) do if valid(a) and valid(a.mesh) then list[#list + 1] = a end end
+    return list
+end
+local function ridden_atv()
+    local me = player()
+    for _, a in ipairs(atvs()) do
+        local ok, mine = pcall(function() return a.isDriven and valid(a.player) and me and a.player:GetAddress() == me:GetAddress() end)
+        if ok and mine then return a end
+    end
+end
+local function atv_speed(a) local v = a.mesh:GetPhysicsLinearVelocity(FName("None")); return math.sqrt(v.X * v.X + v.Y * v.Y) end
+
+-- 39: the headlights cut out for about a second while riding with them on, then come back (only visibility changes).
+local function fx_atv_light(fixed)
+    local a = ridden_atv()
+    if not a then return false, "the player is not riding an ATV" end
+    if not a.lights then return false, "the ATV's headlights are off" end
+    if not fixed and atv_speed(a) < 200 then return false, "the ATV is standing still" end
+    local lamps = { a.light_L, a.light_R }
+    local function set(on) for _, l in ipairs(lamps) do if valid(l) then l:SetVisibility(on, true) end end end
+    local off = fixed and 1 or rnd(0.7, 1.3)
+    set(false)
+    after(0.12, function() if valid(a) and a.lights then set(true) end end)
+    after(0.25, function() if valid(a) and a.lights then set(false) end end)
+    after(0.25 + off, function() if valid(a) then set(a.lights) end end)
+    return true, string.format("ATV headlights out for %.1f s", 0.25 + off)
+end
+
+-- 40: a parked ATV rolls 1-3 m by itself while the player is away and not looking: one push along its own forward
+-- axis (the wheels roll it), then it is stopped 2.5 s later. Moved distance is logged.
+local function fx_atv_moved(fixed)
+    local cam, yaw = camera()
+    if not cam then return false, "no camera" end
+    local why = "no ATV in the world"
+    for _, a in ipairs(atvs()) do
+        local c = loc(a)
+        local d = dist(c, cam)
+        local ang = math.deg(math.atan(c.Y - cam.Y, c.X - cam.X))
+        local off = math.abs(((ang - yaw + 540) % 360) - 180)
+        if a.isDriven then why = "the ATV is being ridden"
+        elseif d < (fixed and 500 or 3000) then why = string.format("the ATV is %.0f m away (needs 30 m)", d / 100)
+        elseif not fixed and off < 70 then why = "the player is looking towards the ATV"
+        elseif atv_speed(a) > 20 then why = "the ATV is still moving"
+        else
+            local f = a:GetActorForwardVector()
+            local k = (math.random() < 0.5 and -1 or 1) * (fixed and 150 or rnd(120, 220))
+            a.mesh:AddImpulse({ X = f.X * k, Y = f.Y * k, Z = 0 }, FName("None"), true)
+            after(2.5, function()
+                if not valid(a) then return end
+                pcall(function() a.mesh:SetPhysicsLinearVelocity({ X = 0, Y = 0, Z = 0 }, false, FName("None")) end)
+                log(string.format("ATV 2: rolled %.1f m", dist(loc(a), c) / 100))
+            end)
+            return true, string.format("pushed a parked ATV %.0f m away (%s)", d / 100, k > 0 and "forward" or "back")
+        end
+    end
+    return false, why
+end
+
+-- 41: a faint second engine 40 m behind the player's ATV, using the ATV's own engine loop sound. It follows while
+-- the player rides and stops when the player stops (or after 25 s).
+local function fx_atv_engine(fixed)
+    local a = ridden_atv()
+    if not a then return false, "the player is not riding an ATV" end
+    if not fixed and atv_speed(a) < 300 then return false, "the ATV is not moving fast enough" end
+    local snd = valid(a.audio_car_drive_loop) and a.audio_car_drive_loop.Sound
+    if not valid(snd) then return false, "the ATV's engine sound was not found" end
+    local function behind()
+        local c, f = loc(a), a:GetActorForwardVector()
+        return { X = c.X - f.X * 4000, Y = c.Y - f.Y * 4000, Z = c.Z + 50 }
+    end
+    local comp = gps():SpawnSoundAtLocation(player(), snd, behind(), ROT0, S.volume * 0.45, rnd(0.85, 0.95), 0, asset(ATT_FAR), nil, true)
+    if not valid(comp) then return false, "could not start the sound" end
+    local t0 = os.clock()
+    local function follow()
+        if not valid(comp) then return end
+        local stop = not valid(a) or not a.isDriven or atv_speed(a) < 150 or os.clock() - t0 > 25
+        if stop then comp:Stop(); log(string.format("ATV 3: second engine stopped after %.0f s", os.clock() - t0)); return end
+        comp:K2_SetWorldLocation(behind(), false, {}, true)
+        after(0.25, follow)
+    end
+    after(0.25, follow)
+    return true, "a second engine follows 40 m behind the ATV"
+end
+
 -------------------------------------------------------------------------------- scare table
 -- cost = fear budget points, cd = seconds before the same scare can run again (not for tests).
 local EFFECTS = {
@@ -1847,6 +1939,10 @@ local EFFECTS = {
     eyes = { cost = 8, cd = 1800, run = function(_, fx) return fx_eyes(fx) end },
     presence = { cost = 5, cd = 1200, run = function(_, fx) return fx_presence(fx) end },
     fog_hunt = { cost = 8, cd = 1800, run = function(_, fx) return fx_fog_hunt(fx) end },
+    -- 39-41 (1.8.3): small ATV scares, provisional prices (cheap, long cooldowns; the budget thread may retune)
+    atv_light = { cost = 1, cd = 900, run = function(_, fx) return fx_atv_light(fx) end },
+    atv_moved = { cost = 1, cd = 1800, run = function(_, fx) return fx_atv_moved(fx) end },
+    atv_engine = { cost = 1, cd = 900, run = function(_, fx) return fx_atv_engine(fx) end },
 }
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
@@ -1994,6 +2090,9 @@ local TESTS = {
     { id = "eyes", label = "eyes in the dark", fx = "eyes", num = 36 },
     { id = "presence", label = "presence", fx = "presence", num = 37 },
     { id = "fog_hunt", label = "fog hunt", fx = "fog_hunt", num = 38 },
+    { id = "atv_light", label = "ATV 1", fx = "atv_light", num = 39 },
+    { id = "atv_moved", label = "ATV 2", fx = "atv_moved", num = 40 },
+    { id = "atv_engine", label = "ATV 3", fx = "atv_engine", num = 41 },
 }
 
 local function run_test(id)

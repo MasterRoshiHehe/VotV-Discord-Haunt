@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.8.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.8.3.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.8.2";
+    const string Version = "1.8.3";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -69,6 +69,8 @@ static class HauntBot
         new[] { "dont_look", "BIG: it stands behind them, don't look" }, new[] { "mannequin", "BIG: mannequin moves when unseen" },
         new[] { "ceiling", "BIG: something in the ceiling (indoors only)" }, new[] { "eyes", "BIG: eyes in the dark" },
         new[] { "presence", "BIG: invisible presence follows them" }, new[] { "fog_hunt", "BIG: fog hunt (fog only)" },
+        new[] { "atv_light", "ATV: headlights cut out (while riding)" }, new[] { "atv_moved", "ATV: parked ATV rolls a bit (far away)" },
+        new[] { "atv_engine", "ATV: a second engine behind them (while riding)" },
         new[] { "random", "Random scare" },
     };
     // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -79,7 +81,7 @@ static class HauntBot
         { "spawn", 2 }, { "sting", 2 }, { "switch", 2 }, { "throw", 2 }, { "tip", 2 }, { "voice", 2 },
         { "water", 2 }, { "figure", 3 }, { "ghost", 3 }, { "power", 3 }, { "stalker", 3 }, { "doorside", 4 },
         { "lights_out", 4 }, { "cupboards", 5 }, { "false_hunt", 5 }, { "presence", 5 }, { "ceiling", 6 }, { "dont_look", 6 },
-        { "mannequin", 7 }, { "storm", 7 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "hunt", 8 }, { "trip", 8 },
+        { "mannequin", 7 }, { "storm", 7 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "hunt", 8 }, { "trip", 8 },
         { "chase", 9 }, { "lockdown", 10 } };
 
     static Dictionary<string, int> Prices()

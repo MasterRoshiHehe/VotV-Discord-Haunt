@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.3
+- Three small ATV scares (39-41), surprises (spoilers in docs/SCARES.md). Cheap, long cooldowns, on/off and test
+  buttons in the menus. Friends find them in /spook.
+
 ## 1.8.2
 - Sleep skipping: nights slept through in a row give friends back more each time (half, 65 %, then 80 % of the
   missing points). A night you stay up starts again at half.
