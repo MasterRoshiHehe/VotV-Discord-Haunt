@@ -49,6 +49,7 @@ Copy-Item $exe $bot
 Copy-Item (Join-Path $root 'bot\HauntBot.cs') $bot
 Copy-Item (Join-Path $root 'docs\DISCORD-SETUP.md') (Join-Path $bot 'README.md')
 Copy-Item (Join-Path $root 'LICENSE') $bot
+Copy-Item (Join-Path $root 'docs\MULTIPLAYER.md') (Join-Path $bot 'MULTIPLAYER.md')
 $logo = Join-Path $root 'assets\haunter.png'
 if ($WithLogo -and (Test-Path $logo)) { Copy-Item $logo $bot }
 $zip2 = Join-Path $dist "HauntBot-$ver.zip"
