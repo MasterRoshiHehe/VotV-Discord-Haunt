@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.8.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.8.1.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.8.0";
+    const string Version = "1.8.1";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -74,12 +74,13 @@ static class HauntBot
     // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
     // haunt_status.txt (cost_<id>=n) and win over these.
     static readonly Dictionary<string, int> DefaultCost = new Dictionary<string, int> {
-        { "sound", 1 }, { "flicker", 2 }, { "door", 2 }, { "spawn", 2 }, { "figure", 3 }, { "ghost", 3 }, { "sting", 2 },
-        { "breath", 1 }, { "stalker", 3 }, { "switch", 2 }, { "power", 3 }, { "throw", 2 }, { "knock", 1 }, { "email", 1 },
-        { "hunt", 8 }, { "lights_out", 4 }, { "trip", 8 }, { "flashlight_flicker", 2 },
-        { "tip", 2 }, { "moved", 2 }, { "bang", 1 }, { "cupboard", 2 }, { "cupboards", 5 }, { "water", 2 }, { "light_on", 2 }, { "doorside", 4 },
-        { "chase", 9 }, { "false_hunt", 5 }, { "lockdown", 10 }, { "storm", 7 }, { "dont_look", 6 }, { "mannequin", 7 },
-        { "ceiling", 6 }, { "eyes", 8 }, { "presence", 5 }, { "fog_hunt", 8 } };
+        { "bang", 1 }, { "breath", 1 }, { "email", 1 }, { "knock", 1 }, { "sound", 1 }, { "soundboard", 1 },
+        { "cupboard", 2 }, { "door", 2 }, { "flashlight_flicker", 2 }, { "flicker", 2 }, { "light_on", 2 }, { "moved", 2 },
+        { "spawn", 2 }, { "sting", 2 }, { "switch", 2 }, { "throw", 2 }, { "tip", 2 }, { "voice", 2 },
+        { "water", 2 }, { "figure", 3 }, { "ghost", 3 }, { "power", 3 }, { "stalker", 3 }, { "doorside", 4 },
+        { "lights_out", 4 }, { "cupboards", 5 }, { "false_hunt", 5 }, { "presence", 5 }, { "ceiling", 6 }, { "dont_look", 6 },
+        { "mannequin", 7 }, { "storm", 7 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "hunt", 8 }, { "trip", 8 },
+        { "chase", 9 }, { "lockdown", 10 } };
 
     static Dictionary<string, int> Prices()
     {

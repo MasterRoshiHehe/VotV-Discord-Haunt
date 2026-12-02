@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.8.0"
+local VERSION = "haunt 1.8.1"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -41,13 +41,15 @@ local DEFS = {
     { key = "enabled",       label = "Haunt mod",                  kind = "tog", def = 0 },
     { key = "allow_discord", label = "Allow Discord friends",      kind = "tog", def = 1 },
     { key = "random",        label = "Random scares (no Discord)", kind = "tog", def = 0 },
-    { key = "random_min",    label = "Random scare every (min)",   kind = "num", def = 4,  min = 1, max = 30, step = 1 },
+    { key = "random_min",    label = "Random scare every (min)",   kind = "num", def = 12, min = 1, max = 60, step = 1 },
     { key = "surprise",      label = "Surprise mode (hide names)", kind = "tog", def = 1 },
     { key = "volume",        label = "Scare volume",               kind = "num", def = 1,  min = 0, max = 2, step = 0.1 },
     { key = "snd_near",      label = "Sounds nearest (m)",         kind = "num", def = 2,  min = 1, max = 20, step = 1 },
     { key = "snd_far",       label = "Sounds farthest (m)",        kind = "num", def = 25, min = 2, max = 60, step = 1 },
     { key = "budget_max",    label = "Fear budget (points)",       kind = "num", def = 10, min = 2, max = 40, step = 1 },
-    { key = "budget_refill", label = "Seconds per budget point",   kind = "num", def = 20, min = 5, max = 120, step = 5 },
+    { key = "budget_refill", label = "Seconds per budget point",   kind = "num", def = 260, min = 30, max = 1200, step = 10 },
+    { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
+    { key = "sleep_refill",  label = "Sleeping through the night refills half", kind = "tog", def = 1 },
     { key = "per_minute",    label = "Max scares per minute",      kind = "num", def = 6,  min = 1, max = 20, step = 1 },
     { key = "spawn_max",     label = "Max items placed at once",   kind = "num", def = 20, min = 1, max = 50, step = 1 },
     { key = "items_gone_min", label = "Items vanish after (min) from", kind = "num", def = 5, min = 1, max = 120, step = 1 },
@@ -97,6 +99,7 @@ local function fmt(v) if v == math.floor(v) then return string.format("%d", v) e
 local function save_settings()
     local out = { "# Haunt settings (autosaved by the Haunt menu: F7 in game, or VR menu > Haunt)" }
     for _, d in ipairs(DEFS) do out[#out + 1] = d.key .. "=" .. fmt(S[d.key]) end
+    out[#out + 1] = "balance=2"
     local text = table.concat(out, "\n") .. "\n"
     local f = io.open(SETTINGS, "w")
     if f then f:write(text); f:close(); settings_text = text else log("could not write " .. SETTINGS) end
@@ -115,6 +118,13 @@ local function load_settings(force)
         if k and S[k] ~= nil and tonumber(v) then S[k] = tonumber(v); seen[k] = true end
     end
     for _, d in ipairs(DEFS) do if not seen[d.key] then missing = true end end
+    -- 1.8.1 slow-burn balance: files from before it (no "balance=2" line) still hold the old fast defaults
+    if (tonumber(text:match("balance%s*=%s*(%d+)")) or 0) < 2 then
+        if S.budget_refill == 20 then S.budget_refill = 260 end
+        if S.random_min == 4 then S.random_min = 12 end
+        log("balance 2 (slow burn): old fast defaults moved to budget_refill=260 s, random_min=12 min (values the player set stay)")
+        missing = true
+    end
     local eff = {}
     for _, d in ipairs(DEFS) do eff[#eff + 1] = d.key .. "=" .. fmt(S[d.key]) end
     log("settings in effect: " .. table.concat(eff, " "))
@@ -1795,51 +1805,52 @@ end))
 -------------------------------------------------------------------------------- scare table
 -- cost = fear budget points, cd = seconds before the same scare can run again (not for tests).
 local EFFECTS = {
-    sound   = { cost = 1, cd = 8,   run = function(a, fx) return fx_sound(a[1], fx and a[2] or nil) end },
-    flicker = { cost = 2, cd = 30,  run = function() return fx_flicker() end },
-    door    = { cost = 2, cd = 30,  run = function() return fx_door() end },
-    spawn   = { cost = 2, cd = 20,  run = function(_, fx) return fx_spawn(fx) end },
-    figure  = { cost = 3, cd = 60,  run = function(_, fx) return fx_figure(fx) end },
-    ghost   = { cost = 3, cd = 60,  run = function(_, fx) return fx_ghost(fx) end },
-    sting   = { cost = 2, cd = 45,  run = function() return fx_sting() end },
-    breath  = { cost = 1, cd = 30,  run = function(_, fx) return fx_breath(fx) end },
-    stalker = { cost = 3, cd = 60,  run = function(_, fx) return fx_stalker(fx) end },
-    switch  = { cost = 2, cd = 60,  run = function() return fx_switch() end },
-    power   = { cost = 3, cd = 120, run = function() return fx_power() end },
-    throw   = { cost = 2, cd = 30,  run = function() return fx_throw() end },
-    knock   = { cost = 1, cd = 30,  run = function(_, fx) return fx_knock(fx) end },
-    email   = { cost = 1, cd = 120, run = function(a) return fx_email(a[1], a[2]) end },
-    hunt    = { cost = 8, cd = 300, run = function(_, fx) return fx_hunt(fx) end },
-    soundboard = { cost = 1, cd = 2, run = function() return fx_remote("soundboard") end },
-    voice   = { cost = 2, cd = 20,  run = function() return fx_remote("voice") end },
-    lights_out = { cost = 4, cd = 180, run = function() return fx_lights_out() end },
-    trip    = { cost = 8, cd = 600, run = function(_, fx) return fx_trip(fx) end },
-    flashlight_flicker = { cost = 2, cd = 45, run = function() return fx_flashlight() end },
-    tip     = { cost = 2, cd = 40,  run = function() return fx_tip() end },
-    moved   = { cost = 2, cd = 90,  run = function() return fx_moved() end },
-    bang    = { cost = 1, cd = 30,  run = function(_, fx) return fx_bang(fx) end },
-    cupboard  = { cost = 2, cd = 30,  run = function(_, fx) return fx_cupboards(false, fx) end },
-    cupboards = { cost = 5, cd = 120, run = function(_, fx) return fx_cupboards(true, fx) end },
-    water   = { cost = 2, cd = 60,  run = function() return fx_water() end },
-    light_on = { cost = 2, cd = 60, run = function() return fx_light_on() end },
-    doorside = { cost = 4, cd = 300, run = function() return fx_doorside() end },
+    sound   = { cost = 1, cd = 120,   run = function(a, fx) return fx_sound(a[1], fx and a[2] or nil) end },
+    flicker = { cost = 2, cd = 300,  run = function() return fx_flicker() end },
+    door    = { cost = 2, cd = 300,  run = function() return fx_door() end },
+    spawn   = { cost = 2, cd = 300,  run = function(_, fx) return fx_spawn(fx) end },
+    figure  = { cost = 3, cd = 600,  run = function(_, fx) return fx_figure(fx) end },
+    ghost   = { cost = 3, cd = 600,  run = function(_, fx) return fx_ghost(fx) end },
+    sting   = { cost = 2, cd = 600,  run = function() return fx_sting() end },
+    breath  = { cost = 1, cd = 300,  run = function(_, fx) return fx_breath(fx) end },
+    stalker = { cost = 3, cd = 600,  run = function(_, fx) return fx_stalker(fx) end },
+    switch  = { cost = 2, cd = 600,  run = function() return fx_switch() end },
+    power   = { cost = 3, cd = 900, run = function() return fx_power() end },
+    throw   = { cost = 2, cd = 600,  run = function() return fx_throw() end },
+    knock   = { cost = 1, cd = 300,  run = function(_, fx) return fx_knock(fx) end },
+    email   = { cost = 1, cd = 600, run = function(a) return fx_email(a[1], a[2]) end },
+    hunt    = { cost = 8, cd = 1800, run = function(_, fx) return fx_hunt(fx) end },
+    soundboard = { cost = 1, cd = 30, run = function() return fx_remote("soundboard") end },
+    voice   = { cost = 2, cd = 120,  run = function() return fx_remote("voice") end },
+    lights_out = { cost = 4, cd = 900, run = function() return fx_lights_out() end },
+    trip    = { cost = 8, cd = 1800, run = function(_, fx) return fx_trip(fx) end },
+    flashlight_flicker = { cost = 2, cd = 300, run = function() return fx_flashlight() end },
+    tip     = { cost = 2, cd = 600,  run = function() return fx_tip() end },
+    moved   = { cost = 2, cd = 600,  run = function() return fx_moved() end },
+    bang    = { cost = 1, cd = 300,  run = function(_, fx) return fx_bang(fx) end },
+    cupboard  = { cost = 2, cd = 300,  run = function(_, fx) return fx_cupboards(false, fx) end },
+    cupboards = { cost = 5, cd = 900, run = function(_, fx) return fx_cupboards(true, fx) end },
+    water   = { cost = 2, cd = 900,  run = function() return fx_water() end },
+    light_on = { cost = 2, cd = 900, run = function() return fx_light_on() end },
+    doorside = { cost = 4, cd = 900, run = function() return fx_doorside() end },
     -- 29-38 (1.8.0): big scares, provisional prices (user: expensive, long cooldowns)
-    chase = { cost = 9, cd = 900, run = function(_, fx) return fx_chase(fx) end },
-    false_hunt = { cost = 5, cd = 600, run = function(_, fx) return fx_false_hunt(fx) end },
-    lockdown = { cost = 10, cd = 1200, run = function(_, fx) return fx_lockdown(fx) end },
-    storm = { cost = 7, cd = 900, run = function(_, fx) return fx_storm(fx) end },
-    dont_look = { cost = 6, cd = 600, run = function(_, fx) return fx_dont_look(fx) end },
-    mannequin = { cost = 7, cd = 900, run = function(_, fx) return fx_mannequin(fx) end },
-    ceiling = { cost = 6, cd = 600, run = function(_, fx) return fx_ceiling(fx) end },
-    eyes = { cost = 8, cd = 900, run = function(_, fx) return fx_eyes(fx) end },
-    presence = { cost = 5, cd = 600, run = function(_, fx) return fx_presence(fx) end },
-    fog_hunt = { cost = 8, cd = 900, run = function(_, fx) return fx_fog_hunt(fx) end },
+    chase = { cost = 9, cd = 2400, run = function(_, fx) return fx_chase(fx) end },
+    false_hunt = { cost = 5, cd = 1200, run = function(_, fx) return fx_false_hunt(fx) end },
+    lockdown = { cost = 10, cd = 2400, run = function(_, fx) return fx_lockdown(fx) end },
+    storm = { cost = 7, cd = 1800, run = function(_, fx) return fx_storm(fx) end },
+    dont_look = { cost = 6, cd = 1200, run = function(_, fx) return fx_dont_look(fx) end },
+    mannequin = { cost = 7, cd = 1800, run = function(_, fx) return fx_mannequin(fx) end },
+    ceiling = { cost = 6, cd = 1200, run = function(_, fx) return fx_ceiling(fx) end },
+    eyes = { cost = 8, cd = 1800, run = function(_, fx) return fx_eyes(fx) end },
+    presence = { cost = 5, cd = 1200, run = function(_, fx) return fx_presence(fx) end },
+    fog_hunt = { cost = 8, cd = 1800, run = function(_, fx) return fx_fog_hunt(fx) end },
 }
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
 local budget = S.budget_max
 local last_refill = os.time()
 local last_fx = {}
+local last_big = nil   -- last big scare (cost 6+), for big_gap
 local recent = {}
 local status = "ready"
 local last_random = nil
@@ -1871,6 +1882,7 @@ local function run_effect(name, args, source)
         for _, t in ipairs(recent) do if now - t < 60 then keep[#keep + 1] = t end end
         recent = keep
         if not why and #recent >= S.per_minute then why = string.format("already %d scares this minute (max %d)", #recent, S.per_minute) end
+        if not why and e.cost >= 6 and last_big and now - last_big < S.big_gap then why = string.format("a big scare ran %d min ago (big scares at most every %d min)", math.floor((now - last_big) / 60), math.floor(S.big_gap / 60)) end
         if not why and budget < e.cost then why = string.format("fear budget too low (%d, needs %d)", budget, e.cost) end
     end
     if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
@@ -1880,6 +1892,7 @@ local function run_effect(name, args, source)
     if not test then
         budget = budget - e.cost
         last_fx[name] = os.time()
+        if e.cost >= 6 then last_big = os.time() end
         recent[#recent + 1] = os.time()
     end
     status = msg
@@ -2115,6 +2128,35 @@ RegisterKeyBind(Key.LEFT_ARROW, on_key(function() if menu_open then menu_change(
 RegisterKeyBind(Key.RIGHT_ARROW, on_key(function() if menu_open then menu_change(1) end end))
 RegisterKeyBind(Key.RETURN, on_key(function() if menu_open then menu_press() end end))
 
+-------------------------------------------------------------------------------- sleep refill
+-- Sleeping through the night is punished: going to sleep at night (18:00-04:59) and waking in daytime (06:00-17:59)
+-- gives back half of the missing fear points (2/10 -> 6/10). gamemode.isSleep, hour = daynightCycle.timeZ.X
+-- (daynightCycle.getNamedDaytime: Hour = timeZ.X, Minute = timeZ.Y, Day = timeZ.Z).
+local sleep_hour = nil
+local function sleep_check()
+    local g = gamemode()
+    if not g then sleep_hour = nil; return end
+    local h = nil
+    pcall(function() h = g.daynightCycle.timeZ.X end)
+    if g.isSleep then
+        if sleep_hour == nil then sleep_hour = h or -1; log("player fell asleep at hour " .. tostring(h)) end
+        return
+    end
+    if sleep_hour == nil then return end
+    local from = sleep_hour
+    sleep_hour = nil
+    local night = from >= 18 or (from >= 0 and from < 5)
+    local day = h and h >= 6 and h < 18
+    if S.sleep_refill ~= 0 and night and day then
+        local before = budget
+        budget = math.min(S.budget_max, budget + math.floor((S.budget_max - budget) / 2))
+        status = string.format("slept through the night: fear budget %d -> %d", before, budget)
+        log(string.format("woke at hour %d after sleeping from hour %d: slept through the night, fear budget %d -> %d of %d", h, from, before, budget, S.budget_max))
+    else
+        log(string.format("woke at hour %s (slept from %d): no refill (%s)", tostring(h), from, S.sleep_refill == 0 and "sleep refill off" or "not night to day"))
+    end
+end
+
 -------------------------------------------------------------------------------- main loop
 local next_random = nil
 local ticks = 0
@@ -2125,6 +2167,7 @@ LoopAsync(500, safe("loop", function()
             ticks = ticks + 1
             if ticks % 4 == 0 then load_settings(false); write_status() end
             refill()
+            sleep_check()
             -- take the inbox by renaming it first, so a line the companion or VR menu appends meanwhile is never lost
             local work = INBOX .. ".work"
             if os.rename(INBOX, work) then

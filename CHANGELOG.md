@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.1 (slow-burn balance)
+- Fear budget refills 1 point every 4 min 20 s (was 20 s). Random scares every 12 min on average (was 4).
+- All scares got new prices and longer cooldowns (2 min to 40 min); every scare costing 3+ waits at least 10 min.
+- Big scares (6+ points): at most one every 10 min (Haunt > Limits > Gap between big scares).
+- Sleeping through the night (fall asleep 18:00-04:59, wake 06:00-17:59) gives friends back half of their missing
+  points (Haunt > Limits > Sleep refills half).
+- Old settings files keep player-set values; only the old fast defaults (20 s, 4 min) move to the new ones.
+- Haunt > Flicker, items now holds the two scare 11 timings (Limits page was full).
+
 ## 1.8.0
 - Ten new big scares (29-38), surprises (spoilers in docs/SCARES.md and docs/HUNT-RESEARCH.md). Friends only, never
   picked by random mode, expensive with long cooldowns (prices not final). Some only work in certain weather or places;

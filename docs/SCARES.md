@@ -4,45 +4,45 @@
 
 | # | Scare | Cost | Cooldown | What happens (random every time) |
 |---|---|---|---|---|
-| 1 | sound | 1 | 8 s | Whisper, footsteps, scream, sob, laugh, metal, snap, shuffle, crackle or bang, 2-25 m away, any direction |
-| 2 | flicker | 2 | 30 s | Lights within reach: blinks, a 2-10 s blackout (bulb may spark) or a dying light |
-| 3 | door | 2 | 30 s | A plain door 3-20 m away slams shut or opens |
-| 4 | spawn | 2 | 20 s | A creepy item 1.5-3.5 m behind you |
-| 5 | figure | 3 | 60 s | The game's shadow figure (or Kel) 8-25 m away, watching |
-| 6 | ghost | 3 | 60 s | The game's ghost 6-20 m away, walks, whispers, fades |
-| 7 | sting | 2 | 45 s | The game's jump-scare sting and screen pulse (no sanity lost) |
-| 8 | breath | 1 | 30 s | Whisper 40-70 cm behind your head |
-| 9 | stalker | 3 | 60 s | Footsteps walk from 12-22 m to right behind you over 6-11 s; sometimes a breath after |
-| 10 | switch | 2 | 60 s | The nearest room's light switch flips off (stays off until you switch it on) |
-| 11 | power | 3 | 120 s | Base lights power off for 5-20 s, then back |
-| 12 | throw | 2 | 30 s | A loose item 1.5-6 m away gets flung sideways (never at you) |
-| 13 | knock | 1 | 30 s | 2-4 knocks, or the doorbell, at a door near you |
-| 14 | email | 1 | 120 s | An email from nobody |
-| 15 | hunt | 8 | 300 s | 18-28 s: stuttering lights, heartbeat speeding up, footsteps closing in, blackout, a figure right in front of you, sting. Never in random mode |
+| 1 | sound | 1 | 120 s | Whisper, footsteps, scream, sob, laugh, metal, snap, shuffle, crackle or bang, 2-25 m away, any direction |
+| 2 | flicker | 2 | 300 s | Lights within reach: blinks, a 2-10 s blackout (bulb may spark) or a dying light |
+| 3 | door | 2 | 300 s | A plain door 3-20 m away slams shut or opens |
+| 4 | spawn | 2 | 300 s | A creepy item 1.5-3.5 m behind you |
+| 5 | figure | 3 | 600 s | The game's shadow figure (or Kel) 8-25 m away, watching |
+| 6 | ghost | 3 | 600 s | The game's ghost 6-20 m away, walks, whispers, fades |
+| 7 | sting | 2 | 600 s | The game's jump-scare sting and screen pulse (no sanity lost) |
+| 8 | breath | 1 | 300 s | Whisper 40-70 cm behind your head |
+| 9 | stalker | 3 | 600 s | Footsteps walk from 12-22 m to right behind you over 6-11 s; sometimes a breath after |
+| 10 | switch | 2 | 600 s | The nearest room's light switch flips off (stays off until you switch it on) |
+| 11 | power | 3 | 900 s | Base lights power off for 5-20 s, then back |
+| 12 | throw | 2 | 600 s | A loose item 1.5-6 m away gets flung sideways (never at you) |
+| 13 | knock | 1 | 300 s | 2-4 knocks, or the doorbell, at a door near you |
+| 14 | email | 1 | 600 s | An email from nobody |
+| 15 | hunt | 8 | 1800 s | 18-28 s: stuttering lights, heartbeat speeding up, footsteps closing in, blackout, a figure right in front of you, sting. Never in random mode |
 
-| 16 | soundboard | 1 | 2 s | Discord only: a friend's soundboard sound from a random spot, follows your head |
-| 17 | voice | 2 | 20 s | Discord only: a friend's `/voice` clip (first 10 s) from a random spot |
-| 18 | lights_out | 4 | 180 s | Every lit room with a wall switch within the reach (default 30 m, Haunt > Scare types > More scare types > Scare types 18-25 > Scare 18 reach) gets its switch flipped off with the game's own switch (click, switch flips). Stays off until you switch it back on |
-| 19 | trip | 8 | 600 s | You fall over with the game's own ragdoll (like the ragdoll key) and get up after 4-7 s. Never when sitting, driving, on a ladder, climbing, in water, in a menu/screen, asleep, or with no ground within 2 m around you (drop edge). No damage. Never in random mode. PANIC gets you up |
-| 20 | flashlight_flicker | 2 | 45 s | Your flashlight blinks / blacks out in the Flicker page's style, then is exactly as the game has it. Only when the flashlight is on |
-| 21 | tip | 2 | 40 s | A loose item 0.6-2.3 m above the floor, 1.5-7 m away, slides off its shelf towards you (never thrown at you, just tipped off) |
-| 22 | moved | 2 | 90 s | A loose item behind you (that you are not looking at and was not on screen) turns 70-160 deg and shifts 25-50 cm. Notice it when you turn round |
-| 23 | bang | 1 | 30 s | 1-3 loud bangs (door hit / metal / bang) from another room 8-18 m away, behind a wall |
-| 24 | cupboard | 2 | 30 s | One kitchen cupboard, fridge/microwave door or locker within 15 m opens by itself (half the time it slams shut again 1.5-3.5 s later), or an open one slams shut. Slams 40% louder |
-| 25 | cupboards | 5 | 120 s | 3-6 cupboards, fridge doors and lockers within 15 m open one after another, then each slams shut 1.2-2.5 s later. Slams 40% louder. Needs at least 2 nearby |
-| 26 | water | 2 | 60 s | A sink, shower or outdoor tap 3-20 m away that is off turns on by itself (the game's own toggle, silent). Stays on until you turn it off |
-| 27 | light_on | 2 | 60 s | A dark room 8-25 m away (with power) gets its wall switch flipped on with the game's click. Stays on like a real flip |
-| 28 | doorside | 4 | 300 s | One of the scare-4 items appears 1.5 m behind a closed plain door 1.5-12 m away, on the side the player is not on (door_C root = doorway middle; the axis the player is furthest along is the doorway normal). Only where the eyes cannot see the spot and the doorway side is free. Vanishes after the scare-4 time (5-60 min) |
-| 29 | chase | 9 | 900 s | Lights stutter, heartbeat. After 6-9 s the game's hallucination corpse (npc_insanity_corpse) spawns 12-18 m away (behind if possible) and walks to you with the game's own pathing, moaning. Invisible until 5 m (its own appear, glowing eyes). Its attack is switched off; at 2.3 m it dissolves with the sting. Never touches you. Ends after 50 s anyway |
-| 30 | false_hunt | 5 | 600 s | The full HUNT build-up, but nothing comes: lights back, silence. 20-40 s later 3-5 loud knocks/bangs at the nearest real door or window |
-| 31 | lockdown | 10 | 1200 s | Every plain door 2-15 m away shuts and jams (the game's own jam: it wiggles, won't open), alarm lamps on, then a HUNT. The game's own unjam frees the doors right after |
-| 32 | storm | 7 | 900 s | Thunderstorm only (else "not usable now"). 4 lightning flashes (the game's own) 4-8 s apart: a shadow figure stands in view at about 20, 12 and 6 m, gone after each flash; the last flash shows nothing |
-| 33 | dont_look | 6 | 600 s | A whisper, then the shadow figure 1.5 m behind you. Look at it for 2 s: lights die, sting. Don't look for 15 s: a breath and footsteps walking away |
-| 34 | mannequin | 7 | 900 s | A store mannequin appears 9-14 m behind you. Every time it's out of view it jumps 2-3 m closer with a scrape, turned to you. When it's right behind you and you turn: sting, then it's gone |
-| 35 | ceiling | 6 | 600 s | Indoors only (else "not usable now"). Crawling in the vents along the ceiling toward you over 9-12 s, silence, metal breaks right above with sparks and a creepy item drops in front of you |
-| 36 | eyes | 8 | 900 s | Lights near you go out; two glowing eyes (the game's eyer, its own logic off, harmless) watch from 8 m. Look 1 s: they grin and vanish, then come back at 5 m, then 3 m; the last time the sting and lights back |
-| 37 | presence | 5 | 600 s | 60 s of something invisible 2-4 m behind you that the ghost detector picks up (comp_paranormal); breaths, flashlight blinks; ends with a door |
-| 38 | fog_hunt | 8 | 900 s | Fog only (else "not usable now"). 30-40 s: footsteps circling in the fog, closer and closer, three figures stand at the fog's edge for a moment, then steps run up behind you and breathe |
+| 16 | soundboard | 1 | 30 s | Discord only: a friend's soundboard sound from a random spot, follows your head |
+| 17 | voice | 2 | 120 s | Discord only: a friend's `/voice` clip (first 10 s) from a random spot |
+| 18 | lights_out | 4 | 900 s | Every lit room with a wall switch within the reach (default 30 m, Haunt > Scare types > More scare types > Scare types 18-25 > Scare 18 reach) gets its switch flipped off with the game's own switch (click, switch flips). Stays off until you switch it back on |
+| 19 | trip | 8 | 1800 s | You fall over with the game's own ragdoll (like the ragdoll key) and get up after 4-7 s. Never when sitting, driving, on a ladder, climbing, in water, in a menu/screen, asleep, or with no ground within 2 m around you (drop edge). No damage. Never in random mode. PANIC gets you up |
+| 20 | flashlight_flicker | 2 | 300 s | Your flashlight blinks / blacks out in the Flicker page's style, then is exactly as the game has it. Only when the flashlight is on |
+| 21 | tip | 2 | 600 s | A loose item 0.6-2.3 m above the floor, 1.5-7 m away, slides off its shelf towards you (never thrown at you, just tipped off) |
+| 22 | moved | 2 | 600 s | A loose item behind you (that you are not looking at and was not on screen) turns 70-160 deg and shifts 25-50 cm. Notice it when you turn round |
+| 23 | bang | 1 | 300 s | 1-3 loud bangs (door hit / metal / bang) from another room 8-18 m away, behind a wall |
+| 24 | cupboard | 2 | 300 s | One kitchen cupboard, fridge/microwave door or locker within 15 m opens by itself (half the time it slams shut again 1.5-3.5 s later), or an open one slams shut. Slams 40% louder |
+| 25 | cupboards | 5 | 900 s | 3-6 cupboards, fridge doors and lockers within 15 m open one after another, then each slams shut 1.2-2.5 s later. Slams 40% louder. Needs at least 2 nearby |
+| 26 | water | 2 | 900 s | A sink, shower or outdoor tap 3-20 m away that is off turns on by itself (the game's own toggle, silent). Stays on until you turn it off |
+| 27 | light_on | 2 | 900 s | A dark room 8-25 m away (with power) gets its wall switch flipped on with the game's click. Stays on like a real flip |
+| 28 | doorside | 4 | 900 s | One of the scare-4 items appears 1.5 m behind a closed plain door 1.5-12 m away, on the side the player is not on (door_C root = doorway middle; the axis the player is furthest along is the doorway normal). Only where the eyes cannot see the spot and the doorway side is free. Vanishes after the scare-4 time (5-60 min) |
+| 29 | chase | 9 | 2400 s | Lights stutter, heartbeat. After 6-9 s the game's hallucination corpse (npc_insanity_corpse) spawns 12-18 m away (behind if possible) and walks to you with the game's own pathing, moaning. Invisible until 5 m (its own appear, glowing eyes). Its attack is switched off; at 2.3 m it dissolves with the sting. Never touches you. Ends after 50 s anyway |
+| 30 | false_hunt | 5 | 1200 s | The full HUNT build-up, but nothing comes: lights back, silence. 20-40 s later 3-5 loud knocks/bangs at the nearest real door or window |
+| 31 | lockdown | 10 | 2400 s | Every plain door 2-15 m away shuts and jams (the game's own jam: it wiggles, won't open), alarm lamps on, then a HUNT. The game's own unjam frees the doors right after |
+| 32 | storm | 7 | 1800 s | Thunderstorm only (else "not usable now"). 4 lightning flashes (the game's own) 4-8 s apart: a shadow figure stands in view at about 20, 12 and 6 m, gone after each flash; the last flash shows nothing |
+| 33 | dont_look | 6 | 1200 s | A whisper, then the shadow figure 1.5 m behind you. Look at it for 2 s: lights die, sting. Don't look for 15 s: a breath and footsteps walking away |
+| 34 | mannequin | 7 | 1800 s | A store mannequin appears 9-14 m behind you. Every time it's out of view it jumps 2-3 m closer with a scrape, turned to you. When it's right behind you and you turn: sting, then it's gone |
+| 35 | ceiling | 6 | 1200 s | Indoors only (else "not usable now"). Crawling in the vents along the ceiling toward you over 9-12 s, silence, metal breaks right above with sparks and a creepy item drops in front of you |
+| 36 | eyes | 8 | 1800 s | Lights near you go out; two glowing eyes (the game's eyer, its own logic off, harmless) watch from 8 m. Look 1 s: they grin and vanish, then come back at 5 m, then 3 m; the last time the sting and lights back |
+| 37 | presence | 5 | 1200 s | 60 s of something invisible 2-4 m behind you that the ghost detector picks up (comp_paranormal); breaths, flashlight blinks; ends with a door |
+| 38 | fog_hunt | 8 | 1800 s | Fog only (else "not usable now"). 30-40 s: footsteps circling in the fog, closer and closer, three figures stand at the fog's edge for a moment, then steps run up behind you and breathe |
 
 Fixed in 1.5.0: scare 11 (power cut) left every room switched off after the power came back (the game's own
 `trigger_lightRoot.powerChanged` switches all rooms off on power loss and never back on). Haunt now saves each room's
