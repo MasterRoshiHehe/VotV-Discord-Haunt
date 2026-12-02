@@ -5,7 +5,7 @@
 - /haunt-status lists every scare on cooldown with its time left, soonest first.
 - Cupboard scares pick the closest cupboards/lockers/fridge doors first (were random within 15 m).
 - Crash fix ("PANIC: unprotected error in call to Lua API"): all of Haunt's timers now run on the game's own thread. Before, some ran on a second thread at the same time, which could break UE4SS's Lua state and crash the game.
-- HauntBot: if HauntBot runs twice for the same player, a scare runs once (it ran twice: the first took the points, the friend saw the second's cooldown refusal).
+- HauntBot: after saving your name (or any restart of the connection) the bot was connected to Discord twice, so every scare ran twice: the first took the points, the friend saw the second's cooldown refusal. Fixed.
 
 ## 1.9.0
 - Scare 42, a big one that grows over time (a surprise; spoilers in docs/TALL-FIGURE.md). Its own settings page.

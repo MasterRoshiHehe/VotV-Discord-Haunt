@@ -187,7 +187,10 @@ static class HauntBot
     {
         if (running || token == "") return;
         running = true;
-        var t = new Thread(Loop);
+        // Stop(); Start() (Save name, settings) used to leave the old loop alive: it saw running == true again and
+        // reconnected, so two Discord connections handled every scare twice. Each loop now runs only for its own start.
+        int gen = Interlocked.Increment(ref loopGen);
+        var t = new Thread(() => Loop(gen));
         t.IsBackground = true;
         t.Start();
     }
@@ -202,23 +205,25 @@ static class HauntBot
         State("Stopped");
     }
 
-    static void Loop()
+    static int loopGen = 0;
+    static void Loop(int gen)
     {
-        while (running)
+        Func<bool> mine = () => running && gen == loopGen;
+        while (mine())
         {
             try
             {
                 State("Connecting to Discord...");
                 RunAsync().Wait();
-                if (running) { Log("Disconnected from Discord, reconnecting in 5 s."); State("Reconnecting..."); }
+                if (mine()) { Log("Disconnected from Discord, reconnecting in 5 s."); State("Reconnecting..."); }
             }
             catch (Exception e)
             {
                 Exception x = e is AggregateException ? e.GetBaseException() : e;
-                if (x is FatalException) { Log(x.Message); running = false; State("Stopped: see the log"); return; }
-                if (running) { Log("Connection problem (" + x.Message + "), reconnecting in 5 s."); State("Reconnecting..."); }
+                if (x is FatalException) { if (gen == loopGen) { Log(x.Message); running = false; State("Stopped: see the log"); } return; }
+                if (mine()) { Log("Connection problem (" + x.Message + "), reconnecting in 5 s."); State("Reconnecting..."); }
             }
-            for (int i = 0; i < 50 && running; i++) Thread.Sleep(100);
+            for (int i = 0; i < 50 && mine(); i++) Thread.Sleep(100);
         }
     }
 
