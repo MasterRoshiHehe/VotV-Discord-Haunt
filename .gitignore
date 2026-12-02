@@ -1,0 +1,10 @@
+dist/
+bin/
+obj/
+*.exe
+*.dll
+*.zip
+*.log
+haunt_discord.txt
+*token*
+graphify-out/

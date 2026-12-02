@@ -1,0 +1,914 @@
+-- Haunt: friends scare the player (Voices of the Void). UE4SS Lua mod, works with and without VR.
+-- This game mod has NO network code. Scares come from:
+--   * the flat menu (F7) or the VR debug menu (Haunt page: it writes the inbox file),
+--   * the offline random mode,
+--   * the optional Discord companion (HauntBot), which also only writes lines into the inbox file.
+-- Every game call follows the game's own code (docs/DESIGN.md, docs/SCARES.md has the full list, with spoilers).
+-- Files, all in %LOCALAPPDATA%\VotV\ (the game's own save folder):
+--   haunt_settings.txt  key=value, autosaved on every change (flat menu, VR menu)
+--   haunt_inbox.txt     one command per line: "test <id>", "panic", "fx <scare> [args] from=<who>"; read + emptied every 0.5 s
+--   haunt_status.txt    fear budget and last result, for the Discord companion's replies
+--   haunt.log           what happened and why
+
+local VERSION = "haunt 1.0.0"
+
+-------------------------------------------------------------------------------- files
+local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
+local SETTINGS = base .. "haunt_settings.txt"
+local INBOX = base .. "haunt_inbox.txt"
+local STATUSF = base .. "haunt_status.txt"
+local LOGF = base .. "haunt.log"
+
+local function log(s)
+    print("[Haunt] " .. s .. "\n")
+    local f = io.open(LOGF, "a")
+    if f then f:write(os.date("%H:%M:%S ") .. s .. "\n"); f:close() end
+end
+
+-------------------------------------------------------------------------------- settings
+-- One table drives the file, the flat menu and the checks. kind: tog | num | choice. The VR menu uses the same keys
+-- (prefixed "haunt." in votv_controls' settings_rows.hpp).
+local DEFS = {
+    { key = "enabled",       label = "Haunt mod",                  kind = "tog", def = 0 },
+    { key = "allow_discord", label = "Allow Discord friends",      kind = "tog", def = 1 },
+    { key = "random",        label = "Random scares (no Discord)", kind = "tog", def = 0 },
+    { key = "random_min",    label = "Random scare every (min)",   kind = "num", def = 4,  min = 1, max = 30, step = 1 },
+    { key = "surprise",      label = "Surprise mode (hide names)", kind = "tog", def = 1 },
+    { key = "volume",        label = "Scare volume",               kind = "num", def = 1,  min = 0, max = 2, step = 0.1 },
+    { key = "snd_near",      label = "Sounds nearest (m)",         kind = "num", def = 2,  min = 1, max = 20, step = 1 },
+    { key = "snd_far",       label = "Sounds farthest (m)",        kind = "num", def = 25, min = 2, max = 60, step = 1 },
+    { key = "budget_max",    label = "Fear budget (points)",       kind = "num", def = 10, min = 2, max = 40, step = 1 },
+    { key = "budget_refill", label = "Seconds per budget point",   kind = "num", def = 20, min = 5, max = 120, step = 5 },
+    { key = "per_minute",    label = "Max scares per minute",      kind = "num", def = 6,  min = 1, max = 20, step = 1 },
+    { key = "spawn_max",     label = "Max items placed at once",   kind = "num", def = 20, min = 1, max = 50, step = 1 },
+    { key = "flicker_mode",  label = "Flicker style",              kind = "choice", def = 0, names = { "Random", "Blinks", "Blackout", "Dying light" } },
+    { key = "flicker_off_min", label = "Blackout shortest (s)",    kind = "num", def = 2,  min = 1, max = 20, step = 1 },
+    { key = "flicker_off_max", label = "Blackout longest (s)",     kind = "num", def = 10, min = 1, max = 30, step = 1 },
+    { key = "flicker_blinks", label = "Most blinks in a row",      kind = "num", def = 6,  min = 1, max = 12, step = 1 },
+    { key = "flicker_radius", label = "Flicker reach (m)",         kind = "num", def = 25, min = 5, max = 80, step = 5 },
+    { key = "power_min",     label = "Power cut shortest (s)",     kind = "num", def = 5,  min = 2, max = 60, step = 1, hidden = "Scare 11 shortest (s)" },
+    { key = "power_max",     label = "Power cut longest (s)",      kind = "num", def = 20, min = 2, max = 120, step = 1, hidden = "Scare 11 longest (s)" },
+}
+-- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
+local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
+                      "power", "throw", "knock", "email", "hunt" }
+local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "doors", spawn = "items appear",
+    figure = "shadow figure", ghost = "ghost", sting = "jump sting", breath = "breath", stalker = "stalker",
+    switch = "light switch", power = "power cut", throw = "thrown item", knock = "knocking", email = "email", hunt = "HUNT" }
+for i, n in ipairs(SCARE_ORDER) do
+    DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
+end
+local S = {}
+for _, d in ipairs(DEFS) do S[d.key] = d.def end
+local settings_text = nil
+
+local function fmt(v) if v == math.floor(v) then return string.format("%d", v) end return string.format("%.2f", v) end
+
+local function save_settings()
+    local out = { "# Haunt settings (autosaved by the Haunt menu: F7 in game, or VR menu > Haunt)" }
+    for _, d in ipairs(DEFS) do out[#out + 1] = d.key .. "=" .. fmt(S[d.key]) end
+    local text = table.concat(out, "\n") .. "\n"
+    local f = io.open(SETTINGS, "w")
+    if f then f:write(text); f:close(); settings_text = text else log("could not write " .. SETTINGS) end
+end
+
+local function load_settings(force)
+    local f = io.open(SETTINGS, "r")
+    if not f then if force then save_settings(); log("no settings file yet, wrote defaults to " .. SETTINGS) end return end
+    local text = f:read("*a"); f:close()
+    if text == settings_text then return end
+    settings_text = text
+    local missing = false
+    local seen = {}
+    for line in text:gmatch("[^\r\n]+") do
+        local k, v = line:match("^%s*([%w_]+)%s*=%s*([%-%d%.]+)")
+        if k and S[k] ~= nil and tonumber(v) then S[k] = tonumber(v); seen[k] = true end
+    end
+    for _, d in ipairs(DEFS) do if not seen[d.key] then missing = true end end
+    local eff = {}
+    for _, d in ipairs(DEFS) do eff[#eff + 1] = d.key .. "=" .. fmt(S[d.key]) end
+    log("settings in effect: " .. table.concat(eff, " "))
+    if missing then save_settings() end   -- new keys from a newer version: write them so both menus show them
+end
+
+-------------------------------------------------------------------------------- game objects
+local function valid(o) return o ~= nil and type(o) == "userdata" and o.IsValid ~= nil and o:IsValid() end
+local CDO = {}
+local function cdo(path) if not valid(CDO[path]) then CDO[path] = StaticFindObject(path) end return CDO[path] end
+local function gps() return cdo("/Script/Engine.Default__GameplayStatics") end
+local function ksl() return cdo("/Script/Engine.Default__KismetSystemLibrary") end
+
+local ASSETS = {}
+local function asset(full)   -- "/Game/x/y.y"
+    local o = ASSETS[full]
+    if valid(o) then return o end
+    o = StaticFindObject(full)
+    if not valid(o) then pcall(LoadAsset, full); o = StaticFindObject(full) end
+    if valid(o) then ASSETS[full] = o return o end
+    return nil
+end
+
+local function player() local p = FindFirstOf("mainPlayer_C"); if valid(p) then return p end end
+local function gamemode() local g = FindFirstOf("mainGamemode_C"); if valid(g) then return g end end
+local function sanity() local t = FindFirstOf("ticker_lightsanity_C"); if valid(t) then return t end end
+
+-- Head/camera position and yaw: the PlayerCameraManager (the same point the game's own aim ray starts from).
+local function camera()
+    local pc = FindFirstOf("PlayerController")
+    if not valid(pc) then return nil end
+    local cm = pc.PlayerCameraManager
+    if not valid(cm) then return nil end
+    local l = cm:GetCameraLocation()
+    local r = cm:GetCameraRotation()
+    return { X = l.X, Y = l.Y, Z = l.Z }, r.Yaw
+end
+
+local function dist(a, b) local dx, dy, dz = a.X - b.X, a.Y - b.Y, a.Z - b.Z; return math.sqrt(dx * dx + dy * dy + dz * dz) end
+local function loc(actor) local l = actor:K2_GetActorLocation(); return { X = l.X, Y = l.Y, Z = l.Z } end
+local function rnd(a, b) return a + math.random() * (b - a) end
+local function around(c, deg, r, dz) local a = math.rad(deg); return { X = c.X + math.cos(a) * r, Y = c.Y + math.sin(a) * r, Z = c.Z + (dz or 0) } end
+local ROT0 = { Pitch = 0, Yaw = 0, Roll = 0 }
+
+-- Run fn after sec seconds on the game thread; errors are logged, never thrown.
+local function after(sec, fn)
+    ExecuteWithDelay(math.max(1, math.floor(sec * 1000)), function()
+        ExecuteInGameThread(function() local ok, e = pcall(fn); if not ok then log("timer ERROR: " .. tostring(e)) end end)
+    end)
+end
+
+-- Why a scare can't happen right now (nil = OK). Commands are dropped, not queued.
+local function blocked()
+    local p, g = player(), gamemode()
+    if not p or not g then return "not in a game (main menu or loading)" end
+    if gps():IsGamePaused(p) then return "game is paused" end
+    if p.dead then return "player is dead" end
+    if g.isSleep then return "player is asleep" end
+    if g.dreaming then return "player is dreaming" end
+    if valid(p.activeInterface) then return "player is using a screen (terminal, keypad, mini game)" end
+    return nil
+end
+
+-------------------------------------------------------------------------------- sounds
+local FX = "/Game/audio/effects/"
+local INS = FX .. "insanityAudioEvents/"
+local SOUNDS = {
+    whisper   = INS .. "insanityVoice_whispersGeneric_Cue.insanityVoice_whispersGeneric_Cue",
+    footsteps = INS .. "insanityFootstepsSlow_Cue.insanityFootstepsSlow_Cue",
+    scream    = INS .. "insanityVoice_screamWoman_Cue.insanityVoice_screamWoman_Cue",
+    screamman = INS .. "insanityVoice_screamMan_Cue.insanityVoice_screamMan_Cue",
+    sob       = INS .. "insanityVoice_sobbingWoman_Cue.insanityVoice_sobbingWoman_Cue",
+    sobman    = INS .. "insanityVoice_sobbingMan_Cue.insanityVoice_sobbingMan_Cue",
+    laugh     = FX .. "g_laugh_Cue.g_laugh_Cue",
+    metal     = INS .. "insanitySfx_metalClings_Cue.insanitySfx_metalClings_Cue",
+    snap      = INS .. "insanitySfx_snapping_Cue.insanitySfx_snapping_Cue",
+    shuffle   = INS .. "insanitySfx_audioShuffle_medium_Cue.insanitySfx_audioShuffle_medium_Cue",
+    crackle   = INS .. "insanitySfx_crackling_Cue.insanitySfx_crackling_Cue",
+    bang      = FX .. "crematorDoorBang_cue.crematorDoorBang_cue",
+}
+local SOUND_NAMES = { "whisper", "footsteps", "scream", "screamman", "sob", "sobman", "laugh", "metal", "snap", "shuffle", "crackle", "bang" }
+local STEP_FAST = INS .. "insanityFootstepsFast_Cue.insanityFootstepsFast_Cue"
+local STEP_MED = INS .. "insanityFootstepsMedium_Cue.insanityFootstepsMedium_Cue"
+local STING = INS .. "scare2_Cue.scare2_Cue"
+local HEART = FX .. "heartbeat1.heartbeat1"
+local KNOCK = FX .. "metalDoorKnock_Cue.metalDoorKnock_Cue"
+local DOORHIT = FX .. "physics/impact/doorImpact_Cue.doorImpact_Cue"
+local BELLS = { FX .. "doorbell1.doorbell1", FX .. "doorbell2.doorbell2", FX .. "doorbell3.doorbell3", FX .. "doorbell4.doorbell4" }
+local SPARK = FX .. "sparkSh_Cue.sparkSh_Cue"
+local ATT_NEAR = "/Game/audio/misc/att_default_noAO.att_default_noAO"
+local ATT_FAR = "/Game/audio/misc/att_far_noAO.att_far_noAO"
+-- Test buttons only: fixed direction (deg from where the player looks, + = right) and distance (m).
+local DIRS = { behind = { 180, 4 }, left = { -90, 5 }, right = { 90, 5 }, front = { 0, 6 }, far = { nil, 20 } }
+
+-- Play a sound at a world point the way the game's hallucinations do. Pitch and volume vary a little each time.
+local function play_at(path, at, vol, fixed)
+    local cue = asset(path)
+    if not cue then return false, "sound asset not found: " .. path end
+    local p = player()
+    local d = 0
+    local cam = camera()
+    if cam then d = dist(cam, at) end
+    local v = S.volume * (vol or 1) * (fixed and 1 or rnd(0.85, 1.15))
+    local pitch = fixed and 1 or rnd(0.92, 1.08)
+    gps():PlaySoundAtLocation(p, cue, at, ROT0, v, pitch, 0, asset(d > 1200 and ATT_FAR or ATT_NEAR), nil, nil)
+    return true
+end
+local function play_2d(path, vol)
+    local cue = asset(path)
+    if not cue then return false end
+    gps():PlaySound2D(player(), cue, S.volume * (vol or 1), 1, 0, nil, nil, true)
+    return true
+end
+
+-- name: sound kind (nil = random). dir: test direction (nil = random angle all round, random distance).
+local function fx_sound(name, dir)
+    name = name or SOUND_NAMES[math.random(#SOUND_NAMES)]
+    local path = SOUNDS[name]
+    if not path then return false, "unknown sound '" .. tostring(name) .. "'" end
+    local cam, yaw = camera()
+    if not cam then return false, "no camera" end
+    local d = DIRS[dir]
+    local ang, r
+    if d then
+        ang = yaw + (d[1] or math.random(0, 359))
+        r = d[2] * 100
+    else
+        ang = math.random(0, 359)
+        local lo, hi = math.min(S.snd_near, S.snd_far), math.max(S.snd_near, S.snd_far)
+        r = rnd(lo, hi) * 100
+    end
+    local at = around(cam, ang, r, math.random(-60, 40))
+    local ok, e = play_at(path, at, 1, d ~= nil)
+    if not ok then return false, e end
+    return true, string.format("played %s %.1f m away, %.0f deg from where the player looks%s", name, r / 100,
+        ((ang - yaw + 540) % 360) - 180, d and " (test, fixed)" or "")
+end
+
+-- Breath / whisper right at the head: 0.4-0.7 m behind, a bit to one side.
+local function fx_breath(fixed)
+    local cam, yaw = camera()
+    if not cam then return false, "no camera" end
+    local side = fixed and 160 or (math.random() < 0.5 and rnd(130, 170) or rnd(190, 230))
+    local r = fixed and 50 or rnd(40, 70)
+    local ok, e = play_at(SOUNDS.whisper, around(cam, yaw + side, r, rnd(-10, 10)), 0.7, fixed)
+    if not ok then return false, e end
+    return true, string.format("breathed %.0f cm from the head (%.0f deg)", r, ((side + 540) % 360) - 180)
+end
+
+-------------------------------------------------------------------------------- lights
+-- The game's own flick() is one 0.02-0.1 s off (trigger_lightRoot 0427-06AD), too short to scare. We drive the
+-- lamps the same way flick() does, for longer: every ceilingLamp_C / ambientLight_C of a light group
+-- (trigger_lightRoot_C.lights / .ambs) gets setActive(false) (ceilingLamp setVis: PointLight + hum off), and at the
+-- end the group's own updLig() puts every lamp back to the group's switch state (isActive). Only groups that are
+-- switched on and powered are touched, so a switched-off room stays off.
+local lights_busy = nil   -- groups while a pattern runs (panic puts them back)
+
+local function lamps_set(groups, on)
+    for _, lr in ipairs(groups) do
+        if valid(lr) then
+            if on then lr:updLig()
+            else
+                for i = 1, lr.lights:GetArrayNum() do local l = lr.lights[i]; if valid(l) then l:setActive(false) end end
+                for i = 1, lr.ambs:GetArrayNum() do local a = lr.ambs[i]; if valid(a) then a:setActive(false) end end
+            end
+        end
+    end
+end
+
+local function lights_restore(why)
+    if not lights_busy then return end
+    local g = lights_busy
+    lights_busy = nil
+    pcall(lamps_set, g, true)
+    log("lights back on (" .. why .. ")")
+end
+
+local function lit_groups(radius_m)
+    local cam = camera()
+    if not cam then return {}, 0, 99999 end
+    local roots = FindAllOf("trigger_lightRoot_C") or {}
+    local groups, near = {}, 99999
+    for _, lr in ipairs(roots) do
+        if valid(lr) then
+            local dd = dist(loc(lr), cam)
+            near = math.min(near, dd)
+            if dd < radius_m * 100 and lr.isActive and lr.hasPower then groups[#groups + 1] = lr end
+        end
+    end
+    return groups, #roots, near
+end
+
+-- steps = { {on?, seconds}, ... }; lights come back at the end whatever happens.
+local function run_lights(groups, steps, label)
+    lights_busy = groups
+    local k = 0
+    local function step()
+        if lights_busy ~= groups then return end   -- panic / another restore already ran
+        k = k + 1
+        local st = steps[k]
+        if not st then lights_restore(label .. " done"); return end
+        local ok, e = pcall(lamps_set, groups, st[1])
+        if not ok then log("lights ERROR: " .. tostring(e)); lights_restore("error"); return end
+        if st[2] <= 0 then step(); return end
+        ExecuteWithDelay(math.floor(st[2] * 1000), function() ExecuteInGameThread(step) end)
+    end
+    step()
+end
+
+local function blinks(steps, n, weak)
+    for _ = 1, n do
+        steps[#steps + 1] = { false, rnd(0.05, weak and 0.25 or 0.7) }
+        steps[#steps + 1] = { true, rnd(0.08, weak and 0.35 or 0.9) }
+    end
+end
+
+local function nearest_lamp(groups, cam)
+    local best, bd = nil, 1e9
+    for _, lr in ipairs(groups) do
+        for i = 1, lr.lights:GetArrayNum() do
+            local l = lr.lights[i]
+            if valid(l) then local d = dist(loc(l), cam); if d < bd then best, bd = l, d end end
+        end
+    end
+    return best
+end
+
+local function fx_flicker()
+    if lights_busy then return false, "lights are already busy" end
+    local groups, total_roots, near = lit_groups(S.flicker_radius)
+    if #groups == 0 then return false, string.format("no lit light group within %d m (%d in level, nearest %.0f m)", S.flicker_radius, total_roots, near / 100) end
+    local mode = S.flicker_mode
+    if mode == 0 then mode = math.random(1, 3) end
+    local lo, hi = math.min(S.flicker_off_min, S.flicker_off_max), math.max(S.flicker_off_min, S.flicker_off_max)
+    local maxb = math.max(1, S.flicker_blinks)
+    local steps, name, spark = {}, "", false
+    if mode == 1 then
+        name = "blinks"; blinks(steps, math.random(math.min(2, maxb), maxb), false)
+    elseif mode == 2 then
+        name = "blackout"; spark = math.random() < 0.4
+        steps[#steps + 1] = { false, rnd(lo, hi) }; steps[#steps + 1] = { true, 0 }
+    else
+        name = "dying light"; blinks(steps, math.random(1, math.min(3, maxb)), false)
+        steps[#steps + 1] = { false, rnd(lo, hi) }; blinks(steps, math.random(1, math.min(3, maxb)), true)
+    end
+    local cam = camera()
+    if spark then local l = nearest_lamp(groups, cam); if l then play_at(SPARK, loc(l), 1) end end
+    local total = 0
+    for _, st in ipairs(steps) do total = total + st[2] end
+    run_lights(groups, steps, "flicker")
+    return true, string.format("flicker '%s': %d light group(s) within %d m, %d steps, %.1f s%s", name, #groups,
+        S.flicker_radius, #steps, total, spark and ", bulb spark" or "")
+end
+
+-- Light switch: the nearest lit group within 12 m gets the same call its wall switch makes
+-- (lightswitch -> trigger.runTrigger(self, 0) -> lightRoot toggles isActive + updLig). Stays off until switched back.
+local function fx_switch()
+    local groups = lit_groups(12)
+    local cam = camera()
+    if #groups == 0 or not cam then return false, "no lit room within 12 m" end
+    table.sort(groups, function(a, b) return dist(loc(a), cam) < dist(loc(b), cam) end)
+    groups[1]:runTrigger(player(), 0)
+    return true, "a light switch flipped off (stays off until switched back on)"
+end
+
+-- Power cut: mainGamemode.setPower(calc, downl, coords, play, light) is the base power panel. Only the light
+-- channel goes off, the others keep their state; the old light state comes back after power_min..power_max s.
+local power_busy = nil
+local function power_restore(why)
+    if power_busy == nil then return end
+    local g = gamemode()
+    local was = power_busy
+    power_busy = nil
+    if g then g:setPower(g.usesp_calc, g.usesp_downl, g.usesp_coords, g.usesp_play, was) end
+    log("power back (" .. why .. ")")
+end
+local function fx_power()
+    local g = gamemode()
+    if not g then return false, "no gamemode" end
+    if power_busy ~= nil then return false, "power is already cut" end
+    if not g.usesp_light then return false, "base lights are already switched off on the power panel" end
+    local lo, hi = math.min(S.power_min, S.power_max), math.max(S.power_min, S.power_max)
+    local t = rnd(lo, hi)
+    power_busy = true
+    g:setPower(g.usesp_calc, g.usesp_downl, g.usesp_coords, g.usesp_play, false)
+    after(t, function() power_restore("timer") end)
+    return true, string.format("base lights power cut for %.0f s", t)
+end
+
+-------------------------------------------------------------------------------- doors, knocks, items, throw
+-- Doors: only plain base doors (no story trigger, keypad, jam or superClosed), never within 3 m of the player.
+local function plain_doors(cam, min_cm, max_cm)
+    local list = {}
+    for _, d in ipairs(FindAllOf("door_C") or {}) do
+        if valid(d) and d.active and not d.isMoving and not d.jammed and not d.superClosed
+            and not valid(d.trigger_opened) and not valid(d.trigger_closed) and d.passlocks:GetArrayNum() == 0 then
+            local dd = dist(loc(d), cam)
+            if dd >= min_cm and dd <= max_cm then list[#list + 1] = { d, dd } end
+        end
+    end
+    return list
+end
+
+local function fx_door()
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local list = plain_doors(cam, 300, 2000)
+    if #list == 0 then return false, "no plain door between 3 and 20 m" end
+    local pick = list[math.random(#list)]
+    local d, dd = pick[1], pick[2]
+    if d.isOpened then d:doorClose(false); return true, string.format("slammed a door shut %.0f m away", dd / 100) end
+    d:doorOpen(false); return true, string.format("opened a door %.0f m away", dd / 100)
+end
+
+-- Knocking or the doorbell at a door (any door_C within 30 m, it only plays sounds there).
+local function fx_knock(fixed)
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local best, bd = nil, 3001
+    for _, d in ipairs(FindAllOf("door_C") or {}) do
+        if valid(d) then local dd = dist(loc(d), cam); if dd >= 150 and dd < bd then best, bd = d, dd end end
+    end
+    if not best then return false, "no door within 30 m" end
+    local at = loc(best)
+    local kind = fixed and 1 or math.random(1, 3)
+    if kind == 3 then
+        play_at(BELLS[math.random(#BELLS)], at, 1, fixed)
+        return true, string.format("doorbell at a door %.0f m away", bd / 100)
+    end
+    local n = fixed and 3 or math.random(2, 4)
+    local path = kind == 1 and KNOCK or DOORHIT
+    for i = 0, n - 1 do after(0.05 + i * rnd(0.3, 0.55), function() play_at(path, at, 1, fixed) end) end
+    return true, string.format("%d knocks at a door %.0f m away", n, bd / 100)
+end
+
+-- Items from the game's prop table (list_props rows), all plain holdable props, via the spawn menu path.
+local ITEMS = { "keldoll", "g_bone_0", "g_bone_2", "animalhead_1", "ghostprop_0", "toyfrog", "candle", "kelplush" }
+local spawned = {}
+local last_item = nil
+local function fx_spawn(fixed)
+    local alive = {}
+    for _, a in ipairs(spawned) do if valid(a) then alive[#alive + 1] = a end end
+    spawned = alive
+    if #spawned >= S.spawn_max then return false, string.format("%d placed items still around (max %d)", #spawned, S.spawn_max) end
+    local item
+    repeat item = ITEMS[math.random(#ITEMS)] until item ~= last_item or #ITEMS == 1
+    last_item = item
+    local cam, yaw = camera()
+    local p, g = player(), gamemode()
+    if not cam then return false, "no camera" end
+    local ang = yaw + 180 + (fixed and 0 or rnd(-70, 70))
+    local r = fixed and 200 or rnd(150, 350)
+    local to = around(cam, ang, r, -60)
+    -- not inside a wall: trace from the eyes, stop 40 cm before anything in the way
+    local hit = {}
+    local ok, blk = pcall(function()
+        return ksl():LineTraceSingle(p, cam, to, 0, false, {}, 0, hit, true, { R = 0, G = 0, B = 0, A = 0 }, { R = 0, G = 0, B = 0, A = 0 }, 0)
+    end)
+    if ok and blk and hit.Location then
+        local hd = dist(cam, hit.Location)
+        if hd < 80 then return false, "a wall is right behind the player" end
+        r = hd - 40
+        to = around(cam, ang, r, -60)
+    end
+    local out = {}
+    local spin = math.random() * math.pi   -- half of a random 0-360 deg yaw (unit quaternion)
+    g:spawnPropThroughGamemode(FName(item), { Rotation = { X = 0, Y = 0, Z = math.sin(spin), W = math.cos(spin) }, Translation = to, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out)
+    for _, v in pairs(out) do if valid(v) then spawned[#spawned + 1] = v end end
+    return true, string.format("placed %s %.1f m behind-ish (trace %s)", item, r / 100, ok and "ran" or "failed")
+end
+
+-- Thrown item: a loose physics prop 1.5-6 m away gets a push sideways and up (never at the player).
+local function fx_throw()
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local cands = {}
+    for _, pr in ipairs(FindAllOf("prop_C") or {}) do
+        if valid(pr) then
+            local ok, l = pcall(loc, pr)
+            if ok then
+                local dd = dist(l, cam)
+                if dd > 150 and dd < 600 then
+                    local m = pr.StaticMesh
+                    if valid(m) and m:IsSimulatingPhysics(FName("None")) then cands[#cands + 1] = { pr, m, l, dd } end
+                end
+            end
+        end
+    end
+    if #cands == 0 then return false, "no loose item 1.5-6 m away" end
+    local c = cands[math.random(#cands)]
+    -- direction: away from the line to the player (sideways), random side, plus up
+    local dx, dy = c[3].X - cam.X, c[3].Y - cam.Y
+    local len = math.max(1, math.sqrt(dx * dx + dy * dy))
+    local side = math.random() < 0.5 and 1 or -1
+    local sx, sy = -dy / len * side, dx / len * side
+    local speed = rnd(350, 650)
+    c[2]:AddImpulse({ X = (sx * 0.8 + dx / len * 0.2) * speed, Y = (sy * 0.8 + dy / len * 0.2) * speed, Z = rnd(150, 300) }, FName("None"), true)
+    return true, string.format("threw an item %.1f m away (%.0f cm/s)", c[4] / 100, speed)
+end
+
+-------------------------------------------------------------------------------- the game's hallucinations
+-- ticker_lightsanity_C is the game's sanity system. Its figures / ghost (npc_insanity_*) appear, whisper, move and
+-- dissolve on their own (they never hurt). The game spawns them with BeginDeferredActorSpawnFromClass(self, Class,
+-- Transform, AdjustIfPossibleButAlwaysSpawn) about 100 m away; we use the same call closer so they get seen.
+local FIGURE = "/Game/objects/npc/npc_insanity_genericFigure.npc_insanity_genericFigure_C"
+local KEL = "/Game/objects/npc/npc_insanity_genericKel.npc_insanity_genericKel_C"
+local GHOST = "/Game/objects/npc/npc_insanity_ghost.npc_insanity_ghost_C"
+
+local function spawn_npc(path, near_m, far_m, ang_fixed)
+    local ls = sanity()
+    if ls and not ls.rule_entities then return false, "the game's 'entities' rule is off in this save" end
+    local cls = asset(path)
+    if not cls then return false, "class not found: " .. path end
+    local cam, yaw = camera()
+    local p = player()
+    if not cam or not p then return false, "no camera" end
+    local feet = loc(p)
+    local ang = ang_fixed and (yaw + ang_fixed) or math.random(0, 359)
+    local r = rnd(near_m, far_m) * 100
+    local at = around({ X = cam.X, Y = cam.Y, Z = feet.Z + 20 }, ang, r, 0)
+    local face = math.deg(math.atan(cam.Y - at.Y, cam.X - at.X))
+    local half = math.rad(face) / 2
+    local tr = { Rotation = { X = 0, Y = 0, Z = math.sin(half), W = math.cos(half) }, Translation = at, Scale3D = { X = 1, Y = 1, Z = 1 } }
+    local a = gps():BeginDeferredActorSpawnFromClass(p, cls, tr, 2, nil)
+    if valid(a) then gps():FinishSpawningActor(a, tr) end
+    if not valid(a) then
+        if ls and path ~= GHOST then ls:trySpawnFigure(1.0, cls); return true, "figure placed by the game's own spawner (far)" end
+        if ls then ls:trySpawnGhost(1.0); return true, "ghost placed by the game's own spawner (far)" end
+        return false, "spawn failed"
+    end
+    return true, string.format("%s at %.0f m, %.0f deg from view", path:match("([%w_]+)_C$") or "npc", r / 100, ((ang - yaw + 540) % 360) - 180)
+end
+
+local function fx_figure(fixed)
+    return spawn_npc((not fixed and math.random() < 0.35) and KEL or FIGURE, fixed and 10 or 8, fixed and 10 or 25, fixed and 0 or nil)
+end
+local function fx_ghost(fixed)
+    return spawn_npc(GHOST, fixed and 8 or 6, fixed and 8 or 20, fixed and 30 or nil)
+end
+
+-- Jump sting: the game's scare(Sub) = sanity -= Sub, scare2_Cue 2D, screen pulse. Sub 0 = no sanity lost.
+local function fx_sting()
+    local ls = sanity()
+    if ls then ls:scare(0); return true, "jump sting (game's scare, no sanity lost)" end
+    play_2d(STING, 1)
+    return true, "jump sting (sound only, sanity system not running)"
+end
+
+-- Stalker: footsteps start far away and walk up to right behind the player, then silence.
+local stalker_busy = false
+local function stalk(steps_n, from_m, to_m, total_s, on_done)
+    local cam, yaw = camera()
+    if not cam then return false end
+    stalker_busy = true
+    local ang = yaw + 180 + rnd(-50, 50)
+    for i = 0, steps_n - 1 do
+        local f = i / math.max(1, steps_n - 1)
+        local r = (from_m + (to_m - from_m) * f) * 100
+        local path = f < 0.4 and STEP_MED or STEP_FAST
+        after(0.1 + total_s * f, function()
+            local c, y = camera()
+            if not c or not stalker_busy then return end
+            ang = ang + rnd(-8, 8)   -- follows the player as they turn a little
+            play_at(path, around(c, ang, r, -120), 0.6 + 0.6 * f)
+            if i == steps_n - 1 then stalker_busy = false; if on_done then on_done() end end
+        end)
+    end
+    return true
+end
+local function fx_stalker(fixed)
+    if stalker_busy then return false, "already stalking" end
+    local n = fixed and 6 or math.random(5, 8)
+    local t = fixed and 7 or rnd(6, 11)
+    stalk(n, fixed and 15 or rnd(12, 22), fixed and 1.2 or rnd(0.8, 1.6), t,
+        function() if math.random() < 0.5 or fixed then after(rnd(0.8, 2), function() fx_breath(fixed) end) end end)
+    return true, string.format("stalker: %d steps over %.0f s, ends right behind", n, t)
+end
+
+-- Email from "nobody" (lib_C.addEmail(pfp, enum_emailChars, topic, text, ctx); the game passes None + 8 for a blank sender).
+local EMAILS = {
+    { "i see you", "you left the light on." }, { "behind", "don't turn around." }, { "...", "who are you talking to?" },
+    { "re: signal", "it heard you." }, { "night shift", "you are not alone in the base tonight." },
+    { "hello?", "can you open the door? it's cold out here." }, { "?", "why did you lock it" },
+    { "fw: fw: fw:", "it was here before you." },
+}
+local last_email = nil
+local function fx_email()
+    local lib = StaticFindObject("/Game/main/lib.Default__lib_C")
+    if not valid(lib) then return false, "game library not loaded" end
+    local i
+    repeat i = math.random(#EMAILS) until i ~= last_email or #EMAILS == 1
+    last_email = i
+    lib:addEmail(nil, 8, FText(EMAILS[i][1]), FText(EMAILS[i][2]), player())
+    return true, "email '" .. EMAILS[i][1] .. "'"
+end
+
+-------------------------------------------------------------------------------- HUNT
+-- About 20-30 s: lights stutter, a heartbeat that speeds up, footsteps closing in, a blackout, then the lights
+-- come back with a figure standing close in front, the jump sting, and silence. Never hurts the player.
+local hunt_busy = false
+local function fx_hunt(fixed)
+    if hunt_busy then return false, "a hunt is already running" end
+    if lights_busy then return false, "lights are busy" end
+    hunt_busy = true
+    local T = fixed and 20 or rnd(18, 28)
+    local groups = lit_groups(S.flicker_radius)
+    local steps, t = {}, 0
+    while t < T - 3 do
+        local off, on = rnd(0.05, 0.5), rnd(0.15, 1.6)
+        steps[#steps + 1] = { false, off }; steps[#steps + 1] = { true, on }
+        t = t + off + on
+    end
+    steps[#steps + 1] = { false, 2.5 }                  -- blackout before the reveal
+    steps[#steps + 1] = { true, 0 }
+    if #groups > 0 then run_lights(groups, steps, "hunt") end
+    local beat, bt = 1.1, 0.3
+    while bt < T do
+        local v = 0.5 + 0.5 * bt / T
+        after(bt, function() if hunt_busy then play_2d(HEART, v) end end)
+        beat = math.max(0.45, beat * 0.93); bt = bt + beat
+    end
+    stalk(math.floor(T / 2.2), 25, 2.5, T - 4, nil)
+    after(t + 2.4, function()   -- just before the lights come back
+        if not hunt_busy then return end
+        spawn_npc(math.random() < 0.5 and FIGURE or KEL, 3, 4.5, 0)
+    end)
+    after(t + 2.6, function()
+        if not hunt_busy then return end
+        fx_sting()
+        hunt_busy = false
+        log("hunt over")
+    end)
+    return true, string.format("HUNT started: %.0f s, %d light group(s)", t + 2.6, #groups)
+end
+
+-------------------------------------------------------------------------------- scare table
+-- cost = fear budget points, cd = seconds before the same scare can run again (not for tests).
+local EFFECTS = {
+    sound   = { cost = 1, cd = 8,   run = function(a, fx) return fx_sound(a[1], fx and a[2] or nil) end },
+    flicker = { cost = 2, cd = 30,  run = function() return fx_flicker() end },
+    door    = { cost = 2, cd = 30,  run = function() return fx_door() end },
+    spawn   = { cost = 2, cd = 20,  run = function(_, fx) return fx_spawn(fx) end },
+    figure  = { cost = 3, cd = 60,  run = function(_, fx) return fx_figure(fx) end },
+    ghost   = { cost = 3, cd = 60,  run = function(_, fx) return fx_ghost(fx) end },
+    sting   = { cost = 2, cd = 45,  run = function() return fx_sting() end },
+    breath  = { cost = 1, cd = 30,  run = function(_, fx) return fx_breath(fx) end },
+    stalker = { cost = 3, cd = 60,  run = function(_, fx) return fx_stalker(fx) end },
+    switch  = { cost = 2, cd = 60,  run = function() return fx_switch() end },
+    power   = { cost = 3, cd = 120, run = function() return fx_power() end },
+    throw   = { cost = 2, cd = 30,  run = function() return fx_throw() end },
+    knock   = { cost = 1, cd = 30,  run = function(_, fx) return fx_knock(fx) end },
+    email   = { cost = 1, cd = 120, run = function() return fx_email() end },
+    hunt    = { cost = 8, cd = 300, run = function(_, fx) return fx_hunt(fx) end },
+}
+
+-------------------------------------------------------------------------------- budget, cooldowns, caps
+local budget = S.budget_max
+local last_refill = os.time()
+local last_fx = {}
+local recent = {}
+local status = "ready"
+local last_random = nil
+
+local function refill()
+    local now = os.time()
+    local per = math.max(1, S.budget_refill)
+    while now - last_refill >= per do
+        last_refill = last_refill + per
+        if budget < S.budget_max then budget = budget + 1 end
+    end
+    if budget > S.budget_max then budget = S.budget_max end
+end
+
+-- source: "test" (test button: fixed placement, skips budget, cooldowns and the on/off switches), "random mode",
+-- "inbox", or "discord:<name>".
+local function run_effect(name, args, source)
+    local e = EFFECTS[name]
+    if not e then log("ignored unknown scare '" .. tostring(name) .. "' from " .. source); return false, "unknown scare" end
+    local why = blocked()
+    local test = source == "test"
+    if not why and not test then
+        local now = os.time()
+        if S.enabled == 0 then why = "Haunt mod is off"
+        elseif source:find("^discord") and S.allow_discord == 0 then why = "Discord friends are not allowed right now"
+        elseif S["fx_" .. name] == 0 then why = name .. " scares are turned off"
+        elseif last_fx[name] and now - last_fx[name] < e.cd then why = string.format("%s cooldown (%d s left)", name, e.cd - (now - last_fx[name])) end
+        local keep = {}
+        for _, t in ipairs(recent) do if now - t < 60 then keep[#keep + 1] = t end end
+        recent = keep
+        if not why and #recent >= S.per_minute then why = string.format("already %d scares this minute (max %d)", #recent, S.per_minute) end
+        if not why and budget < e.cost then why = string.format("fear budget too low (%d, needs %d)", budget, e.cost) end
+    end
+    if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
+    local ok, done, msg = pcall(e.run, args or {}, test)
+    if not ok then status = name .. " failed (see haunt.log)"; log("ERROR in " .. name .. ": " .. tostring(done)); return false, "error" end
+    if not done then status = name .. ": " .. msg; log("could not do " .. name .. " (" .. source .. "): " .. msg); return false, msg end
+    if not test then
+        budget = budget - e.cost
+        last_fx[name] = os.time()
+        recent[#recent + 1] = os.time()
+    end
+    status = msg
+    log(source .. ": " .. msg .. string.format(" [budget %d/%d]", budget, S.budget_max))
+    return true, msg
+end
+
+local function panic()
+    hunt_busy = false
+    stalker_busy = false
+    lights_restore("panic")
+    power_restore("panic")
+    S.enabled = 0; S.random = 0
+    save_settings()
+    status = "PANIC: everything off"
+    log("panic: everything stopped, Haunt mod and random scares turned off")
+end
+
+-- Random scare: any scare type that is on, never the same type twice in a row (sounds pick their own kind).
+local function random_scare(source)
+    local pool = {}
+    for _, n in ipairs(SCARE_ORDER) do
+        if S["fx_" .. n] ~= 0 and n ~= last_random and (n ~= "hunt" or source == "test") then pool[#pool + 1] = n end
+    end
+    if #pool == 0 then log("random scare: no scare type is on"); return false, "no scare type is on" end
+    local n = pool[math.random(#pool)]
+    last_random = n
+    return run_effect(n, {}, source)
+end
+
+-- Test buttons (flat menu, VR menu). Fire 3 s after the press so the menu can be closed first. Fixed placement.
+local TESTS = {
+    { id = "whisper_behind", label = "whisper behind you",  fx = "sound", args = { "whisper", "behind" } },
+    { id = "footsteps_left", label = "footsteps on your left", fx = "sound", args = { "footsteps", "left" } },
+    { id = "laugh_right",    label = "laugh on your right", fx = "sound", args = { "laugh", "right" } },
+    { id = "scream_far",     label = "far-away scream",     fx = "sound", args = { "scream", "far" } },
+    { id = "flicker",        label = "flicker lights",      fx = "flicker" },
+    { id = "door",           label = "slam / open a door",  fx = "door" },
+    { id = "spawn",          label = "item behind you",     fx = "spawn" },
+    { id = "figure",         label = "shadow figure",       fx = "figure" },
+    { id = "ghost",          label = "ghost",               fx = "ghost" },
+    { id = "sting",          label = "jump sting",          fx = "sting" },
+    { id = "breath",         label = "breath",              fx = "breath" },
+    { id = "stalker",        label = "stalker",             fx = "stalker" },
+    { id = "switch",         label = "light switch",        fx = "switch" },
+    { id = "power",          label = "power cut",           fx = "power" },
+    { id = "throw",          label = "thrown item",         fx = "throw" },
+    { id = "knock",          label = "knocking",            fx = "knock" },
+    { id = "email",          label = "email",               fx = "email" },
+    { id = "hunt",           label = "HUNT",                fx = "hunt" },
+    { id = "random",         label = "random scare",        fx = "random" },
+}
+
+local function run_test(id)
+    for i, t in ipairs(TESTS) do
+        if t.id == id then
+            status = "test " .. i .. " in 3 s..."
+            log("test " .. id .. " requested, fires in 3 s")
+            after(3, function() if t.fx == "random" then random_scare("test") else run_effect(t.fx, t.args, "test") end end)
+            return
+        end
+    end
+    log("unknown test '" .. tostring(id) .. "'")
+end
+
+-- Inbox commands: "test <id>", "panic", "reload", "fx <scare> [args...] [from=<who>] [id=<n>]"
+-- (from=discord:<name> for Discord; id = the companion's request number, its result goes into haunt_status.txt)
+local results = {}   -- last 10 "id ok message" lines for the companion
+local function command(line)
+    local w = {}
+    for x in line:gmatch("%S+") do w[#w + 1] = x end
+    if #w == 0 or w[1]:sub(1, 1) == "#" then return end
+    local from, rid = "inbox", nil
+    for i = #w, 1, -1 do
+        local f = w[i]:match("^from=(.+)$"); if f then from = f; table.remove(w, i) end
+        local r = w[i] and w[i]:match("^id=(%d+)$"); if r then rid = r; table.remove(w, i) end
+    end
+    if w[1] == "test" then run_test(w[2])
+    elseif w[1] == "panic" then panic()
+    elseif w[1] == "reload" then settings_text = nil; load_settings(true)
+    elseif w[1] == "fx" then
+        local name = w[2]
+        local args = {}
+        if name == "sound" and w[3] and SOUNDS[w[3]] then args = { w[3] } end   -- kind only; place stays random
+        local ok, msg
+        if name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from) end
+        if rid then
+            results[#results + 1] = string.format("result=%s %d %s", rid, ok and 1 or 0, (tostring(msg or ""):gsub("[\r\n]", " ")))
+            if #results > 10 then table.remove(results, 1) end
+        end
+    else log("ignored inbox line: " .. line) end
+end
+
+local function write_status()
+    local f = io.open(STATUSF, "w")
+    if not f then return end
+    f:write(string.format("budget=%d\nbudget_max=%d\nenabled=%d\nallow_discord=%d\ntime=%d\nlast=%s\n", budget, S.budget_max,
+        S.enabled, S.allow_discord, os.time(), (status:gsub("\n", " "))))
+    for _, r in ipairs(results) do f:write(r .. "\n") end
+    f:close()
+end
+
+-------------------------------------------------------------------------------- flat menu (F7)
+-- Drawn with the game's own small text widget (uicomp_helpText_C: one TextBlock + setText), added to the
+-- viewport. Keys while open: Up/Down pick, Left/Right change, Enter = press, F7 = close.
+-- Surprise mode (default on) shows "Scare N" instead of what scares 5-15 are (1-4 were already tested by the player).
+local MENU = {}
+for _, d in ipairs(DEFS) do MENU[#MENU + 1] = { def = d } end
+for i, t in ipairs(TESTS) do MENU[#MENU + 1] = { test = t, n = i } end
+MENU[#MENU + 1] = { panic = true, label = "PANIC: stop and turn everything off" }
+local menu_open, sel, widget = false, 1, nil
+
+local function row_text(m)
+    local hide = S.surprise ~= 0
+    if m.def then
+        local d, v = m.def, S[m.def.key]
+        local shown = d.kind == "tog" and (v ~= 0 and "ON" or "off")
+            or d.kind == "choice" and (d.names[math.floor(v) + 1] or fmt(v)) or fmt(v)
+        local label = hide and (d.hidden or (d.scare and d.scare >= 5 and ("Scare " .. d.scare))) or d.label
+        return label .. ":  " .. shown
+    elseif m.test then
+        if m.test.fx == "random" then return "Test: random scare" end
+        return (hide and m.n >= 8) and ("Test scare " .. (m.n - 3)) or ("Test: " .. m.test.label)
+    end
+    return m.label
+end
+
+local function menu_text()
+    refill()
+    local out = { "HAUNT  (F7 close, arrows pick/change, Enter press)", string.format("Fear budget %d/%d   %s", budget, S.budget_max, VERSION), "" }
+    local first = math.max(1, math.min(sel - 10, #MENU - 21))
+    for i = first, math.min(#MENU, first + 21) do out[#out + 1] = (i == sel and ">> " or "     ") .. row_text(MENU[i]) end
+    out[#out + 1] = ""
+    out[#out + 1] = "Last: " .. ((S.surprise ~= 0 and status:find("^test") == nil and status ~= "ready") and "done" or status)
+    return table.concat(out, "\n")
+end
+
+local function menu_draw()
+    if not menu_open then return end
+    if not valid(widget) then
+        local cls = asset("/Game/umg/interfaces/uicomp_helpText.uicomp_helpText_C")
+        local pc = FindFirstOf("PlayerController")
+        if not cls or not valid(pc) then status = "menu: game UI not ready"; log("menu: helpText widget class or controller missing"); menu_open = false; return end
+        widget = cdo("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(pc, cls, pc)
+        if not valid(widget) then log("menu: could not create the widget"); menu_open = false; return end
+        widget:AddToViewport(500)
+        widget:SetPositionInViewport({ X = 80, Y = 60 }, true)
+        widget:SetRenderScale({ X = 1.4, Y = 1.4 })
+        pcall(function()
+            widget.text_help:SetShadowOffset({ X = 2, Y = 2 })
+            widget.text_help:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 })
+        end)
+    end
+    widget:SetVisibility(4)   -- SelfHitTestInvisible: never steals the mouse
+    widget:setText(FText(menu_text()))
+end
+
+local function menu_toggle()
+    menu_open = not menu_open
+    if menu_open then menu_draw(); log("flat menu opened")
+    elseif valid(widget) then widget:SetVisibility(1); log("flat menu closed") end   -- 1 = Collapsed
+end
+
+local function menu_change(dirn)
+    local m = MENU[sel]
+    if not m.def then return end
+    local d = m.def
+    if d.kind == "tog" then S[d.key] = (S[d.key] ~= 0) and 0 or 1
+    elseif d.kind == "choice" then S[d.key] = (math.floor(S[d.key]) + dirn) % #d.names
+    else S[d.key] = math.max(d.min, math.min(d.max, math.floor((S[d.key] + dirn * d.step) * 100 + 0.5) / 100)) end
+    save_settings()
+    log("menu: " .. d.key .. "=" .. fmt(S[d.key]))
+end
+
+local function menu_press()
+    local m = MENU[sel]
+    if m.def then menu_change(1)
+    elseif m.test then run_test(m.test.id)
+    elseif m.panic then panic() end
+end
+
+local function on_key(fn)
+    return function() ExecuteInGameThread(function()
+        local ok, e = pcall(function() fn(); menu_draw() end)
+        if not ok then log("menu ERROR: " .. tostring(e)) end
+    end) end
+end
+RegisterKeyBind(Key.F7, on_key(menu_toggle))
+RegisterKeyBind(Key.UP_ARROW, on_key(function() if menu_open then sel = (sel - 2) % #MENU + 1 end end))
+RegisterKeyBind(Key.DOWN_ARROW, on_key(function() if menu_open then sel = sel % #MENU + 1 end end))
+RegisterKeyBind(Key.LEFT_ARROW, on_key(function() if menu_open then menu_change(-1) end end))
+RegisterKeyBind(Key.RIGHT_ARROW, on_key(function() if menu_open then menu_change(1) end end))
+RegisterKeyBind(Key.RETURN, on_key(function() if menu_open then menu_press() end end))
+
+-------------------------------------------------------------------------------- main loop
+local next_random = nil
+local ticks = 0
+LoopAsync(500, function()
+    ExecuteInGameThread(function()
+        local ok, e = pcall(function()
+            ticks = ticks + 1
+            if ticks % 4 == 0 then load_settings(false); write_status() end
+            refill()
+            -- take the inbox by renaming it first, so a line the companion or VR menu appends meanwhile is never lost
+            local work = INBOX .. ".work"
+            if os.rename(INBOX, work) then
+                local f = io.open(work, "r")
+                local text = f and f:read("*a") or ""
+                if f then f:close() end
+                os.remove(work)
+                for line in text:gmatch("[^\r\n]+") do command(line) end
+                write_status()   -- right away, so the companion can answer its friend
+            end
+            if S.random ~= 0 and S.enabled ~= 0 then
+                local now = os.time()
+                if not next_random then next_random = now + math.floor(S.random_min * 60 * (0.5 + math.random())) end
+                if now >= next_random then next_random = nil; random_scare("random mode") end
+            else next_random = nil end
+            if menu_open and ticks % 2 == 0 then menu_draw() end
+        end)
+        if not ok then log("loop ERROR: " .. tostring(e)) end
+    end)
+    return false
+end)
+
+math.randomseed(os.time())
+load_settings(true)
+log(VERSION .. " loaded. Settings: " .. SETTINGS .. "  Inbox: " .. INBOX .. "  Flat menu: F7")

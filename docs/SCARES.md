@@ -1,0 +1,74 @@
+# Haunt: scare list (SPOILERS)
+
+## Menu numbers (surprise mode shows only these)
+
+| # | Scare | Cost | Cooldown | What happens (random every time) |
+|---|---|---|---|---|
+| 1 | sound | 1 | 8 s | Whisper, footsteps, scream, sob, laugh, metal, snap, shuffle, crackle or bang, 2-25 m away, any direction |
+| 2 | flicker | 2 | 30 s | Lights within reach: blinks, a 2-10 s blackout (bulb may spark) or a dying light |
+| 3 | door | 2 | 30 s | A plain door 3-20 m away slams shut or opens |
+| 4 | spawn | 2 | 20 s | A creepy item 1.5-3.5 m behind you |
+| 5 | figure | 3 | 60 s | The game's shadow figure (or Kel) 8-25 m away, watching |
+| 6 | ghost | 3 | 60 s | The game's ghost 6-20 m away, walks, whispers, fades |
+| 7 | sting | 2 | 45 s | The game's jump-scare sting and screen pulse (no sanity lost) |
+| 8 | breath | 1 | 30 s | Whisper 40-70 cm behind your head |
+| 9 | stalker | 3 | 60 s | Footsteps walk from 12-22 m to right behind you over 6-11 s; sometimes a breath after |
+| 10 | switch | 2 | 60 s | The nearest room's light switch flips off (stays off until you switch it on) |
+| 11 | power | 3 | 120 s | Base lights power off for 5-20 s, then back |
+| 12 | throw | 2 | 30 s | A loose item 1.5-6 m away gets flung sideways (never at you) |
+| 13 | knock | 1 | 30 s | 2-4 knocks, or the doorbell, at a door near you |
+| 14 | email | 1 | 120 s | An email from nobody |
+| 15 | hunt | 8 | 300 s | 18-28 s: stuttering lights, heartbeat speeding up, footsteps closing in, blackout, a figure right in front of you, sting. Never in random mode |
+
+Test buttons use fixed placement; everything else is random each time.
+
+# Research (2026-12-02)
+
+Where the ideas came from:
+- **Phasmophobia:** ghost events and hunts. The ghost shows itself, whispers and breathes, lights blink and footsteps
+  get louder during a hunt, doors slam, light switches flip, the breaker trips, things get thrown, ghost writing.
+- **Daylight** (the Twitch horror game): viewers type words to trigger screamers, light flicker and sounds.
+- **Crowd Control / VotV Chaos Mod:** each effect has a price, a cooldown and a "chance" mode.
+
+What VOTV can already do (from the dumps). The game has its own **sanity hallucination system**
+(`ticker_lightsanity_C`), and every part of it can be called on its own:
+
+| Game function | What it does |
+|---|---|
+| `trySpawnFigure(1, npc_insanity_genericFigure_C)` | Smoky shadow figure with glowing eyes stands somewhere near you, whispers, and dissolves when you look at it |
+| `trySpawnFigure(1, npc_insanity_genericKel_C)` | Same, as Kel |
+| `trySpawnGhost(1)` | Ghost appears, whispers, walks, disappears |
+| `scare(0)` | Game's scare sting (`scare2_Cue`) plus a screen pulse. 0 = no sanity lost |
+| `playFootsteps(radius, height)` | Footsteps that match the floor (grass, metal, wood) around you |
+| `spawnInsanityProp()` | The game's "a thing moved" event (takes a prop from near the panels) |
+| `heartbeat()` | Heartbeat sound |
+
+All of these respect the game's own rules (`rule_entities`, `rule_sounds`). None of them hurt you.
+
+## Ranked (scare value vs work). All of 1-10 and 12-13 built in 1.0.0; 11 (PC typing) not built
+
+| # | Scare | Scare | Work | How |
+|---|---|---|---|---|
+| ✓ | Whisper / footsteps / scream / laugh from a direction | High | Done | build 1 |
+| ✓ | Flicker: blinks / blackout / dying light | High | Done | build 2 |
+| ✓ | Door slams or opens | High | Done | build 1 |
+| ✓ | Creepy item behind you | Med | Done | build 1 |
+| 1 | **Shadow figure** watching you (the game's own) | Very high | Easy | trySpawnFigure |
+| 2 | **Ghost** walks past and whispers | Very high | Easy | trySpawnGhost |
+| 3 | **Jump sting** (sound plus screen pulse) | High | Easy | scare(0) |
+| 4 | **Stalker**: footsteps start far away and walk right up behind you, then stop | Very high | Medium | our sounds in steps |
+| 5 | **Breath in your ear** (whisper 0.5 m behind your head) | High | Easy | our sound |
+| 6 | **Light switch flips off**: the room stays dark until you switch it back | High | Easy | lightswitch / light group isActive |
+| 7 | **Power cut**: base power off for 5-20 s, then back on | High | Medium | setPower, restore old state |
+| 8 | **Thrown object**: a small item near you gets flung | High | Medium | impulse on a nearby prop |
+| 9 | **Knock or doorbell** at the nearest door | Med | Easy | doorbell / doorImpact sound at the door |
+| 10 | **HUNT** (Phasmophobia style): 20-30 s of blinking lights, heartbeat, footsteps closing in, a figure at the end, then silence. Never hurts you | Extreme | Medium | combo of 1-7 |
+| 11 | Ghost typing on the base PC | High | Check | event_consoleWrite |
+| 12 | Creepy email from "???" | Med | Easy | addEmail |
+| 13 | Heartbeat during other scares | Med | Easy | heartbeat() |
+| later | Discord friends' own sound clips from a direction | Very high | Hard | own audio player |
+| later | Fog rolls in / red sky | Med | Check | daynightCycle.fogEvent, spawnRedSky |
+| never | Killer wisps, story events, damage, teleport, deleting items | | | soft-lock or save risk |
+
+Proposed builds (one per test): **3** = 1, 2, 3, 5. **4** = stalker, switch flip, power cut. **5** = thrown object,
+knock, email. **6** = HUNT. **7** = Discord bot.

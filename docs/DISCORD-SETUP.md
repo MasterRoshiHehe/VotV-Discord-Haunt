@@ -1,0 +1,45 @@
+# Discord setup (HauntBot)
+
+HauntBot lets friends in your Discord server scare you. Only **you (the player)** run it, on the PC that runs the
+game. Friends need nothing but Discord.
+
+## Host: one-time setup (about 5 minutes)
+
+1. Open <https://discord.com/developers/applications> and sign in. **New Application**, name it e.g. "Haunt".
+2. Left menu **Bot** > **Reset Token** > **Copy**. Keep it secret: it logs in as your bot. You need no
+   "Privileged Gateway Intents" (leave them off).
+3. Start `HauntBot.exe` (from the HauntBot zip). Windows may say "Windows protected your PC" because the file is
+   new and unsigned: **More info > Run anyway**. Paste the token and press Enter. It is saved only on your PC
+   (`%LOCALAPPDATA%\VotV\haunt_discord.txt`).
+4. HauntBot prints an invite link (when the bot is in no server yet). Open it, pick your server, **Authorize**.
+   The bot needs no permissions.
+5. In your server: **Server Settings > Roles > Create Role**, name it **Haunter**, and give it to the friends who
+   may scare you. Server admins can always scare.
+6. In any channel type `/haunt-panel` to post a button panel (admins only).
+
+## Every session
+
+1. Start the game (r2modman **Start modded**), load your save.
+2. Turn **Haunt mod** on: F7 in flat play, or VR menu (hold left grip + B) > Haunt > Haunt mod.
+3. Start `HauntBot.exe` and leave its window open. Close it to stop all Discord scares.
+
+## Friends
+
+- `/scare type:<scare>`, or press a button on the panel. Only you see the answer ("Done", "Did not happen: fear
+  budget too low", ...).
+- `/haunt-status`: is the game running, how much fear budget is left.
+- Each friend can scare once every 10 seconds (change `cooldown=` in `haunt_discord.txt`). The fear budget,
+  cooldowns and "max per minute" in the player's menu still apply to everyone.
+- Admins only: `/haunt-panel`, `/haunt-panic` (stops everything and turns Haunt off).
+
+## Stop it / remove it
+
+- Close the HauntBot window, or turn **Allow Discord friends** off in the Haunt menu, or PANIC.
+- To remove the bot for good: Developer Portal > your app > delete it. Delete
+  `%LOCALAPPDATA%\VotV\haunt_discord.txt`.
+
+## What HauntBot does on your PC
+
+It connects only to Discord, writes lines like `fx flicker from=discord:Bob id=12` into
+`%LOCALAPPDATA%\VotV\haunt_inbox.txt`, reads `haunt_status.txt` for the replies, and logs to `hauntbot.log` in the
+same folder (no token, no message content). Its full source is `bot/HauntBot.cs`.

@@ -1,0 +1,23 @@
+# Dev install of the Haunt mod: copies mod\ (Scripts\main.lua, enabled.txt) into every r2modman /
+# Thunderstore Mod Manager VotV profile as shimloader\mod\Local-VotV_Haunt\ (where r2modman puts a package's mod\
+# folder). Play-VOTV-VR.bat and r2modman "Start modded" both load it from there. Nothing else is touched.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+$src = Join-Path $root 'mod'
+# r2modman can keep its data in a custom folder (Settings > Change data folder): here F:\Moddings\VOTV\r2modman\Data,
+# next to this mod's folder. Check that first, then the default AppData locations.
+$custom = Join-Path (Split-Path -Parent $root) 'r2modman\Data\VotV\profiles'
+$roots = @($custom, (Join-Path $env:APPDATA 'r2modmanPlus-local\VotV\profiles'), (Join-Path $env:APPDATA 'Thunderstore Mod Manager\DataFolder\VotV\profiles')) | Where-Object { Test-Path $_ }
+if (-not $roots) { Write-Host 'No r2modman / Thunderstore Mod Manager VotV profile found: install r2modman and make a VotV profile first.'; exit 1 }
+$n = 0
+foreach ($r in $roots) {
+    foreach ($p in Get-ChildItem $r -Directory) {
+        $dst = Join-Path $p.FullName 'shimloader\mod\Local-VotV_Haunt'
+        New-Item -ItemType Directory -Force (Join-Path $dst 'Scripts') | Out-Null
+        Copy-Item (Join-Path $src 'Scripts\main.lua') (Join-Path $dst 'Scripts\main.lua') -Force
+        Copy-Item (Join-Path $src 'enabled.txt') (Join-Path $dst 'enabled.txt') -Force
+        Write-Host "deployed: $dst"
+        $n++
+    }
+}
+Write-Host "Haunt deployed to $n profile(s). main.lua sha256: $((Get-FileHash (Join-Path $src 'Scripts\main.lua')).Hash.Substring(0,12))"
