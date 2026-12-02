@@ -63,6 +63,7 @@ static class HauntBot
         new[] { "bang", "Loud bang from another room" }, new[] { "cupboard", "Open or slam a cupboard" },
         new[] { "cupboards", "Cupboards and lockers go crazy" },
         new[] { "water", "Turn on a tap or the shower" }, new[] { "light_on", "Switch on a light in a dark room" },
+        new[] { "doorside", "Leave something behind a closed door" },
         new[] { "random", "Random scare" },
     };
     // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -71,7 +72,7 @@ static class HauntBot
         { "sound", 1 }, { "flicker", 2 }, { "door", 2 }, { "spawn", 2 }, { "figure", 3 }, { "ghost", 3 }, { "sting", 2 },
         { "breath", 1 }, { "stalker", 3 }, { "switch", 2 }, { "power", 3 }, { "throw", 2 }, { "knock", 1 }, { "email", 1 },
         { "hunt", 8 }, { "lights_out", 4 }, { "trip", 8 }, { "flashlight_flicker", 2 },
-        { "tip", 2 }, { "moved", 2 }, { "bang", 1 }, { "cupboard", 2 }, { "cupboards", 5 }, { "water", 2 }, { "light_on", 2 } };
+        { "tip", 2 }, { "moved", 2 }, { "bang", 1 }, { "cupboard", 2 }, { "cupboards", 5 }, { "water", 2 }, { "light_on", 2 }, { "doorside", 4 } };
 
     static Dictionary<string, int> Prices()
     {

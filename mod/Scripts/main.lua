@@ -69,7 +69,7 @@ local DEFS = {
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
                       "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker",
-                      "tip", "moved", "bang", "cupboard", "cupboards", "water", "light_on" }
+                      "tip", "moved", "bang", "cupboard", "cupboards", "water", "light_on", "doorside" }
 -- Scares 16-17 come only from Discord: the companion plays the friend's soundboard sound / voice clip at a spot
 -- this mod picks. Never picked by random mode, no test button (they need a sound file from Discord).
 local DISCORD_ONLY = { soundboard = true, voice = true }
@@ -78,9 +78,9 @@ local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "door
     switch = "light switch", power = "power cut", throw = "thrown item", knock = "knocking", email = "email", hunt = "HUNT",
     soundboard = "Discord soundboard", voice = "Discord voice clips", lights_out = "lights out", trip = "trip",
     flashlight_flicker = "flashlight flicker", tip = "falling item", moved = "moved item", bang = "bang",
-    cupboard = "cupboard", cupboards = "cupboards", water = "water", light_on = "light on" }
+    cupboard = "cupboard", cupboards = "cupboards", water = "water", light_on = "light on", doorside = "door side" }
 -- Scare numbers whose names surprise mode hides (16-17 are Discord's own, 24-25 cupboards were the player's idea).
-local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 27) end
+local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 28) end
 -- Never picked by random mode (big ones); friends and test buttons only.
 local NOT_RANDOM = { hunt = true, trip = true }
 for i, n in ipairs(SCARE_ORDER) do
@@ -616,6 +616,55 @@ local function fx_spawn(fixed)
     g:spawnPropThroughGamemode(FName(item), { Rotation = { X = 0, Y = 0, Z = math.sin(spin), W = math.cos(spin) }, Translation = to, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out)
     for _, v in pairs(out) do if valid(v) then spawned[#spawned + 1] = v; vanish_later(v) end end
     return true, string.format("placed %s %.1f m behind-ish (trace %s)", item, r / 100, ok and "ran" or "failed")
+end
+
+-- Scare 28 (docs/SCARES.md): an item from the same list appears on the far side of a closed door near the player.
+-- The side is plain geometry: door_C's root sits in the middle of the doorway; of its forward/right axes, the one the
+-- player is furthest along is the doorway's normal, and the item goes 1.5 m along it on the other side. It must be
+-- hidden (the line from the eyes is blocked) and the spot must be free (trace from the doorway). Vanishes like scare 4.
+local function fx_doorside()
+    local alive = {}
+    for _, a in ipairs(spawned) do if valid(a) then alive[#alive + 1] = a end end
+    spawned = alive
+    if #spawned >= S.spawn_max then return false, string.format("%d placed items still around (max %d)", #spawned, S.spawn_max) end
+    local cam = camera()
+    local p, g = player(), gamemode()
+    if not cam then return false, "no camera" end
+    local function blocked_between(a, b)
+        local hit = {}
+        local ok, blk = pcall(function()
+            return ksl():LineTraceSingle(p, a, b, 0, false, {}, 0, hit, true, { R = 0, G = 0, B = 0, A = 0 }, { R = 0, G = 0, B = 0, A = 0 }, 0)
+        end)
+        return ok and blk
+    end
+    local doors = {}
+    for _, e in ipairs(plain_doors(cam, 150, 1200)) do if not e[1].isOpened then doors[#doors + 1] = e end end
+    if #doors == 0 then return false, "no closed plain door between 1.5 and 12 m" end
+    for i = #doors, 2, -1 do local j = math.random(i); doors[i], doors[j] = doors[j], doors[i] end
+    for _, e in ipairs(doors) do
+        local d = e[1]
+        local c = loc(d)
+        local best, side = nil, 0
+        for _, ax in ipairs({ d:GetActorForwardVector(), d:GetActorRightVector() }) do
+            local s2 = (cam.X - c.X) * ax.X + (cam.Y - c.Y) * ax.Y
+            if math.abs(s2) > math.abs(side) then best, side = { X = ax.X, Y = ax.Y }, s2 end
+        end
+        if best and math.abs(side) >= 60 then
+            local k = side > 0 and -1 or 1
+            local inner = { X = c.X + best.X * k * 30, Y = c.Y + best.Y * k * 30, Z = c.Z + 60 }
+            local to = { X = c.X + best.X * k * 150, Y = c.Y + best.Y * k * 150, Z = c.Z + 60 }
+            if blocked_between(cam, to) and not blocked_between(inner, to) then
+                local item
+                repeat item = ITEMS[math.random(#ITEMS)] until item ~= last_item or #ITEMS == 1
+                last_item = item
+                local out, spin = {}, math.random() * math.pi
+                g:spawnPropThroughGamemode(FName(item), { Rotation = { X = 0, Y = 0, Z = math.sin(spin), W = math.cos(spin) }, Translation = to, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out)
+                for _, v in pairs(out) do if valid(v) then spawned[#spawned + 1] = v; vanish_later(v) end end
+                return true, string.format("placed %s behind a closed door %.0f m away (player %.1f m on the other side)", item, e[2] / 100, math.abs(side) / 100)
+            end
+        end
+    end
+    return false, string.format("%d closed door(s) near, none with a hidden free spot behind it", #doors)
 end
 
 -- Thrown item: a loose physics prop 1.5-6 m away gets a push sideways and up (never at the player).
@@ -1223,6 +1272,7 @@ local EFFECTS = {
     cupboards = { cost = 5, cd = 120, run = function(_, fx) return fx_cupboards(true, fx) end },
     water   = { cost = 2, cd = 60,  run = function() return fx_water() end },
     light_on = { cost = 2, cd = 60, run = function() return fx_light_on() end },
+    doorside = { cost = 4, cd = 300, run = function() return fx_doorside() end },
 }
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
@@ -1340,6 +1390,7 @@ local TESTS = {
     { id = "cupboards",      label = "cupboards",           fx = "cupboards", num = 25 },
     { id = "water",          label = "water",               fx = "water", num = 26 },
     { id = "light_on",       label = "light on",            fx = "light_on", num = 27 },
+    { id = "doorside",       label = "door side",           fx = "doorside", num = 28 },
 }
 
 local function run_test(id)

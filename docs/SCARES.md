@@ -32,6 +32,7 @@
 | 25 | cupboards | 5 | 120 s | 3-6 cupboards, fridge doors and lockers within 15 m open one after another, then each slams shut 1.2-2.5 s later. Slams 40% louder. Needs at least 2 nearby |
 | 26 | water | 2 | 60 s | A sink, shower or outdoor tap 3-20 m away that is off turns on by itself (the game's own toggle, silent). Stays on until you turn it off |
 | 27 | light_on | 2 | 60 s | A dark room 8-25 m away (with power) gets its wall switch flipped on with the game's click. Stays on like a real flip |
+| 28 | doorside | 4 | 300 s | One of the scare-4 items appears 1.5 m behind a closed plain door 1.5-12 m away, on the side the player is not on (door_C root = doorway middle; the axis the player is furthest along is the doorway normal). Only where the eyes cannot see the spot and the doorway side is free. Vanishes after the scare-4 time (5-60 min) |
 
 Fixed in 1.5.0: scare 11 (power cut) left every room switched off after the power came back (the game's own
 `trigger_lightRoot.powerChanged` switches all rooms off on power loss and never back on). Haunt now saves each room's
