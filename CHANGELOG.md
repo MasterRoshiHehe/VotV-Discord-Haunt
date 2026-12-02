@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.1
+- HauntBot first start explains every step, opens the Developer Portal (press O) and the invite page, Ctrl+V works.
+
 ## 1.2.0
 - Mute Discord during soundboard (Haunt menu, on by default): HauntBot mutes Discord's sound on your PC while a
   friend's soundboard sound plays in your game, so you can stay in the voice channel and still be surprised.

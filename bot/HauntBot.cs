@@ -29,13 +29,13 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.2.0";
+    const string Version = "1.2.1";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -132,33 +132,82 @@ static class HauntBot
 
     static void AskToken()
     {
-        Console.WriteLine("First start: paste your bot token (Discord Developer Portal > your app > Bot > Reset Token),");
-        Console.WriteLine("then press Enter. It is saved only on this PC, in " + ConfigFile);
+        Console.WriteLine("=== First start: HauntBot needs your bot's TOKEN (a password for your bot) ===");
+        Console.WriteLine(" 1. Open https://discord.com/developers/applications and log in with Discord.");
+        Console.WriteLine("    (Press O now to open that page in your browser.)");
+        Console.WriteLine(" 2. New Application (top right), name it Haunt, tick the box, Create.");
+        Console.WriteLine(" 3. Left menu: Bot > Reset Token > Yes, do it! > Copy.");
+        Console.WriteLine(" 4. Come back here and paste it: RIGHT-CLICK in this window (or Ctrl+V), then press Enter.");
+        Console.WriteLine("    It shows as ***** on purpose. It is saved only on this PC: " + ConfigFile);
+        Console.WriteLine("    Never give the token to anyone.");
+        Console.WriteLine();
         while (true)
         {
-            Console.Write("Token: ");
+            Console.Write("Paste token here: ");
             StringBuilder sb = new StringBuilder();
             while (true)
             {
                 ConsoleKeyInfo k = Console.ReadKey(true);
                 if (k.Key == ConsoleKey.Enter) break;
                 if (k.Key == ConsoleKey.Backspace) { if (sb.Length > 0) { sb.Length--; Console.Write("\b \b"); } continue; }
+                if (sb.Length == 0 && (k.KeyChar == 'o' || k.KeyChar == 'O'))
+                {
+                    OpenUrl("https://discord.com/developers/applications");
+                    continue;
+                }
+                if (k.Key == ConsoleKey.V && (k.Modifiers & ConsoleModifiers.Control) != 0)
+                {
+                    string clip = ClipboardText();
+                    foreach (char c in clip) if (!char.IsControl(c)) { sb.Append(c); Console.Write('*'); }
+                    continue;
+                }
                 if (!char.IsControl(k.KeyChar)) { sb.Append(k.KeyChar); Console.Write('*'); }
             }
             Console.WriteLine();
-            string t = sb.ToString().Trim();
+            string t = sb.ToString().Trim().Trim('"');
             if (t.StartsWith("Bot ")) t = t.Substring(4).Trim();
-            if (t == "") continue;
+            if (t == "") { Console.WriteLine("Nothing was pasted. Copy the token in the Developer Portal first (Bot > Reset Token > Copy)."); continue; }
+            Console.WriteLine("Checking the token with Discord (" + t.Length + " characters)...");
             token = t;
             try
             {
                 var me = Json.DeserializeObject(Http("GET", Api + "/users/@me", null, true)) as Dictionary<string, object>;
-                Log("Token works: bot user " + Str(me, "username") + ".");
+                Log("Token works: your bot is called " + Str(me, "username") + ".");
                 SaveConfig();
+                string invite = "https://discord.com/oauth2/authorize?client_id=" + Str(me, "id") + "&scope=bot%20applications.commands&permissions=0";
+                Console.WriteLine();
+                Console.WriteLine("=== Next: add the bot to your server ===");
+                Console.WriteLine("Your browser opens the invite page now: pick your server, click Authorize.");
+                Console.WriteLine("(If it does not open, copy this link into your browser:)");
+                Console.WriteLine("  " + invite);
+                Console.WriteLine("Then in Discord: Server Settings > Roles > Create Role, name it Haunter, give it to your friends.");
+                Console.WriteLine();
+                OpenUrl(invite);
                 return;
             }
-            catch (Exception e) { Console.WriteLine("That token did not work (" + e.Message + "). Try again."); token = ""; }
+            catch (Exception e)
+            {
+                token = "";
+                Console.WriteLine(e.Message.Contains("401")
+                    ? "Discord says that is not a valid token. Click Reset Token again, Copy, and paste the NEW one here."
+                    : "Could not reach Discord to check the token (" + e.Message + "). Check the internet connection and try again.");
+            }
         }
+    }
+
+    static void OpenUrl(string url)
+    {
+        try { System.Diagnostics.Process.Start(url); } catch (Exception e) { Console.WriteLine("Could not open the browser (" + e.Message + "). Open this link yourself: " + url); }
+    }
+
+    static string ClipboardText()
+    {
+        string text = "";
+        var t = new Thread(() => { try { text = System.Windows.Clipboard.GetText(); } catch { } });
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        t.Join();
+        return text ?? "";
     }
 
     // ---------------------------------------------------------------- REST
