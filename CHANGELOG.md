@@ -2,6 +2,8 @@
 
 ## 1.9.0
 - Scare 42, a big one that grows over time (a surprise; spoilers in docs/TALL-FIGURE.md). Its own settings page.
+- HauntBot: `/spook` and `/scare` remember the player each friend picked last; `player:` can be left out after the
+  first time.
 - Scare 43 "Asmongold": a few roaches show up around you (1 point).
 
 ## 1.8.3
