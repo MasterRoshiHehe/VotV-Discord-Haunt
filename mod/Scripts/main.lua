@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.0.0"
+local VERSION = "haunt 1.1.0"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -47,14 +47,20 @@ local DEFS = {
     { key = "flicker_blinks", label = "Most blinks in a row",      kind = "num", def = 6,  min = 1, max = 12, step = 1 },
     { key = "flicker_radius", label = "Flicker reach (m)",         kind = "num", def = 25, min = 5, max = 80, step = 5 },
     { key = "power_min",     label = "Power cut shortest (s)",     kind = "num", def = 5,  min = 2, max = 60, step = 1, hidden = "Scare 11 shortest (s)" },
+    { key = "remote_volume", label = "Discord sounds volume",      kind = "num", def = 0.8, min = 0, max = 2, step = 0.1 },
+    { key = "voice_seconds", label = "Discord voice clip max (s)", kind = "num", def = 10, min = 3, max = 30, step = 1 },
     { key = "power_max",     label = "Power cut longest (s)",      kind = "num", def = 20, min = 2, max = 120, step = 1, hidden = "Scare 11 longest (s)" },
 }
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
-                      "power", "throw", "knock", "email", "hunt" }
+                      "power", "throw", "knock", "email", "hunt", "soundboard", "voice" }
+-- Scares 16-17 come only from Discord: the companion plays the friend's soundboard sound / voice clip at a spot
+-- this mod picks. Never picked by random mode, no test button (they need a sound file from Discord).
+local DISCORD_ONLY = { soundboard = true, voice = true }
 local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "doors", spawn = "items appear",
     figure = "shadow figure", ghost = "ghost", sting = "jump sting", breath = "breath", stalker = "stalker",
-    switch = "light switch", power = "power cut", throw = "thrown item", knock = "knocking", email = "email", hunt = "HUNT" }
+    switch = "light switch", power = "power cut", throw = "thrown item", knock = "knocking", email = "email", hunt = "HUNT",
+    soundboard = "Discord soundboard", voice = "Discord voice clips" }
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
 end
@@ -620,6 +626,37 @@ local function fx_hunt(fixed)
     return true, string.format("HUNT started: %.0f s, %d light group(s)", t + 2.6, #groups)
 end
 
+-------------------------------------------------------------------------------- Discord sounds (played by the companion)
+-- The game can't load an mp3 at runtime, so HauntBot plays soundboard sounds and voice clips itself (Windows audio).
+-- This mod picks the spot (random angle, snd_near..snd_far) and, while such a sound plays, writes the head position
+-- and yaw to haunt_pose.txt 10 times a second so the companion can pan and fade it as the player turns and walks.
+local POSEF = base .. "haunt_pose.txt"
+local remote_until = 0
+local last_place = nil
+local function fx_remote(kind)
+    local cam, yaw = camera()
+    if not cam then return false, "no camera" end
+    local lo, hi = math.min(S.snd_near, S.snd_far), math.max(S.snd_near, S.snd_far)
+    local ang = math.random(0, 359)
+    local r = rnd(lo, hi) * 100
+    local at = around(cam, ang, r, math.random(-60, 40))
+    last_place = at
+    remote_until = os.clock() + (kind == "voice" and S.voice_seconds + 5 or 30)
+    return true, string.format("%s plays %.1f m away, %.0f deg from where the player looks", kind == "voice" and "voice clip" or "soundboard sound",
+        r / 100, ((ang - yaw + 540) % 360) - 180)
+end
+local function write_pose()
+    if os.clock() > remote_until then return end
+    local cam, yaw = camera()
+    if not cam then return end
+    local f = io.open(POSEF, "w")
+    if f then f:write(string.format("%.0f %.0f %.0f %.1f %.2f\n", cam.X, cam.Y, cam.Z, yaw, os.clock())); f:close() end
+end
+LoopAsync(100, function()
+    ExecuteInGameThread(function() pcall(write_pose) end)
+    return false
+end)
+
 -------------------------------------------------------------------------------- scare table
 -- cost = fear budget points, cd = seconds before the same scare can run again (not for tests).
 local EFFECTS = {
@@ -638,6 +675,8 @@ local EFFECTS = {
     knock   = { cost = 1, cd = 30,  run = function(_, fx) return fx_knock(fx) end },
     email   = { cost = 1, cd = 120, run = function() return fx_email() end },
     hunt    = { cost = 8, cd = 300, run = function(_, fx) return fx_hunt(fx) end },
+    soundboard = { cost = 1, cd = 2, run = function() return fx_remote("soundboard") end },
+    voice   = { cost = 2, cd = 20,  run = function() return fx_remote("voice") end },
 }
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
@@ -694,6 +733,7 @@ end
 local function panic()
     hunt_busy = false
     stalker_busy = false
+    remote_until = 0
     lights_restore("panic")
     power_restore("panic")
     S.enabled = 0; S.random = 0
@@ -706,7 +746,7 @@ end
 local function random_scare(source)
     local pool = {}
     for _, n in ipairs(SCARE_ORDER) do
-        if S["fx_" .. n] ~= 0 and n ~= last_random and (n ~= "hunt" or source == "test") then pool[#pool + 1] = n end
+        if S["fx_" .. n] ~= 0 and n ~= last_random and (n ~= "hunt" or source == "test") and not DISCORD_ONLY[n] then pool[#pool + 1] = n end
     end
     if #pool == 0 then log("random scare: no scare type is on"); return false, "no scare type is on" end
     local n = pool[math.random(#pool)]
@@ -751,7 +791,7 @@ end
 
 -- Inbox commands: "test <id>", "panic", "reload", "fx <scare> [args...] [from=<who>] [id=<n>]"
 -- (from=discord:<name> for Discord; id = the companion's request number, its result goes into haunt_status.txt)
-local results = {}   -- last 10 "id ok message" lines for the companion
+local results = {}   -- last 20 "result=id ok message" / "place=id X Y Z" lines for the companion
 local function command(line)
     local w = {}
     for x in line:gmatch("%S+") do w[#w + 1] = x end
@@ -770,9 +810,12 @@ local function command(line)
         if name == "sound" and w[3] and SOUNDS[w[3]] then args = { w[3] } end   -- kind only; place stays random
         local ok, msg
         if name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from) end
+        if rid and ok and last_place and (name == "soundboard" or name == "voice") then
+            results[#results + 1] = string.format("place=%s %.0f %.0f %.0f", rid, last_place.X, last_place.Y, last_place.Z)
+        end
         if rid then
             results[#results + 1] = string.format("result=%s %d %s", rid, ok and 1 or 0, (tostring(msg or ""):gsub("[\r\n]", " ")))
-            if #results > 10 then table.remove(results, 1) end
+            while #results > 20 do table.remove(results, 1) end
         end
     else log("ignored inbox line: " .. line) end
 end
@@ -780,8 +823,8 @@ end
 local function write_status()
     local f = io.open(STATUSF, "w")
     if not f then return end
-    f:write(string.format("budget=%d\nbudget_max=%d\nenabled=%d\nallow_discord=%d\ntime=%d\nlast=%s\n", budget, S.budget_max,
-        S.enabled, S.allow_discord, os.time(), (status:gsub("\n", " "))))
+    f:write(string.format("budget=%d\nbudget_max=%d\nenabled=%d\nallow_discord=%d\nvolume=%s\nvoice_seconds=%d\ntime=%d\nlast=%s\n", budget, S.budget_max,
+        S.enabled, S.allow_discord, fmt(S.volume * S.remote_volume), S.voice_seconds, os.time(), (status:gsub("\n", " "))))
     for _, r in ipairs(results) do f:write(r .. "\n") end
     f:close()
 end
@@ -802,7 +845,7 @@ local function row_text(m)
         local d, v = m.def, S[m.def.key]
         local shown = d.kind == "tog" and (v ~= 0 and "ON" or "off")
             or d.kind == "choice" and (d.names[math.floor(v) + 1] or fmt(v)) or fmt(v)
-        local label = hide and (d.hidden or (d.scare and d.scare >= 5 and ("Scare " .. d.scare))) or d.label
+        local label = hide and (d.hidden or (d.scare and d.scare >= 5 and d.scare <= 15 and ("Scare " .. d.scare))) or d.label
         return label .. ":  " .. shown
     elseif m.test then
         if m.test.fx == "random" then return "Test: random scare" end

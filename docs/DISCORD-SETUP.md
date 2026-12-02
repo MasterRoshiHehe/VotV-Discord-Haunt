@@ -27,6 +27,12 @@ game. Friends need nothing but Discord.
 
 - `/scare type:<scare>`, or press a button on the panel. Only you see the answer ("Done", "Did not happen: fear
   budget too low", ...).
+- **Soundboard:** join any voice channel of the server and play a soundboard sound (Discord's stock sounds, the
+  server's own, or your other servers' sounds with Nitro). It plays in the player's game from a random spot
+  around them. Your voice channel friends hear it in Discord as usual too, so the player should not be in that
+  voice channel (or should mute it) if they want the surprise. One sound per friend every 3 s reaches the game.
+- `/voice clip:<file>`: attach an audio file (mp3, wav or m4a; record one on your phone). The first 10 seconds
+  play from a random spot in the player's game.
 - `/haunt-status`: is the game running, how much fear budget is left.
 - Each friend can scare once every 10 seconds (change `cooldown=` in `haunt_discord.txt`). The fear budget,
   cooldowns and "max per minute" in the player's menu still apply to everyone.
@@ -38,8 +44,14 @@ game. Friends need nothing but Discord.
 - To remove the bot for good: Developer Portal > your app > delete it. Delete
   `%LOCALAPPDATA%\VotV\haunt_discord.txt`.
 
+## Live voice (not possible yet)
+
+Discord encrypts every voice call end to end (DAVE, required since March 2026), so a small bot like HauntBot can't
+listen to someone talking live. Voice clips (`/voice`) are the closest thing for now.
+
 ## What HauntBot does on your PC
 
-It connects only to Discord, writes lines like `fx flicker from=discord:Bob id=12` into
+It connects only to Discord (including `cdn.discordapp.com` to download soundboard sounds and attached clips into
+`%LOCALAPPDATA%\VotV\haunt_sounds\`), plays them with Windows' media player, writes lines like `fx flicker from=discord:Bob id=12` into
 `%LOCALAPPDATA%\VotV\haunt_inbox.txt`, reads `haunt_status.txt` for the replies, and logs to `hauntbot.log` in the
 same folder (no token, no message content). Its full source is `bot/HauntBot.cs`.

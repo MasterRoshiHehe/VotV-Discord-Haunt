@@ -20,6 +20,9 @@
 | 14 | email | 1 | 120 s | An email from nobody |
 | 15 | hunt | 8 | 300 s | 18-28 s: stuttering lights, heartbeat speeding up, footsteps closing in, blackout, a figure right in front of you, sting. Never in random mode |
 
+| 16 | soundboard | 1 | 2 s | Discord only: a friend's soundboard sound from a random spot, follows your head |
+| 17 | voice | 2 | 20 s | Discord only: a friend's `/voice` clip (first 10 s) from a random spot |
+
 Test buttons use fixed placement; everything else is random each time.
 
 # Research (2026-12-02)

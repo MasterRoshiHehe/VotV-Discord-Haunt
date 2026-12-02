@@ -5,7 +5,8 @@
 // "fx flicker from=discord:Bob id=12" to %LOCALAPPDATA%\VotV\haunt_inbox.txt. The Haunt game mod reads that file;
 // the game mod itself has no network code. Replies come from %LOCALAPPDATA%\VotV\haunt_status.txt.
 //
-// Network: only Discord (gateway.discord.gg and discord.com), only while this window is open.
+// Network: only Discord (gateway.discord.gg, discord.com, and cdn.discordapp.com for soundboard sounds and the voice
+// clips friends attach), only while this window is open. It never joins a voice call and never hears anyone's voice.
 // Token: kept in %LOCALAPPDATA%\VotV\haunt_discord.txt on this PC. Never logged, never sent anywhere but Discord.
 //
 // Written for the .NET Framework 4.x compiler that ships with Windows (C# 5): scripts\build-bot.ps1 builds it,
@@ -20,17 +21,19 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
+using System.Windows.Media;
+using System.Windows.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.0.0";
+    const string Version = "1.1.0";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -56,6 +59,9 @@ static class HauntBot
     static string token = "";
     static string roleName = "Haunter";
     static int cooldown = 10;
+    static int sbCooldown = 3;          // seconds between one friend's soundboard sounds reaching the game
+    static string voiceChannel = "";    // only soundboard sounds from this voice channel id (empty = any channel)
+    static int maxClipMb = 8;
     static string appId = null;
     static object seq = null;
     static bool acked = true;
@@ -108,6 +114,8 @@ static class HauntBot
             if (k == "token") token = v;
             else if (k == "role" && v != "") roleName = v;
             else if (k == "cooldown") { int c; if (int.TryParse(v, out c)) cooldown = Math.Max(0, c); }
+            else if (k == "soundboard_cooldown") { int c; if (int.TryParse(v, out c)) sbCooldown = Math.Max(0, c); }
+            else if (k == "voice_channel") voiceChannel = v;
         }
         Log("Settings from " + ConfigFile + ": role=" + roleName + ", cooldown=" + cooldown + " s per friend, token " + (token == "" ? "missing" : "set"));
     }
@@ -116,7 +124,8 @@ static class HauntBot
     {
         File.WriteAllText(ConfigFile,
             "# HauntBot settings. Keep this file private: the token logs in as your bot.\r\n" +
-            "token=" + token + "\r\nrole=" + roleName + "\r\ncooldown=" + cooldown + "\r\n");
+            "token=" + token + "\r\nrole=" + roleName + "\r\ncooldown=" + cooldown + "\r\nsoundboard_cooldown=" + sbCooldown +
+            "\r\n# voice_channel=<channel id>: only soundboard sounds played in that voice channel (empty = any)\r\nvoice_channel=" + voiceChannel + "\r\n");
     }
 
     static void AskToken()
@@ -222,7 +231,7 @@ static class HauntBot
                         acked = true;
                         var hb = Heartbeat(ws, every, cts.Token);
                         await Send(ws, new Dictionary<string, object> { { "op", 2 }, { "d", new Dictionary<string, object> {
-                            { "token", token }, { "intents", 1 },   // GUILDS only: servers, roles, commands. No message content.
+                            { "token", token }, { "intents", 1 | 128 },   // GUILDS (servers, roles, commands) + GUILD_VOICE_STATES (soundboard plays). No message content, no voice audio.
                             { "properties", new Dictionary<string, object> { { "os", "windows" }, { "browser", "hauntbot" }, { "device", "hauntbot" } } } } } });
                     }
                     else if (op == 1) await Send(ws, new Dictionary<string, object> { { "op", 1 }, { "d", seq } });
@@ -317,6 +326,7 @@ static class HauntBot
             }
         }
         else if (t == "INTERACTION_CREATE") OnInteraction(d);
+        else if (t == "VOICE_CHANNEL_EFFECT_SEND") OnSoundboard(d);
     }
 
     static void RoleScan(string gid, object[] roles)
@@ -332,6 +342,8 @@ static class HauntBot
         var cmds = new object[] {
             new Dictionary<string, object> { { "name", "scare" }, { "description", "Scare the player (needs the " + roleName + " role)" }, { "type", 1 },
                 { "options", new object[] { new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare" }, { "type", 3 }, { "required", true }, { "choices", choices } } } } },
+            new Dictionary<string, object> { { "name", "voice" }, { "description", "Your voice clip plays in the player's game from a random spot (needs the " + roleName + " role)" }, { "type", 1 },
+                { "options", new object[] { new Dictionary<string, object> { { "name", "clip" }, { "description", "Audio file (mp3, wav, m4a), first seconds are played" }, { "type", 11 }, { "required", true } } } } },
             new Dictionary<string, object> { { "name", "haunt-status" }, { "description", "Is the game running, and how much fear budget is left" }, { "type", 1 } },
             new Dictionary<string, object> { { "name", "haunt-panel" }, { "description", "Post a button panel for scares in this channel (admins)" }, { "type", 1 }, { "default_member_permissions", "8" } },
             new Dictionary<string, object> { { "name", "haunt-panic" }, { "description", "Stop everything and turn the Haunt mod off (admins)" }, { "type", 1 }, { "default_member_permissions", "8" } },
@@ -377,6 +389,7 @@ static class HauntBot
                 if (opts != null && opts.Length > 0) scare = Str(opts[0] as Dictionary<string, object>, "value");
             }
             else if (name == "haunt-status") { Reply(id, tok, StatusText(), true); return; }
+            else if (name == "voice") { OnVoiceClip(id, tok, gid, uid, uname, admin, member, data); return; }
             else if (name == "haunt-panel")
             {
                 if (!admin) { Reply(id, tok, "Only server admins can post the panel.", true); return; }
@@ -440,6 +453,164 @@ static class HauntBot
         Http("POST", Api + "/interactions/" + id + "/" + tok + "/callback", Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", data } }), false);
     }
 
+    // ---------------------------------------------------------------- soundboard and voice clips in 3D
+    // Discord sends VOICE_CHANNEL_EFFECT_SEND when someone in a voice channel plays a soundboard sound (stock, this
+    // server's, or another server's with Nitro): it carries the sound id, and the sound file is public on Discord's
+    // CDN. The game can't load mp3 files at runtime, so HauntBot plays the file itself (Windows audio), at the spot
+    // the Haunt mod picked, panned and faded from the head position the mod writes to haunt_pose.txt.
+    static readonly Dictionary<string, DateTime> lastSound = new Dictionary<string, DateTime>();
+    static readonly Dictionary<string, KeyValuePair<bool, DateTime>> roleCache = new Dictionary<string, KeyValuePair<bool, DateTime>>();
+
+    static bool MemberMayScare(string gid, string uid)
+    {
+        string key = gid + "/" + uid;
+        KeyValuePair<bool, DateTime> c;
+        lock (roleCache) if (roleCache.TryGetValue(key, out c) && (DateTime.UtcNow - c.Value).TotalMinutes < 5) return c.Key;
+        bool ok = false;
+        try
+        {
+            var m = Json.DeserializeObject(Http("GET", Api + "/guilds/" + gid + "/members/" + uid, null, true)) as Dictionary<string, object>;
+            ok = HasRole(m, gid);
+            if (!ok)
+            {
+                var g = Json.DeserializeObject(Http("GET", Api + "/guilds/" + gid, null, true)) as Dictionary<string, object>;
+                ok = Str(g, "owner_id") == uid;
+            }
+        }
+        catch (Exception e) { Log("Could not check the role of a soundboard user: " + e.Message); }
+        lock (roleCache) roleCache[key] = new KeyValuePair<bool, DateTime>(ok, DateTime.UtcNow);
+        return ok;
+    }
+
+    static void OnSoundboard(Dictionary<string, object> d)
+    {
+        string sid = Str(d, "sound_id"), gid = Str(d, "guild_id"), uid = Str(d, "user_id"), ch = Str(d, "channel_id");
+        if (sid == null || sid == "0") return;   // emoji reaction, no sound
+        if (voiceChannel != "" && ch != voiceChannel) return;
+        if (!MemberMayScare(gid, uid)) return;
+        lock (lastSound)
+        {
+            DateTime last;
+            if (lastSound.TryGetValue(uid, out last) && (DateTime.UtcNow - last).TotalSeconds < sbCooldown) return;
+            lastSound[uid] = DateTime.UtcNow;
+        }
+        long age;
+        ReadStatus(out age);
+        if (age > 15) return;
+        double vol = 1;
+        try { vol = Convert.ToDouble(d["sound_volume"]); } catch { }
+        string file = Download("https://cdn.discordapp.com/soundboard-sounds/" + sid, "sb_" + sid, 4);
+        if (file == null) return;
+        string who = "discord:" + Safe(UserName(gid, uid));
+        double[] at;
+        string text = RequestScare("soundboard", who, out at);
+        Log(who + " soundboard " + sid + " -> " + text);
+        if (at != null) Player.Play(file, at, vol, 30);
+    }
+
+    static string UserName(string gid, string uid)
+    {
+        try
+        {
+            var m = Json.DeserializeObject(Http("GET", Api + "/guilds/" + gid + "/members/" + uid, null, true)) as Dictionary<string, object>;
+            var u = m["user"] as Dictionary<string, object>;
+            return Str(m, "nick") ?? Str(u, "global_name") ?? Str(u, "username") ?? "friend";
+        }
+        catch { return "friend"; }
+    }
+
+    static void OnVoiceClip(string id, string tok, string gid, string uid, string uname, bool admin, Dictionary<string, object> member, Dictionary<string, object> data)
+    {
+        if (!admin && !HasRole(member, gid)) { Reply(id, tok, "You need the '" + roleName + "' role to scare the player.", true); return; }
+        long age;
+        ReadStatus(out age);
+        if (age > 15) { Reply(id, tok, "The player's game is not running (or the Haunt mod is not loaded) right now.", true); return; }
+        Dictionary<string, object> att = null;
+        try
+        {
+            var opts = data["options"] as object[];
+            string aid = Str(opts[0] as Dictionary<string, object>, "value");
+            att = ((data["resolved"] as Dictionary<string, object>)["attachments"] as Dictionary<string, object>)[aid] as Dictionary<string, object>;
+        }
+        catch { }
+        if (att == null) { Reply(id, tok, "Attach an audio file.", true); return; }
+        string ctype = Str(att, "content_type") ?? "";
+        long size = 0; long.TryParse(Str(att, "size"), out size);
+        if (!ctype.StartsWith("audio/")) { Reply(id, tok, "That is not an audio file (mp3, wav or m4a work best).", true); return; }
+        if (size > maxClipMb * 1024L * 1024L) { Reply(id, tok, "That clip is too big (max " + maxClipMb + " MB).", true); return; }
+        Http("POST", Api + "/interactions/" + id + "/" + tok + "/callback", "{\"type\":5,\"data\":{\"flags\":64}}", false);
+        string file = Download(Str(att, "url"), "voice_" + Str(att, "id"), maxClipMb);
+        string text;
+        double[] at = null;
+        if (file == null) text = "Could not download the clip.";
+        else text = RequestScare("voice", "discord:" + Safe(uname), out at);
+        if (at != null)
+        {
+            long a2; var st = ReadStatus(out a2);
+            int secs = 10; if (st.ContainsKey("voice_seconds")) int.TryParse(st["voice_seconds"], out secs);
+            Player.Play(file, at, 1, secs);
+        }
+        Http("PATCH", Api + "/webhooks/" + appId + "/" + tok + "/messages/@original", Json.Serialize(new Dictionary<string, object> { { "content", text } }), false);
+        Log(uname + " -> voice clip: " + text);
+    }
+
+    // Asks the game mod (budget, cooldowns, switches); returns the reply text, and the spot when it said yes.
+    static string RequestScare(string scare, string who, out double[] at)
+    {
+        at = null;
+        int rid = Interlocked.Increment(ref requestId);
+        WriteInbox("fx " + scare + " from=" + who + " id=" + rid);
+        for (int i = 0; i < 16; i++)
+        {
+            Thread.Sleep(250);
+            string answer = FindResult(rid);
+            if (answer == null) continue;
+            long age;
+            var m = ReadStatus(out age);
+            string pl;
+            if (m.TryGetValue("place_" + rid, out pl))
+            {
+                var parts = pl.Split(' ');
+                double x, y, z;
+                if (parts.Length >= 3 && double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x)
+                    && double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out y)
+                    && double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out z))
+                    at = new[] { x, y, z };
+            }
+            return answer;
+        }
+        return "Sent, but the game did not answer yet (loading or a long pause?).";
+    }
+
+    // Downloads to %LOCALAPPDATA%\VotV\haunt_sounds\<name>.<ext> (kept as a cache). Null on failure.
+    static string Download(string url, string name, int maxMb)
+    {
+        string dir = Path.Combine(Dir, "haunt_sounds");
+        Directory.CreateDirectory(dir);
+        foreach (string ext in new[] { ".mp3", ".ogg", ".wav", ".m4a" })
+            if (File.Exists(Path.Combine(dir, name + ext))) return Path.Combine(dir, name + ext);
+        try
+        {
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.UserAgent = "DiscordBot (HauntBot, " + Version + ")";
+            using (var resp = (HttpWebResponse)req.GetResponse())
+            {
+                string ct = (resp.ContentType ?? "").ToLowerInvariant();
+                string ext = ct.Contains("ogg") ? ".ogg" : ct.Contains("wav") ? ".wav" : ct.Contains("mp4") || ct.Contains("m4a") || ct.Contains("aac") ? ".m4a" : ".mp3";
+                string path = Path.Combine(dir, name + ext);
+                using (var src = resp.GetResponseStream())
+                using (var dst = new MemoryStream())
+                {
+                    byte[] buf = new byte[65536]; int n;
+                    while ((n = src.Read(buf, 0, buf.Length)) > 0) { dst.Write(buf, 0, n); if (dst.Length > maxMb * 1024L * 1024L) throw new Exception("file too big"); }
+                    File.WriteAllBytes(path, dst.ToArray());
+                }
+                return path;
+            }
+        }
+        catch (Exception e) { Log("Download failed: " + e.Message); return null; }
+    }
+
     // ---------------------------------------------------------------- files shared with the game mod
     static string Safe(string name)
     {
@@ -481,7 +652,7 @@ static class HauntBot
                 int eq = line.IndexOf('=');
                 if (eq < 1) continue;
                 string k = line.Substring(0, eq), v = line.Substring(eq + 1).TrimEnd('\r');
-                if (k == "result") { int sp = v.IndexOf(' '); if (sp > 0) m["result_" + v.Substring(0, sp)] = v.Substring(sp + 1); }
+                if (k == "result" || k == "place") { int sp = v.IndexOf(' '); if (sp > 0) m[k + "_" + v.Substring(0, sp)] = v.Substring(sp + 1); }
                 else m[k] = v;
             }
             long t;
@@ -511,5 +682,107 @@ static class HauntBot
         string s = m.ContainsKey("enabled") && m["enabled"] == "1" ? "Haunt is ON." : "Haunt is OFF in the player's menu (scares are refused).";
         if (m.ContainsKey("allow_discord") && m["allow_discord"] == "0") s += " Discord scares are turned off.";
         return s + " Fear budget " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + (m.ContainsKey("budget_max") ? m["budget_max"] : "?") + ".";
+    }
+}
+
+// Plays sound files with Windows' own media player (WPF MediaPlayer: mp3, wav, m4a; ogg when Windows has the
+// codec), placed in the game world: left/right balance from where the sound is relative to the player's head yaw,
+// volume from distance (a bit quieter behind). Updated 10 times a second from haunt_pose.txt, which the Haunt mod
+// writes while such a sound plays. Stops at the end of the file, after maxSeconds, or when Haunt is turned off (PANIC).
+static class Player
+{
+    static Dispatcher ui;
+    static readonly object startLock = new object();
+
+    static Dispatcher Ui()
+    {
+        lock (startLock)
+        {
+            if (ui != null) return ui;
+            var ready = new ManualResetEvent(false);
+            var t = new Thread(() => { ui = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); });
+            t.SetApartmentState(ApartmentState.STA);
+            t.IsBackground = true;
+            t.Start();
+            ready.WaitOne();
+            return ui;
+        }
+    }
+
+    static string PoseFile = Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VotV"), "haunt_pose.txt");
+    static string StatusFile = Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VotV"), "haunt_status.txt");
+
+    static double[] Pose()
+    {
+        try
+        {
+            string text;
+            using (var f = new FileStream(PoseFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var r = new StreamReader(f)) text = r.ReadToEnd();
+            var p = text.Trim().Split(' ');
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            return new[] { double.Parse(p[0], ci), double.Parse(p[1], ci), double.Parse(p[2], ci), double.Parse(p[3], ci) };
+        }
+        catch { return null; }
+    }
+
+    static string StatusValue(string key)
+    {
+        try
+        {
+            string text;
+            using (var f = new FileStream(StatusFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var r = new StreamReader(f)) text = r.ReadToEnd();
+            foreach (string line in text.Split('\n'))
+                if (line.StartsWith(key + "=")) return line.Substring(key.Length + 1).Trim();
+        }
+        catch { }
+        return null;
+    }
+
+    public static void Play(string file, double[] at, double soundVolume, int maxSeconds)
+    {
+        string vs = StatusValue("volume");
+        double gameVol = 0.8;
+        if (vs != null) double.TryParse(vs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out gameVol);
+        Ui().BeginInvoke(new Action(() =>
+        {
+            var mp = new MediaPlayer();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            DateTime start = DateTime.UtcNow;
+            bool done = false;
+            Action stop = () => { if (done) return; done = true; timer.Stop(); mp.Stop(); mp.Close(); };
+            Action place = () =>
+            {
+                var pose = Pose();
+                if (pose == null) return;
+                double dx = at[0] - pose[0], dy = at[1] - pose[1], dz = at[2] - pose[2];
+                double dist = Math.Sqrt(dx * dx + dy * dy + dz * dz) / 100.0;   // m
+                double rel = (Math.Atan2(dy, dx) * 180 / Math.PI - pose[3]) * Math.PI / 180;   // 0 = ahead, +90 deg = right
+                double near = Math.Min(1.0, 2.5 / Math.Max(dist, 0.5));                      // full volume within 2.5 m
+                double behind = 0.8 + 0.2 * Math.Cos(rel);                                     // a little duller behind
+                mp.Balance = Math.Max(-1, Math.Min(1, Math.Sin(rel) * Math.Min(1, 0.4 + dist / 6)));
+                mp.Volume = Math.Max(0, Math.Min(1, 0.9 * gameVol * soundVolume * Math.Max(0.12, near) * behind));
+            };
+            mp.MediaEnded += (s, e) => stop();
+            mp.MediaFailed += (s, e) => { HauntBotLog.Write("Windows could not play " + Path.GetFileName(file) + " (" + (e.ErrorException != null ? e.ErrorException.Message : "unknown error") + "). mp3 and wav always work; ogg needs Windows' free Web Media Extensions."); stop(); };
+            timer.Tick += (s, e) =>
+            {
+                if ((DateTime.UtcNow - start).TotalSeconds > maxSeconds || StatusValue("enabled") == "0") { stop(); return; }
+                place();
+            };
+            mp.Open(new Uri(file));
+            place();
+            mp.Play();
+            timer.Start();
+        }));
+    }
+}
+
+static class HauntBotLog
+{
+    public static void Write(string s)
+    {
+        Console.WriteLine(DateTime.Now.ToString("HH:mm:ss ") + s);
     }
 }

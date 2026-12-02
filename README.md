@@ -14,7 +14,10 @@ times. Every scare is time-limited, never hurts you, never touches story events 
   `%LOCALAPPDATA%\VotV\`: `haunt_settings.txt`, `haunt_inbox.txt`, `haunt_status.txt` and `haunt.log`.
 - **The Discord companion (HauntBot) is optional and separate.** Only the player who hosts it runs it. It connects
   only to Discord (`gateway.discord.gg`, `discord.com`), only while its window is open, and only writes scare
-  commands into `haunt_inbox.txt`. It asks for no Windows permissions and installs nothing. Its whole source is
+  commands into `haunt_inbox.txt`. It also downloads the soundboard sounds friends play and the voice clips they
+  attach (from `cdn.discordapp.com`, cached in `%LOCALAPPDATA%\VotV\haunt_sounds\`) and plays them with
+  Windows' own media player. It never joins a voice call and never hears anyone's live voice.
+  It asks for no Windows permissions and installs nothing. Its whole source is
   one file, `bot/HauntBot.cs`, and it is built with the C# compiler that comes with Windows.
 - **Your bot token stays on your PC**, in `%LOCALAPPDATA%\VotV\haunt_discord.txt`. It is never logged, never
   uploaded anywhere except to Discord when the bot logs in, and never part of this repository or a release.
@@ -43,6 +46,7 @@ Both menus edit the same file. The main switches:
 | Surprise mode | on | Your menu shows numbers instead of what the newer scares are. Friends on Discord see names. |
 | Fear budget / seconds per point / max per minute | 10 / 20 / 6 | Stops friends from spamming you. Big scares cost more. |
 | Scare 1..15 | on | Turn single scare types off. |
+| Discord soundboard / voice clips | on | Friends' soundboard sounds and voice clips play from a random spot around you. |
 | PANIC | | Stops everything at once, puts lights and power back, turns Haunt off. |
 
 Test buttons fire 3 seconds after you press them (time to close the menu) and skip the budget and cooldowns.
