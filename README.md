@@ -16,7 +16,8 @@ times. Every scare is time-limited, never hurts you, never touches story events 
   only to Discord (`gateway.discord.gg`, `discord.com`), only while its window is open, and only writes scare
   commands into `haunt_inbox.txt`. It also downloads the soundboard sounds friends play and the voice clips they
   attach (from `cdn.discordapp.com`, cached in `%LOCALAPPDATA%\VotV\haunt_sounds\`) and plays them with
-  Windows' own media player. It never joins a voice call and never hears anyone's live voice.
+  Windows' own media player. It never joins a voice call and never hears anyone's live voice. While a soundboard sound plays it can mute
+  Discord's own audio in the Windows volume mixer for those seconds (toggle in the Haunt menu); no other app is touched.
   It asks for no Windows permissions and installs nothing. Its whole source is
   one file, `bot/HauntBot.cs`, and it is built with the C# compiler that comes with Windows.
 - **Your bot token stays on your PC**, in `%LOCALAPPDATA%\VotV\haunt_discord.txt`. It is never logged, never

@@ -6,7 +6,8 @@
 // the game mod itself has no network code. Replies come from %LOCALAPPDATA%\VotV\haunt_status.txt.
 //
 // Network: only Discord (gateway.discord.gg, discord.com, and cdn.discordapp.com for soundboard sounds and the voice
-// clips friends attach), only while this window is open. It never joins a voice call and never hears anyone's voice.
+// clips friends attach), only while this window is open. With "Mute Discord during soundboard" on (Haunt menu) it
+// mutes only Discord's own audio in the Windows volume mixer for the few seconds a soundboard sound plays. It never joins a voice call and never hears anyone's voice.
 // Token: kept in %LOCALAPPDATA%\VotV\haunt_discord.txt on this PC. Never logged, never sent anywhere but Discord.
 //
 // Written for the .NET Framework 4.x compiler that ships with Windows (C# 5): scripts\build-bot.ps1 builds it,
@@ -20,6 +21,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Runtime.InteropServices;
 using System.Web.Script.Serialization;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -27,13 +29,13 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.1.0";
+    const string Version = "1.2.0";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -487,25 +489,43 @@ static class HauntBot
         string sid = Str(d, "sound_id"), gid = Str(d, "guild_id"), uid = Str(d, "user_id"), ch = Str(d, "channel_id");
         if (sid == null || sid == "0") return;   // emoji reaction, no sound
         if (voiceChannel != "" && ch != voiceChannel) return;
-        if (!MemberMayScare(gid, uid)) return;
+        // Mute Discord on this PC first (the sound already plays in the call), so the player hears it only in the game.
+        long age0;
+        var st0 = ReadStatus(out age0);
+        bool mute = age0 <= 15 && !(st0.ContainsKey("mute_discord") && st0["mute_discord"] == "0");
+        if (mute) DiscordMute.Hold();
+        bool handedOver = false;
+        try
+        {
+            handedOver = Soundboard(sid, gid, uid, d, mute);
+        }
+        finally { if (mute && !handedOver) DiscordMute.Release(); }
+    }
+
+    // Returns true when the player took over the mute (it releases it when the sound ends).
+    static bool Soundboard(string sid, string gid, string uid, Dictionary<string, object> d, bool mute)
+    {
+        if (!MemberMayScare(gid, uid)) return false;
         lock (lastSound)
         {
             DateTime last;
-            if (lastSound.TryGetValue(uid, out last) && (DateTime.UtcNow - last).TotalSeconds < sbCooldown) return;
+            if (lastSound.TryGetValue(uid, out last) && (DateTime.UtcNow - last).TotalSeconds < sbCooldown) return false;
             lastSound[uid] = DateTime.UtcNow;
         }
         long age;
         ReadStatus(out age);
-        if (age > 15) return;
+        if (age > 15) return false;
         double vol = 1;
         try { vol = Convert.ToDouble(d["sound_volume"]); } catch { }
         string file = Download("https://cdn.discordapp.com/soundboard-sounds/" + sid, "sb_" + sid, 4);
-        if (file == null) return;
+        if (file == null) return false;
         string who = "discord:" + Safe(UserName(gid, uid));
         double[] at;
         string text = RequestScare("soundboard", who, out at);
         Log(who + " soundboard " + sid + " -> " + text);
-        if (at != null) Player.Play(file, at, vol, 30);
+        if (at == null) return false;
+        Player.Play(file, at, vol, 30, mute ? new Action(DiscordMute.Release) : null);
+        return true;
     }
 
     static string UserName(string gid, string uid)
@@ -548,7 +568,7 @@ static class HauntBot
         {
             long a2; var st = ReadStatus(out a2);
             int secs = 10; if (st.ContainsKey("voice_seconds")) int.TryParse(st["voice_seconds"], out secs);
-            Player.Play(file, at, 1, secs);
+            Player.Play(file, at, 1, secs, null);
         }
         Http("PATCH", Api + "/webhooks/" + appId + "/" + tok + "/messages/@original", Json.Serialize(new Dictionary<string, object> { { "content", text } }), false);
         Log(uname + " -> voice clip: " + text);
@@ -740,7 +760,7 @@ static class Player
         return null;
     }
 
-    public static void Play(string file, double[] at, double soundVolume, int maxSeconds)
+    public static void Play(string file, double[] at, double soundVolume, int maxSeconds, Action onDone)
     {
         string vs = StatusValue("volume");
         double gameVol = 0.8;
@@ -751,7 +771,12 @@ static class Player
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             DateTime start = DateTime.UtcNow;
             bool done = false;
-            Action stop = () => { if (done) return; done = true; timer.Stop(); mp.Stop(); mp.Close(); };
+            Action stop = () =>
+            {
+                if (done) return;
+                done = true; timer.Stop(); mp.Stop(); mp.Close();
+                if (onDone != null) System.Threading.Tasks.Task.Run(onDone);
+            };
             Action place = () =>
             {
                 var pose = Pose();
@@ -784,5 +809,171 @@ static class HauntBotLog
     public static void Write(string s)
     {
         Console.WriteLine(DateTime.Now.ToString("HH:mm:ss ") + s);
+    }
+}
+
+// Mutes Discord's own sound on this PC (Windows volume mixer, every output device) while a soundboard sound plays
+// in the game, then puts each Discord audio session back exactly as it was (a session the player muted stays muted).
+// Never touches any other app. Safety: whatever happens, Discord is unmuted 8 s after the last mute began.
+static class DiscordMute
+{
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCo { }
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int Item(uint index, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+    }
+
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionManager2
+    {
+        [PreserveSig] int GetAudioSessionControl(IntPtr groupingParam, int flags, out IntPtr control);
+        [PreserveSig] int GetSimpleAudioVolume(IntPtr groupingParam, int flags, out IntPtr volume);
+        [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionEnumerator
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetSession(int index, out IAudioSessionControl2 session);
+    }
+
+    [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionControl2
+    {
+        [PreserveSig] int GetState(out int state);
+        [PreserveSig] int GetDisplayName(out IntPtr name);
+        [PreserveSig] int SetDisplayName(IntPtr name, IntPtr ctx);
+        [PreserveSig] int GetIconPath(out IntPtr path);
+        [PreserveSig] int SetIconPath(IntPtr path, IntPtr ctx);
+        [PreserveSig] int GetGroupingParam(out Guid g);
+        [PreserveSig] int SetGroupingParam(IntPtr g, IntPtr ctx);
+        [PreserveSig] int RegisterAudioSessionNotification(IntPtr n);
+        [PreserveSig] int UnregisterAudioSessionNotification(IntPtr n);
+        [PreserveSig] int GetSessionIdentifier(out IntPtr id);
+        [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr id);
+        [PreserveSig] int GetProcessId(out uint pid);
+    }
+
+    [ComImport, Guid("87CE5498-68D6-44E5-9215-6F7D5A44B8E8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISimpleAudioVolume
+    {
+        [PreserveSig] int SetMasterVolume(float level, ref Guid ctx);
+        [PreserveSig] int GetMasterVolume(out float level);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+
+    static readonly object gate = new object();
+    static int holds = 0;
+    static int generation = 0;
+    static List<ISimpleAudioVolume> muted = new List<ISimpleAudioVolume>();
+    static Thread worker;
+    static readonly Queue<Action> jobs = new Queue<Action>();
+
+    // COM audio objects live on one MTA thread of their own.
+    static void Run(Action a)
+    {
+        lock (jobs)
+        {
+            jobs.Enqueue(a);
+            if (worker == null)
+            {
+                worker = new Thread(() =>
+                {
+                    while (true)
+                    {
+                        Action j;
+                        lock (jobs) { while (jobs.Count == 0) Monitor.Wait(jobs); j = jobs.Dequeue(); }
+                        try { j(); } catch (Exception e) { HauntBotLog.Write("Discord mute: " + e.Message); }
+                    }
+                });
+                worker.SetApartmentState(ApartmentState.MTA);
+                worker.IsBackground = true;
+                worker.Start();
+            }
+            Monitor.Pulse(jobs);
+        }
+    }
+
+    static List<ISimpleAudioVolume> DiscordSessions()
+    {
+        var list = new List<ISimpleAudioVolume>();
+        var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+        IMMDeviceCollection devs;
+        if (en.EnumAudioEndpoints(0, 1, out devs) != 0) return list;   // render devices, active
+        uint n; devs.GetCount(out n);
+        Guid iid = typeof(IAudioSessionManager2).GUID;
+        for (uint i = 0; i < n; i++)
+        {
+            IMMDevice dev; if (devs.Item(i, out dev) != 0) continue;
+            object o; if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) continue;   // CLSCTX_ALL
+            IAudioSessionEnumerator se; if (((IAudioSessionManager2)o).GetSessionEnumerator(out se) != 0) continue;
+            int c; se.GetCount(out c);
+            for (int k = 0; k < c; k++)
+            {
+                IAudioSessionControl2 ctl; if (se.GetSession(k, out ctl) != 0) continue;
+                uint pid; if (ctl.GetProcessId(out pid) != 0 || pid == 0) continue;
+                string name = "";
+                try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { }
+                if (name.StartsWith("Discord", StringComparison.OrdinalIgnoreCase)) list.Add((ISimpleAudioVolume)ctl);
+            }
+        }
+        return list;
+    }
+
+    public static void Hold()
+    {
+        int gen;
+        lock (gate) { holds++; gen = ++generation; }
+        Run(() =>
+        {
+            lock (gate)
+            {
+                if (holds == 0 || muted.Count > 0) return;
+                Guid ctx = Guid.Empty;
+                foreach (var v in DiscordSessions())
+                {
+                    bool was; v.GetMute(out was);
+                    if (!was) { v.SetMute(true, ref ctx); muted.Add(v); }
+                }
+            }
+        });
+        System.Threading.Tasks.Task.Delay(8000).ContinueWith(t => { lock (gate) { if (generation != gen) return; holds = 0; } Unmute(); });
+    }
+
+    public static void Release()
+    {
+        lock (gate) { if (holds > 0) holds--; if (holds > 0) return; }
+        Unmute();
+    }
+
+    static void Unmute()
+    {
+        Run(() =>
+        {
+            lock (gate)
+            {
+                if (holds > 0) return;
+                Guid ctx = Guid.Empty;
+                foreach (var v in muted) { try { v.SetMute(false, ref ctx); } catch { } }
+                muted.Clear();
+            }
+        });
     }
 }

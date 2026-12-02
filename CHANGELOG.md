@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+- Mute Discord during soundboard (Haunt menu, on by default): HauntBot mutes Discord's sound on your PC while a
+  friend's soundboard sound plays in your game, so you can stay in the voice channel and still be surprised.
+
 ## 1.1.0
 - Discord soundboard in 3D: when a friend with the Haunter role plays a soundboard sound in a voice channel (stock,
   the server's own, or another server's with Nitro), it plays in your game from a random spot around you.

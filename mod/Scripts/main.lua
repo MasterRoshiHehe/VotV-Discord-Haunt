@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.1.0"
+local VERSION = "haunt 1.2.0"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -48,6 +48,7 @@ local DEFS = {
     { key = "flicker_radius", label = "Flicker reach (m)",         kind = "num", def = 25, min = 5, max = 80, step = 5 },
     { key = "power_min",     label = "Power cut shortest (s)",     kind = "num", def = 5,  min = 2, max = 60, step = 1, hidden = "Scare 11 shortest (s)" },
     { key = "remote_volume", label = "Discord sounds volume",      kind = "num", def = 0.8, min = 0, max = 2, step = 0.1 },
+    { key = "mute_discord",  label = "Mute Discord during soundboard", kind = "tog", def = 1 },
     { key = "voice_seconds", label = "Discord voice clip max (s)", kind = "num", def = 10, min = 3, max = 30, step = 1 },
     { key = "power_max",     label = "Power cut longest (s)",      kind = "num", def = 20, min = 2, max = 120, step = 1, hidden = "Scare 11 longest (s)" },
 }
@@ -823,8 +824,8 @@ end
 local function write_status()
     local f = io.open(STATUSF, "w")
     if not f then return end
-    f:write(string.format("budget=%d\nbudget_max=%d\nenabled=%d\nallow_discord=%d\nvolume=%s\nvoice_seconds=%d\ntime=%d\nlast=%s\n", budget, S.budget_max,
-        S.enabled, S.allow_discord, fmt(S.volume * S.remote_volume), S.voice_seconds, os.time(), (status:gsub("\n", " "))))
+    f:write(string.format("budget=%d\nbudget_max=%d\nenabled=%d\nallow_discord=%d\nvolume=%s\nmute_discord=%d\nvoice_seconds=%d\ntime=%d\nlast=%s\n", budget, S.budget_max,
+        S.enabled, S.allow_discord, fmt(S.volume * S.remote_volume), S.mute_discord, S.voice_seconds, os.time(), (status:gsub("\n", " "))))
     for _, r in ipairs(results) do f:write(r .. "\n") end
     f:close()
 end

@@ -29,8 +29,9 @@ game. Friends need nothing but Discord.
   budget too low", ...).
 - **Soundboard:** join any voice channel of the server and play a soundboard sound (Discord's stock sounds, the
   server's own, or your other servers' sounds with Nitro). It plays in the player's game from a random spot
-  around them. Your voice channel friends hear it in Discord as usual too, so the player should not be in that
-  voice channel (or should mute it) if they want the surprise. One sound per friend every 3 s reaches the game.
+  around them. Friends hear it in Discord as usual. The player can stay in the call: with **Mute Discord during
+  soundboard** on (Haunt menu, default on), HauntBot mutes Discord on the player's PC for those few seconds
+  (voices too), so the player hears the sound only in the game. One sound per friend every 3 s reaches the game.
 - `/voice clip:<file>`: attach an audio file (mp3, wav or m4a; record one on your phone). The first 10 seconds
   play from a random spot in the player's game.
 - `/haunt-status`: is the game running, how much fear budget is left.
