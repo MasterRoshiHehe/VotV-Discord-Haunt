@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.0
+- Scare 42, a big one that grows over time (a surprise; spoilers in docs/TALL-FIGURE.md). Its own settings page.
+- Scare 43 "Asmongold": a few roaches show up around you (1 point).
+
 ## 1.8.3
 - Three small ATV scares (39-41), surprises (spoilers in docs/SCARES.md). Cheap, long cooldowns, on/off and test
   buttons in the menus. Friends find them in /spook.

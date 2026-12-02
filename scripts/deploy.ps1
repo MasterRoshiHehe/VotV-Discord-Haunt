@@ -15,6 +15,7 @@ foreach ($r in $roots) {
         $dst = Join-Path $p.FullName 'shimloader\mod\Local-VotV_Haunt'
         New-Item -ItemType Directory -Force (Join-Path $dst 'Scripts') | Out-Null
         Copy-Item (Join-Path $src 'Scripts\main.lua') (Join-Path $dst 'Scripts\main.lua') -Force
+        Copy-Item (Join-Path $src 'Scripts\interference.lua') (Join-Path $dst 'Scripts\interference.lua') -Force
         Copy-Item (Join-Path $src 'enabled.txt') (Join-Path $dst 'enabled.txt') -Force
         Write-Host "deployed: $dst"
         $n++

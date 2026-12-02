@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.8.3"
+local VERSION = "haunt 1.9.0"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -71,12 +71,27 @@ local DEFS = {
     { key = "power_max",     label = "Power cut longest (s)",      kind = "num", def = 20, min = 2, max = 120, step = 1, hidden = "Scare 11 longest (s)" },
     { key = "lightsout_radius", label = "Lights out reach (m)",    kind = "num", def = 30, min = 5, max = 100, step = 5, hidden = "Scare 18 reach (m)" },
 }
+-- Scare 42 "interference" lives in interference.lua (docs/TALL-FIGURE.md, spoilers); its settings join DEFS here.
+local INTERF = nil
+do
+    local ok, m = pcall(require, "interference")
+    if not ok then
+        local dir = (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "")
+        ok, m = pcall(dofile, dir .. "interference.lua")
+    end
+    if ok and type(m) == "table" then
+        INTERF = m
+        for _, d in ipairs(m.DEFS) do DEFS[#DEFS + 1] = d end
+    else
+        print("[Haunt] interference.lua not loaded: " .. tostring(m) .. "\n")
+    end
+end
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
                       "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker",
                       "tip", "moved", "bang", "cupboard", "cupboards", "water", "light_on", "doorside",
                       "chase", "false_hunt", "lockdown", "storm", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt",
-                      "atv_light", "atv_moved", "atv_engine" }
+                      "atv_light", "atv_moved", "atv_engine", "interference", "asmongold" }
 -- Scares 16-17 come only from Discord: the companion plays the friend's soundboard sound / voice clip at a spot
 -- this mod picks. Never picked by random mode, no test button (they need a sound file from Discord).
 local DISCORD_ONLY = { soundboard = true, voice = true }
@@ -87,11 +102,12 @@ local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "door
     flashlight_flicker = "flashlight flicker", tip = "falling item", moved = "moved item", bang = "bang",
     cupboard = "cupboard", cupboards = "cupboards", water = "water", light_on = "light on", doorside = "door side",
     chase = "the chase", false_hunt = "false hunt", lockdown = "lockdown", storm = "storm reveal", dont_look = "don't look", mannequin = "mannequin", ceiling = "in the ceiling", eyes = "eyes in the dark", presence = "presence", fog_hunt = "fog hunt",
-    atv_light = "ATV 1", atv_moved = "ATV 2", atv_engine = "ATV 3" }
+    atv_light = "ATV 1", atv_moved = "ATV 2", atv_engine = "ATV 3",
+    interference = "interference", asmongold = "Asmongold" }
 -- Scare numbers whose names surprise mode hides (16-17 are Discord's own, 24-25 cupboards were the player's idea).
-local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 41) end
+local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 42) end
 -- Never picked by random mode (big ones); friends and test buttons only.
-local NOT_RANDOM = { hunt = true, trip = true, chase = true, false_hunt = true, lockdown = true, storm = true, dont_look = true, mannequin = true, ceiling = true, eyes = true, presence = true, fog_hunt = true }
+local NOT_RANDOM = { hunt = true, trip = true, chase = true, false_hunt = true, lockdown = true, storm = true, dont_look = true, mannequin = true, ceiling = true, eyes = true, presence = true, fog_hunt = true, interference = true }
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
 end
@@ -1811,6 +1827,8 @@ end))
 -- Checked in the dump (objects/ATV): ATV_C is a Pawn; isDriven + player = someone rides it; lights = headlights on
 -- (SpotLights light_L / light_R, each with a PointLight child); mesh is the physics body (wheels hang on constraints);
 -- audio_car_drive_loop is its engine loop. No mirror or scene capture on it, so no mirror scare.
+local fx_atv_light, fx_atv_moved, fx_atv_engine   -- exported from the block below (main chunk: 200 locals max)
+do
 local function atvs()
     local list = {}
     for _, a in ipairs(FindAllOf("ATV_C") or {}) do if valid(a) and valid(a.mesh) then list[#list + 1] = a end end
@@ -1826,7 +1844,7 @@ end
 local function atv_speed(a) local v = a.mesh:GetPhysicsLinearVelocity(FName("None")); return math.sqrt(v.X * v.X + v.Y * v.Y) end
 
 -- 39: the headlights cut out for about a second while riding with them on, then come back (only visibility changes).
-local function fx_atv_light(fixed)
+function fx_atv_light(fixed)
     local a = ridden_atv()
     if not a then return false, "the player is not riding an ATV" end
     if not a.lights then return false, "the ATV's headlights are off" end
@@ -1843,7 +1861,7 @@ end
 
 -- 40: a parked ATV rolls 1-3 m by itself while the player is away and not looking: one push along its own forward
 -- axis (the wheels roll it), then it is stopped 2.5 s later. Moved distance is logged.
-local function fx_atv_moved(fixed)
+function fx_atv_moved(fixed)
     local cam, yaw = camera()
     if not cam then return false, "no camera" end
     local why = "no ATV in the world"
@@ -1873,7 +1891,7 @@ end
 
 -- 41: a faint second engine 40 m behind the player's ATV, using the ATV's own engine loop sound. It follows while
 -- the player rides and stops when the player stops (or after 25 s).
-local function fx_atv_engine(fixed)
+function fx_atv_engine(fixed)
     local a = ridden_atv()
     if not a then return false, "the player is not riding an ATV" end
     if not fixed and atv_speed(a) < 300 then return false, "the ATV is not moving fast enough" end
@@ -1895,6 +1913,48 @@ local function fx_atv_engine(fixed)
     end
     after(0.25, follow)
     return true, "a second engine follows 40 m behind the ATV"
+end
+end   -- ATV block
+
+-------------------------------------------------------------------------------- Asmongold (scare 43, the user's own)
+-- 1-5 roaches within 10 m, made the game's own way: singleRoach_C's BeginPlay calls
+-- gamemode.cockroachMaster.addRoach(location, (0,0,0), false), which traces 1 m down for a non-physics floor and
+-- adds one roach (only while count < maxAmount). Spots are found on the floor in the player's room (eye line clear).
+local function fx_asmongold(fixed)
+    local cam = camera()
+    local p, g = player(), gamemode()
+    if not cam then return false, "no camera" end
+    local cm = g.cockroachMaster
+    if not valid(cm) then return false, "the game's roach system is not loaded" end
+    local before = cm.count
+    local want = fixed and 3 or math.random(1, 5)
+    local function trace(a, b)
+        local hit = {}
+        local ok, blk = pcall(function()
+            return ksl():LineTraceSingle(p, a, b, 0, false, {}, 0, hit, true, { R = 0, G = 0, B = 0, A = 0 }, { R = 0, G = 0, B = 0, A = 0 }, 0)
+        end)
+        return ok and blk, hit
+    end
+    local placed = 0
+    for _ = 1, want * 4 do
+        if placed >= want then break end
+        local spot = around(cam, rnd(0, 360), rnd(150, 1000), 0)
+        if not trace(cam, spot) then
+            local blk, hit = trace(spot, { X = spot.X, Y = spot.Y, Z = spot.Z - 400 })
+            if blk and hit.Location then
+                cm:addRoach({ X = hit.Location.X, Y = hit.Location.Y, Z = hit.Location.Z + 20 }, { X = 0, Y = 0, Z = 0 }, false)
+                placed = placed + 1
+            end
+        end
+    end
+    local got = cm.count - before
+    if got <= 0 then return false, string.format("no roach could be placed (%d spots tried, game roach count %d of %d)", placed, cm.count, cm.maxAmount) end
+    return true, string.format("Asmongold: %d roach%s within 10 m", got, got == 1 and "" or "es")
+end
+
+if INTERF then
+    INTERF.init({ S = S, base = base, log = log, after = after, valid = valid, asset = asset, gps = gps, ksl = ksl,
+        player = player, blocked = blocked, save = save_settings, sting = function() return fx_sting() end })
 end
 
 -------------------------------------------------------------------------------- scare table
@@ -1943,6 +2003,12 @@ local EFFECTS = {
     atv_light = { cost = 1, cd = 900, run = function(_, fx) return fx_atv_light(fx) end },
     atv_moved = { cost = 1, cd = 1800, run = function(_, fx) return fx_atv_moved(fx) end },
     atv_engine = { cost = 1, cd = 900, run = function(_, fx) return fx_atv_engine(fx) end },
+    -- 42 (1.9.0): tall figure, evolving (interference.lua). Expensive, long cooldown (user).
+    interference = { cost = 9, cd = 3600, run = function(_, fx)
+        if not INTERF then return false, "interference.lua missing" end
+        return INTERF.run(fx) end },
+    -- 43 (1.9.0): the user's own, 1 point (provisional cooldown; the budget thread may retune)
+    asmongold = { cost = 1, cd = 600, run = function(_, fx) return fx_asmongold(fx) end },
 }
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
@@ -2016,6 +2082,7 @@ end
 
 -- Everything that is running stops and the world goes back (PANIC and turning the mod off).
 local function restore_all(why)
+    if INTERF then INTERF.stop(why) end
     hunt_busy = false
     stalker_busy = false
     remote_until = 0
@@ -2093,11 +2160,19 @@ local TESTS = {
     { id = "atv_light", label = "ATV 1", fx = "atv_light", num = 39 },
     { id = "atv_moved", label = "ATV 2", fx = "atv_moved", num = 40 },
     { id = "atv_engine", label = "ATV 3", fx = "atv_engine", num = 41 },
+    { id = "interference", label = "interference", fx = "interference", num = 42 },
+    { id = "interf_reset", label = "scare 42: reset progress", fx = "interf_reset", num = 42 },
+    { id = "asmongold", label = "Asmongold", fx = "asmongold", num = 43 },
 }
 
 local function run_test(id)
     for i, t in ipairs(TESTS) do
         if t.id == id then
+            if t.fx == "interf_reset" then
+                if INTERF then INTERF.reset("reset button") end
+                status = "scare 42 progress reset"
+                return
+            end
             status = "test " .. i .. " in 3 s..."
             log("test " .. id .. " requested, fires in 3 s")
             after(3, function() if t.fx == "random" then random_scare("test") else run_effect(t.fx, t.args, "test") end end)
