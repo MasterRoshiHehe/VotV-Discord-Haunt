@@ -18,19 +18,33 @@ times. Every scare is time-limited, never hurts you, never touches story events 
   attach (from `cdn.discordapp.com`, cached in `%LOCALAPPDATA%\VotV\haunt_sounds\`) and plays them with
   Windows' own media player. It never joins a voice call and never hears anyone's live voice. While a soundboard sound plays it can mute
   Discord's own audio in the Windows volume mixer for those seconds (toggle in the Haunt menu); no other app is touched.
-  It asks for no Windows permissions and installs nothing. Its whole source is
+  It asks for no Windows permissions and installs nothing. **Updates are off unless you tick "Check for updates"**:
+  then it asks `api.github.com` for this project's newest version number once per start (nothing about you is
+  sent), and only when you press *Update now* and say Yes does it download the new version from this project's
+  GitHub releases, check its SHA-256, and restart. Its whole source is
   one file, `bot/HauntBot.cs`, and it is built with the C# compiler that comes with Windows.
 - **Your bot token stays on your PC**, in `%LOCALAPPDATA%\VotV\haunt_discord.txt`. It is never logged, never
   uploaded anywhere except to Discord when the bot logs in, and never part of this repository or a release.
-- **No scripts or .bat files** in the release. Check the files against `SHA256SUMS.txt` on the release page.
+- **No scripts or .bat files** in the release, no packers, no installer. Every release is built by GitHub from the
+  public source in this repository (the build log is public). Check the files against `SHA256SUMS.txt` on the
+  release page.
+- **Windows may say "Windows protected your PC"** the first time you start HauntBot.exe. That shows for any new
+  program that isn't code-signed: *More info > Run anyway*. More in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 - Made with AI assistance (Claude), reviewed and tested in game by a human. MIT license.
 
 ## Install (players)
 
+The game mod is installed with r2modman, the usual mod manager for this game. No .exe from this project is needed.
+
 1. Install [r2modman](https://thunderstore.io/package/ebkr/r2modman/), pick Voices of the Void, make a profile.
-2. Import `VotV_Haunt-<version>.zip` (Settings > Import local mod), or install Haunt from Thunderstore when it is
-   there. r2modman also installs its one dependency, `unreal_shimloader` (UE4SS).
-3. Press **Start modded**.
+2. In r2modman: *Online*, search **Haunt**, *Download*. Or, if it isn't on Thunderstore yet, download
+   `VotV_Haunt-<version>.zip` from this project's [Releases](../../releases) page and use *Settings > Import local
+   mod*. r2modman also installs its one dependency, `unreal_shimloader` (UE4SS), and shows mod updates by itself.
+3. Press **Start modded**. In game, F7 opens the Haunt menu: turn **Haunt mod** on.
+
+Only if you want friends to scare you through Discord: download `HauntBot-<version>.zip` from
+[Releases](../../releases), unzip it anywhere and start `HauntBot.exe` (setup: [docs/DISCORD-SETUP.md](docs/DISCORD-SETUP.md)).
+Friends who do the scaring need nothing but Discord.
 
 ## Menus (every change saves at once)
 
@@ -67,6 +81,8 @@ Friends then use `/scare` or the button panel; only they see the answer.
 - `scripts/deploy.ps1`: copies the mod into your r2modman VotV profiles (dev install).
 - `scripts/build-bot.ps1`: builds `dist\HauntBot\HauntBot.exe` with Windows' own C# compiler.
 - `scripts/pack.ps1`: builds the release zips and `SHA256SUMS.txt` in `dist\`.
+- Releases: push a tag `vX.Y.Z`; `.github/workflows/release.yml` builds and publishes on GitHub. Checklist and
+  code-signing notes: [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 - Inbox commands (one per line): `test <id>`, `panic`, `reload`, `fx <scare> [sound kind] [from=<who>] [id=<n>]`.
 - Every game call follows the game's own code (decompiled with the VotV modding dumps): see docs/DESIGN.md.
 

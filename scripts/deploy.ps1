@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $src = Join-Path $root 'mod'
-# r2modman can keep its data in a custom folder (Settings > Change data folder): here F:\Moddings\VOTV\r2modman\Data,
+# r2modman can keep its data in a custom folder (Settings > Change data folder): e.g. <parent of this repo>\r2modman\Data,
 # next to this mod's folder. Check that first, then the default AppData locations.
 $custom = Join-Path (Split-Path -Parent $root) 'r2modman\Data\VotV\profiles'
 $roots = @($custom, (Join-Path $env:APPDATA 'r2modmanPlus-local\VotV\profiles'), (Join-Path $env:APPDATA 'Thunderstore Mod Manager\DataFolder\VotV\profiles')) | Where-Object { Test-Path $_ }

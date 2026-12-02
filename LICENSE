@@ -19,3 +19,17 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+Third-party notes (not covered by the license above)
+
+- Voices of the Void is by MrDrNose. This project contains no game files; every sound, figure and item the mod
+  uses is loaded from the player's own copy of the game.
+- The mod runs on RE-UE4SS (MIT license, github.com/UE4SS-RE/RE-UE4SS), installed separately through
+  Thunderstore's unreal_shimloader package. It is not included here.
+- HauntBot uses only the .NET Framework that ships with Windows and the Discord API. No third-party code is
+  included.
+- The optional HauntBot logo is Haunter fan art by Reddit user u/shadknight20
+  (https://www.reddit.com/user/shadknight20/), lightly edited. Haunter is a Pokemon character (Nintendo / Game
+  Freak). The logo is NOT part of this repository or the release zips, and is NOT under the license above. To show
+  it, put your own haunter.png next to HauntBot.exe.

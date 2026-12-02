@@ -5,6 +5,8 @@
   bunch); 21-23 stay a surprise (spoilers in docs/SCARES.md). Each can be turned off and has a test button.
 - PANIC and turning the mod off also stop anything from 24-25 still pending.
 - HauntBot 1.6.0: the new scares in /scare and the panel, priced and sorted cheapest first.
+- HauntBot: optional "Check for updates" (off by default). A green "Update available" text shows over an
+  "Update now" button. It shows what's new, asks first, checks the download's SHA-256, then restarts.
 
 ## 1.5.0
 - Fixed: after a power cut scare the base lights stayed off (power panel on, every room switched off). Lights now come
