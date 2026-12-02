@@ -5,6 +5,9 @@
   Each can be turned off and has a test button. PANIC and turning the mod off undo them.
 - HauntBot 1.7.0: /scare now has a search box (Discord allows only 25 fixed choices); the button panel
   continues in a second message when there are more than 25 scares.
+- HauntBot: haunt several players with one bot. The host lists the players; each player runs HauntBot with the
+  host's bot and his own name; /scare, /voice, /haunt-panel, /haunt-status and /haunt-panic get a "player" option
+  (a name or everyone). See docs/MULTIPLAYER.md.
 
 ## 1.6.0
 - Five new scares (21-25). 24 and 25 shake up cupboards, lockers and fridge doors near you (one, or a whole

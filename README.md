@@ -24,7 +24,9 @@ times. Every scare is time-limited, never hurts you, never touches story events 
   GitHub releases, check its SHA-256, and restart. Its whole source is
   one file, `bot/HauntBot.cs`, and it is built with the C# compiler that comes with Windows.
 - **Your bot token stays on your PC**, in `%LOCALAPPDATA%\VotV\haunt_discord.txt`. It is never logged, never
-  uploaded anywhere except to Discord when the bot logs in, and never part of this repository or a release.
+  uploaded anywhere except to Discord when the bot logs in, and never part of this repository or a release. The one
+  exception is your choice: to haunt several players with one bot, you give the token to those friends
+  ([docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) explains what that allows and how to reset it).
 - **No scripts or .bat files** in the release, no packers, no installer. Every release is built by GitHub from the
   public source in this repository (the build log is public). Check the files against `SHA256SUMS.txt` on the
   release page.
@@ -74,6 +76,8 @@ screen (terminal, keypad, mini game).
 Setup for the host and friends: [docs/DISCORD-SETUP.md](docs/DISCORD-SETUP.md). In short: make your own Discord
 bot (5 minutes, free), start `HauntBot.exe`, paste the token once, give friends a role named **Haunter**.
 Friends then use `/scare` or the button panel; only they see the answer.
+
+Several players at once, one bot: [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 
 ## For developers
 
