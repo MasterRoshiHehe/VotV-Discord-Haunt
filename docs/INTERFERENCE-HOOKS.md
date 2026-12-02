@@ -37,7 +37,7 @@ end
 **g) `EFFECTS`:**
 ```lua
     -- 42 (1.9.0): tall figure, evolving (interference.lua). Expensive, long cooldown (user).
-    interference = { cost = 9, cd = 3600, run = function(_, fx)
+    interference = { cost = 9, cd = 1200, run = function(_, fx)
         if not INTERF then return false, "interference.lua missing" end
         return INTERF.run(fx) end },
 ```

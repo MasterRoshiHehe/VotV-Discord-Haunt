@@ -2004,7 +2004,7 @@ local EFFECTS = {
     atv_moved = { cost = 1, cd = 1800, run = function(_, fx) return fx_atv_moved(fx) end },
     atv_engine = { cost = 1, cd = 900, run = function(_, fx) return fx_atv_engine(fx) end },
     -- 42 (1.9.0): tall figure, evolving (interference.lua). Expensive, long cooldown (user).
-    interference = { cost = 9, cd = 3600, run = function(_, fx)
+    interference = { cost = 9, cd = 1200, run = function(_, fx)
         if not INTERF then return false, "interference.lua missing" end
         return INTERF.run(fx) end },
     -- 43 (1.9.0): the user's own, 1 point (provisional cooldown; the budget thread may retune)

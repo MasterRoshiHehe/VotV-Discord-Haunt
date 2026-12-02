@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.9.1 (next patch, not released yet)
+- Scare 42 cooldown 20 minutes (was 1 hour).
+
 ## 1.9.0
 - Scare 42, a big one that grows over time (a surprise; spoilers in docs/TALL-FIGURE.md). Its own settings page.
 - HauntBot: `/spook` and `/scare` remember the player each friend picked last; `player:` can be left out after the
