@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.6.0"
+local VERSION = "haunt 1.7.0"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -58,7 +58,7 @@ local DEFS = {
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
                       "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker",
-                      "tip", "moved", "bang", "cupboard", "cupboards" }
+                      "tip", "moved", "bang", "cupboard", "cupboards", "water", "light_on" }
 -- Scares 16-17 come only from Discord: the companion plays the friend's soundboard sound / voice clip at a spot
 -- this mod picks. Never picked by random mode, no test button (they need a sound file from Discord).
 local DISCORD_ONLY = { soundboard = true, voice = true }
@@ -67,9 +67,9 @@ local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "door
     switch = "light switch", power = "power cut", throw = "thrown item", knock = "knocking", email = "email", hunt = "HUNT",
     soundboard = "Discord soundboard", voice = "Discord voice clips", lights_out = "lights out", trip = "trip",
     flashlight_flicker = "flashlight flicker", tip = "falling item", moved = "moved item", bang = "bang",
-    cupboard = "cupboard", cupboards = "cupboards" }
+    cupboard = "cupboard", cupboards = "cupboards", water = "water", light_on = "light on" }
 -- Scare numbers whose names surprise mode hides (16-17 are Discord's own, 24-25 cupboards were the player's idea).
-local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) end
+local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 27) end
 -- Never picked by random mode (big ones); friends and test buttons only.
 local NOT_RANDOM = { hunt = true, trip = true }
 for i, n in ipairs(SCARE_ORDER) do
@@ -866,6 +866,76 @@ local function fx_bang(fixed)
     return false, "no spot 8-18 m away with a wall in between"
 end
 
+-------------------------------------------------------------------------------- scares 26-27 (1.7.0, docs/SCARES.md)
+-- Things Haunt switched on, so PANIC / mod off can switch them back off (only if they are still on).
+local turned_on = {}   -- { kind = "water"|"light", a = actor, off = function }
+local function on_restore(why)
+    local n = 0
+    for _, t in ipairs(turned_on) do if valid(t.a) then local ok, did = pcall(t.off); if ok and did then n = n + 1 end end end
+    if #turned_on > 0 then log(string.format("%d thing(s) Haunt switched on put back off of %d (%s)", n, #turned_on, why)) end
+    turned_on = {}
+end
+
+-- 26: a tap that is off, 3-20 m away, turns on with the game's own toggle (the same state + refresh the player's
+-- use action sets, without its 2D click): sink_C.isOn + updIsOn(), prop_shower_C.running_cold + updWater() (only
+-- useType 0, like the game), faucet_C.active + upd(). Stays on until the player turns it off.
+local WATER = {
+    { cls = "sink_C", is_on = function(a) return a.isOn end, set = function(a, v) a.isOn = v; a:updIsOn() end },
+    { cls = "prop_shower_C", ok = function(a) return a.useType == 0 end, is_on = function(a) return a.running_cold end,
+      set = function(a, v) a.running_cold = v; a:updWater() end },
+    { cls = "faucet_C", is_on = function(a) return a.active end, set = function(a, v) a.active = v; a:upd() end },
+}
+local function fx_water()
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local c, seen = {}, 0
+    for _, w in ipairs(WATER) do
+        for _, a in ipairs(FindAllOf(w.cls) or {}) do
+            if valid(a) and cname(a) == w.cls then
+                local okd, d = pcall(function() return dist(loc(a), cam) end)
+                if okd and d >= 300 and d <= 2000 then
+                    seen = seen + 1
+                    local ok, good = pcall(function() return (not w.ok or w.ok(a)) and not w.is_on(a) end)
+                    if ok and good then c[#c + 1] = { w, a, d } end
+                end
+            end
+        end
+    end
+    if #c == 0 then return false, string.format("no tap that is off 3-20 m away (%d taps in range)", seen) end
+    local x = c[math.random(#c)]
+    local w, a = x[1], x[2]
+    w.set(a, true)
+    turned_on[#turned_on + 1] = { kind = "water", a = a, off = function() if w.is_on(a) then w.set(a, false); return true end end }
+    return true, string.format("%s %.1f m away turned on (stays on until switched off; %d candidates)", w.cls, x[3] / 100, #c)
+end
+
+-- 27: a dark room's wall switch 8-25 m away gets the game's own lightswitch.use() (click, switch flips, the room's
+-- lightRoot toggles on), i.e. scare 18 the other way round. Only rooms with power. Stays on like a real flip.
+local function fx_light_on()
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local c, seen = {}, {}
+    for _, sw in ipairs(FindAllOf("lightswitch_C") or {}) do
+        if valid(sw) then
+            local okd, d = pcall(function() return dist(loc(sw), cam) end)
+            if okd and d >= 800 and d <= 2500 then
+                local ok, root = pcall(function() return sw.objects[1] end)
+                if ok and valid(root) and cname(root) == "trigger_lightRoot_C" then
+                    local key = root:GetAddress()
+                    local ok2, dark = pcall(function() return not root.isActive and root.hasPower and root.active end)
+                    if ok2 and dark and not seen[key] then seen[key] = true; c[#c + 1] = { sw, root, d } end
+                end
+            end
+        end
+    end
+    if #c == 0 then return false, "no dark room with power and a switch 8-25 m away" end
+    local x = c[math.random(#c)]
+    local sw, root = x[1], x[2]
+    sw:use()
+    turned_on[#turned_on + 1] = { kind = "light", a = sw, off = function() if valid(root) and root.isActive then sw:use(); return true end end }
+    return true, string.format("a dark room's light switched on %.1f m away (%d dark rooms in range)", x[3] / 100, #c)
+end
+
 -------------------------------------------------------------------------------- the game's hallucinations
 -- ticker_lightsanity_C is the game's sanity system. Its figures / ghost (npc_insanity_*) appear, whisper, move and
 -- dissolve on their own (they never hurt). The game spawns them with BeginDeferredActorSpawnFromClass(self, Class,
@@ -1120,6 +1190,8 @@ local EFFECTS = {
     bang    = { cost = 1, cd = 30,  run = function(_, fx) return fx_bang(fx) end },
     cupboard  = { cost = 2, cd = 30,  run = function(_, fx) return fx_cupboards(false, fx) end },
     cupboards = { cost = 5, cd = 120, run = function(_, fx) return fx_cupboards(true, fx) end },
+    water   = { cost = 2, cd = 60,  run = function() return fx_water() end },
+    light_on = { cost = 2, cd = 60, run = function() return fx_light_on() end },
 }
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
@@ -1183,6 +1255,7 @@ local function restore_all(why)
     flash_restore(why)
     trip_end(why)
     cup_restore(why)
+    on_restore(why)
 end
 
 local function panic()
@@ -1234,6 +1307,8 @@ local TESTS = {
     { id = "bang",           label = "bang",                fx = "bang", num = 23 },
     { id = "cupboard",       label = "cupboard",            fx = "cupboard", num = 24 },
     { id = "cupboards",      label = "cupboards",           fx = "cupboards", num = 25 },
+    { id = "water",          label = "water",               fx = "water", num = 26 },
+    { id = "light_on",       label = "light on",            fx = "light_on", num = 27 },
 }
 
 local function run_test(id)

@@ -30,6 +30,8 @@
 | 23 | bang | 1 | 30 s | 1-3 loud bangs (door hit / metal / bang) from another room 8-18 m away, behind a wall |
 | 24 | cupboard | 2 | 30 s | One kitchen cupboard, fridge/microwave door or locker within 15 m opens by itself (half the time it slams shut again 1.5-3.5 s later), or an open one slams shut. Slams 40% louder |
 | 25 | cupboards | 5 | 120 s | 3-6 cupboards, fridge doors and lockers within 15 m open one after another, then each slams shut 1.2-2.5 s later. Slams 40% louder. Needs at least 2 nearby |
+| 26 | water | 2 | 60 s | A sink, shower or outdoor tap 3-20 m away that is off turns on by itself (the game's own toggle, silent). Stays on until you turn it off |
+| 27 | light_on | 2 | 60 s | A dark room 8-25 m away (with power) gets its wall switch flipped on with the game's click. Stays on like a real flip |
 
 Fixed in 1.5.0: scare 11 (power cut) left every room switched off after the power came back (the game's own
 `trigger_lightRoot.powerChanged` switches all rooms off on power loss and never back on). Haunt now saves each room's
@@ -106,8 +108,8 @@ Checked against the dumps:
 
 | Idea | Game support | Verdict |
 |---|---|---|
-| Water turns on by itself (sink, shower, outdoor tap) | `sink_C.isOn` + `updIsOn()`; `prop_shower_C.running_cold` + `updWater()` (only when `useType == 0`); `faucet_C.active` + `upd()`. These are the same toggles the player's use action flips (minus its 2D click sound) | **Build next (26 "water")**: one tap within 20 m that is off turns on; stays on until the player turns it off; PANIC/mod off turns back off only the ones Haunt turned on |
-| A light comes on in a dark, empty room | the game's room switches (same code as scares 10/18, other direction) | **Build next (27 "light on")**: one switched-off room 8-25 m away switches on, never the player's own room |
+| Water turns on by itself (sink, shower, outdoor tap) | `sink_C.isOn` + `updIsOn()`; `prop_shower_C.running_cold` + `updWater()` (only when `useType == 0`); `faucet_C.active` + `upd()`. These are the same toggles the player's use action flips (minus its 2D click sound) | **Built in 1.7.0 (26 "water")**: one tap within 20 m that is off turns on; stays on until the player turns it off; PANIC/mod off turns back off only the ones Haunt turned on |
+| A light comes on in a dark, empty room | the game's room switches (same code as scares 10/18, other direction) | **Built in 1.7.0 (27 "light on")**: one switched-off room 8-25 m away switches on, never the player's own room |
 | A door creeps open a few inches, no slam | `prop_swinger_C` (1.6.0 code) with a small push | **After 1.6.0's door pushes are proven in the headset** (28 "creak") |
 | Low bass rumble before a scare | `newdroneLoop_distant`, `signal_bassechos1_low` (game sounds) | Optional "build-up" for bigger scares; needs a listen test first |
 | Chandelier swinging / falling | `ceilingLamp_hanging` has no physics | No |

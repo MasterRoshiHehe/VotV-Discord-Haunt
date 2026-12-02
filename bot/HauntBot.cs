@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.6.0";
+    const string Version = "1.7.0";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -62,6 +62,7 @@ static class HauntBot
         new[] { "tip", "Knock an item off a shelf" }, new[] { "moved", "Move an item while they look away" },
         new[] { "bang", "Loud bang from another room" }, new[] { "cupboard", "Open or slam a cupboard" },
         new[] { "cupboards", "Cupboards and lockers go crazy" },
+        new[] { "water", "Turn on a tap or the shower" }, new[] { "light_on", "Switch on a light in a dark room" },
         new[] { "random", "Random scare" },
     };
     // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -70,7 +71,7 @@ static class HauntBot
         { "sound", 1 }, { "flicker", 2 }, { "door", 2 }, { "spawn", 2 }, { "figure", 3 }, { "ghost", 3 }, { "sting", 2 },
         { "breath", 1 }, { "stalker", 3 }, { "switch", 2 }, { "power", 3 }, { "throw", 2 }, { "knock", 1 }, { "email", 1 },
         { "hunt", 8 }, { "lights_out", 4 }, { "trip", 8 }, { "flashlight_flicker", 2 },
-        { "tip", 2 }, { "moved", 2 }, { "bang", 1 }, { "cupboard", 2 }, { "cupboards", 5 } };
+        { "tip", 2 }, { "moved", 2 }, { "bang", 1 }, { "cupboard", 2 }, { "cupboards", 5 }, { "water", 2 }, { "light_on", 2 } };
 
     static Dictionary<string, int> Prices()
     {
@@ -563,10 +564,9 @@ static class HauntBot
         registeredPrices = PriceKey(prices);
         lock (guildNames) guildNames[gid] = gname;
         if (priceThread == null) { priceThread = new Thread(PriceLoop) { IsBackground = true, Name = "scare prices" }; priceThread.Start(); }
-        var choices = PricedScares(prices).Select(s => (object)new Dictionary<string, object> { { "name", s[1] }, { "value", s[0] } }).ToArray();
         var cmds = new object[] {
             new Dictionary<string, object> { { "name", "scare" }, { "description", "Scare the player (needs the " + roleName + " role)" }, { "type", 1 },
-                { "options", new object[] { new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare" }, { "type", 3 }, { "required", true }, { "choices", choices } }, DelayOption() } } },
+                { "options", new object[] { new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare (type to search, cheapest first)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } }, DelayOption() } } },
             new Dictionary<string, object> { { "name", "voice" }, { "description", "Your voice clip plays in the player's game from a random spot (needs the " + roleName + " role)" }, { "type", 1 },
                 { "options", new object[] { new Dictionary<string, object> { { "name", "clip" }, { "description", "Audio file (mp3, wav, m4a), first seconds are played" }, { "type", 11 }, { "required", true } }, DelayOption() } } },
             new Dictionary<string, object> { { "name", "haunt-cancel" }, { "description", "Cancel your scares that are still waiting" }, { "type", 1 } },
@@ -613,6 +613,16 @@ static class HauntBot
         string id = Str(d, "id"), tok = Str(d, "token"), gid = Str(d, "guild_id");
         int type = Convert.ToInt32(d["type"]);
         var data = d["data"] as Dictionary<string, object>;
+        if (type == 4)   // autocomplete for /scare type: up to 25 matches of what the friend typed, cheapest first
+        {
+            string q = (Opt(data, "type") ?? "").Trim();
+            var all = PricedScares(Prices());
+            var hits = all.Where(x => q == "" || x[1].IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 || x[0].IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            if (q == "") { hits.RemoveAll(x => x[0] == "random"); hits.Insert(0, all.First(x => x[0] == "random")); }   // random first, the most expensive drop off the end (typing finds them)
+            var choices = hits.Take(25).Select(x => (object)new Dictionary<string, object> { { "name", x[1] }, { "value", x[0] } }).ToArray();
+            Http("POST", Api + "/interactions/" + id + "/" + tok + "/callback", Json.Serialize(new Dictionary<string, object> { { "type", 8 }, { "data", new Dictionary<string, object> { { "choices", choices } } } }), false);
+            return;
+        }
         var member = d.ContainsKey("member") ? d["member"] as Dictionary<string, object> : null;
         if (member == null) { Reply(id, tok, "Use HauntBot in the server, not in direct messages.", true); return; }
         var user = member["user"] as Dictionary<string, object>;
@@ -815,16 +825,20 @@ static class HauntBot
     {
         var rows = new List<object>();
         var priced = PricedScares(Prices());
-        for (int i = 0; i < priced.Count; i += 5)   // Discord: at most 5 buttons per row, 5 rows
+        for (int i = 0; i < priced.Count; i += 5)   // Discord: at most 5 buttons per row, 5 rows per message
         {
             var buttons = priced.Skip(i).Take(5).Select(s => (object)new Dictionary<string, object> {
                 { "type", 2 }, { "style", s[0] == "hunt" ? 4 : s[0] == "random" ? 1 : 2 }, { "label", s[1] }, { "custom_id", "fx:" + s[0] } }).ToArray();
             rows.Add(new Dictionary<string, object> { { "type", 1 }, { "components", buttons } });
         }
+        var more = rows.Skip(5).ToList();
+        rows = rows.Take(5).ToList();
         var data = new Dictionary<string, object> {
             { "content", "**Haunt panel.** Press a button to scare the player. You need the '" + roleName + "' role. Every scare costs fear budget that refills over time; when it runs out, the game says no. Only you see the answer." },
             { "components", rows.ToArray() } };
         Http("POST", Api + "/interactions/" + id + "/" + tok + "/callback", Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", data } }), false);
+        for (int i = 0; i < more.Count; i += 5)   // the rest as follow-up messages of the same panel
+            Http("POST", Api + "/webhooks/" + appId + "/" + tok, Json.Serialize(new Dictionary<string, object> { { "content", "More scares:" }, { "components", more.Skip(i).Take(5).ToArray() } }), false);
     }
 
     // ---------------------------------------------------------------- soundboard and voice clips in 3D
