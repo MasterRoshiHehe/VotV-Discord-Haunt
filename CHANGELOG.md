@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+- HauntBot is now a window instead of a command prompt: token (Paste / Save / open Developer Portal), Start / Stop,
+  "Add the bot to my server", game status and fear budget, mute toggle, surprise log, PANIC.
+
 ## 1.2.1
 - HauntBot first start explains every step, opens the Developer Portal (press O) and the invite page, Ctrl+V works.
 

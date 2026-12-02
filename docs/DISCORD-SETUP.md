@@ -9,10 +9,10 @@ game. Friends need nothing but Discord.
 2. Left menu **Bot** > **Reset Token** > **Copy**. Keep it secret: it logs in as your bot. You need no
    "Privileged Gateway Intents" (leave them off).
 3. Start `HauntBot.exe` (from the HauntBot zip). Windows may say "Windows protected your PC" because the file is
-   new and unsigned: **More info > Run anyway**. Paste the token and press Enter. It is saved only on your PC
-   (`%LOCALAPPDATA%\VotV\haunt_discord.txt`).
-4. HauntBot prints an invite link (when the bot is in no server yet). Open it, pick your server, **Authorize**.
-   The bot needs no permissions.
+   new and unsigned: **More info > Run anyway**. In step 1 of its window press **Paste**, then **Save token**. It is
+   saved only on your PC (`%LOCALAPPDATA%\VotV\haunt_discord.txt`).
+4. The invite page opens (or press **Add the bot to my server**): pick your server, **Authorize**. The bot needs no
+   permissions.
 5. In your server: **Server Settings > Roles > Create Role**, name it **Haunter**, and give it to the friends who
    may scare you. Server admins can always scare.
 6. In any channel type `/haunt-panel` to post a button panel (admins only).

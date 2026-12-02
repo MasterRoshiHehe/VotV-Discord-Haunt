@@ -23,19 +23,19 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Web.Script.Serialization;
-using System.Windows.Media;
-using System.Windows.Threading;
+using System.Drawing;
+using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.2.1";
+    const string Version = "1.3.0";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -73,35 +73,140 @@ static class HauntBot
     static readonly SemaphoreSlim sendLock = new SemaphoreSlim(1, 1);
     static readonly object fileLock = new object();
 
-    static void Log(string s)
+    public static event Action<string> LogLine;      // the window shows these
+    public static event Action<string> StateChanged;
+    public static bool HideNames = true;              // surprise: the window log doesn't say which scare a friend sent
+    public static string BotName = null;
+    public static string BotId = null;
+    public static bool HasToken { get { return token != ""; } }
+    public static string Role { get { return roleName; } }
+    public static bool Running { get { return running; } }
+    static volatile bool running = false;
+    static ClientWebSocket current = null;
+
+    internal static void Log(string s)
     {
         string line = DateTime.Now.ToString("HH:mm:ss ") + s;
-        Console.WriteLine(line);
+        var h = LogLine; if (h != null) try { h(line); } catch { }
         try { lock (fileLock) File.AppendAllText(LogFile, line + Environment.NewLine); } catch { }
     }
 
+    [STAThread]
     static int Main()
     {
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-        try { Console.Title = "HauntBot " + Version; } catch { }
         Directory.CreateDirectory(Dir);
-        Console.WriteLine("HauntBot " + Version + ": Discord companion for the Haunt mod (Voices of the Void).");
-        Console.WriteLine("It connects only to Discord, only while this window is open, and only writes scare commands");
-        Console.WriteLine("to " + InboxFile + ". Close the window to stop it.");
-        Console.WriteLine();
         LoadConfig();
-        if (token == "") AskToken();
-        while (true)
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new HauntForm());
+        Stop();
+        return 0;
+    }
+
+    static void State(string s) { var h = StateChanged; if (h != null) try { h(s); } catch { } }
+
+    public static void Start()
+    {
+        if (running || token == "") return;
+        running = true;
+        var t = new Thread(Loop);
+        t.IsBackground = true;
+        t.Start();
+    }
+
+    public static void Stop()
+    {
+        if (!running) return;
+        running = false;
+        var ws = current;
+        if (ws != null) try { ws.Abort(); } catch { }
+        Log("Stopped. Friends can't scare you through Discord until you press Start.");
+        State("Stopped");
+    }
+
+    static void Loop()
+    {
+        while (running)
         {
-            try { RunAsync().Wait(); Log("Disconnected from Discord, reconnecting in 5 s."); }
+            try
+            {
+                State("Connecting to Discord...");
+                RunAsync().Wait();
+                if (running) { Log("Disconnected from Discord, reconnecting in 5 s."); State("Reconnecting..."); }
+            }
             catch (Exception e)
             {
                 Exception x = e is AggregateException ? e.GetBaseException() : e;
-                if (x is FatalException) { Log(x.Message); Console.WriteLine("Press Enter to close."); Console.ReadLine(); return 1; }
-                Log("Connection problem (" + x.Message + "), reconnecting in 5 s.");
+                if (x is FatalException) { Log(x.Message); running = false; State("Stopped: see the log"); return; }
+                if (running) { Log("Connection problem (" + x.Message + "), reconnecting in 5 s."); State("Reconnecting..."); }
             }
-            Thread.Sleep(5000);
+            for (int i = 0; i < 50 && running; i++) Thread.Sleep(100);
         }
+    }
+
+    // Checks a token with Discord; on success it is saved (this PC only). Returns the bot's name, throws with a
+    // plain-words message otherwise.
+    public static string TrySetToken(string t)
+    {
+        t = (t ?? "").Trim().Trim('"');
+        if (t.StartsWith("Bot ")) t = t.Substring(4).Trim();
+        if (t == "") throw new Exception("Nothing pasted yet. In the Developer Portal: Bot > Reset Token > Copy, then press Paste here.");
+        string old = token;
+        token = t;
+        try
+        {
+            var me = Json.DeserializeObject(Http("GET", Api + "/users/@me", null, true)) as Dictionary<string, object>;
+            BotName = Str(me, "username");
+            BotId = Str(me, "id");
+            SaveConfig();
+            Log("Token works: your bot is called " + BotName + ". Saved on this PC only.");
+            return BotName;
+        }
+        catch (Exception e)
+        {
+            token = old;
+            if (e.Message.Contains("401")) throw new Exception("Discord says that is not a valid token. Click Reset Token again, Copy, and paste the NEW one.");
+            throw new Exception("Could not reach Discord to check the token (" + e.Message + ").");
+        }
+    }
+
+    public static string InviteUrl()
+    {
+        string id = appId ?? BotId;
+        return id == null ? null : "https://discord.com/oauth2/authorize?client_id=" + id + "&scope=bot%20applications.commands&permissions=0";
+    }
+
+    public static void Panic() { WriteInbox("panic from=hauntbot"); Log("PANIC sent: everything stopped and the Haunt mod turned off."); }
+
+    public static Dictionary<string, string> GameStatus(out long age) { return ReadStatus(out age); }
+
+    // Changes one Haunt mod setting in haunt_settings.txt (the mod re-reads it within 2 s; both menus show it).
+    public static void SetGameSetting(string key, string value)
+    {
+        string f = Path.Combine(Dir, "haunt_settings.txt");
+        var lines = File.Exists(f) ? File.ReadAllLines(f).ToList() : new List<string> { "# Haunt settings" };
+        bool found = false;
+        for (int i = 0; i < lines.Count; i++)
+            if (lines[i].Trim().StartsWith(key + "=")) { lines[i] = key + "=" + value; found = true; }
+        if (!found) lines.Add(key + "=" + value);
+        File.WriteAllLines(f, lines.ToArray());
+    }
+
+    public static string GameSetting(string key)
+    {
+        try
+        {
+            foreach (string l in File.ReadAllLines(Path.Combine(Dir, "haunt_settings.txt")))
+                if (l.Trim().StartsWith(key + "=")) return l.Trim().Substring(key.Length + 1).Trim();
+        }
+        catch { }
+        return null;
+    }
+
+    public static void OpenUrl(string url)
+    {
+        try { System.Diagnostics.Process.Start(url); } catch (Exception e) { Log("Could not open the browser (" + e.Message + "). Open this link yourself: " + url); }
     }
 
     // ---------------------------------------------------------------- config
@@ -118,96 +223,17 @@ static class HauntBot
             else if (k == "cooldown") { int c; if (int.TryParse(v, out c)) cooldown = Math.Max(0, c); }
             else if (k == "soundboard_cooldown") { int c; if (int.TryParse(v, out c)) sbCooldown = Math.Max(0, c); }
             else if (k == "voice_channel") voiceChannel = v;
+            else if (k == "hide_names") HideNames = v != "0";
         }
         Log("Settings from " + ConfigFile + ": role=" + roleName + ", cooldown=" + cooldown + " s per friend, token " + (token == "" ? "missing" : "set"));
     }
 
-    static void SaveConfig()
+    public static void SaveConfig()
     {
         File.WriteAllText(ConfigFile,
             "# HauntBot settings. Keep this file private: the token logs in as your bot.\r\n" +
             "token=" + token + "\r\nrole=" + roleName + "\r\ncooldown=" + cooldown + "\r\nsoundboard_cooldown=" + sbCooldown +
-            "\r\n# voice_channel=<channel id>: only soundboard sounds played in that voice channel (empty = any)\r\nvoice_channel=" + voiceChannel + "\r\n");
-    }
-
-    static void AskToken()
-    {
-        Console.WriteLine("=== First start: HauntBot needs your bot's TOKEN (a password for your bot) ===");
-        Console.WriteLine(" 1. Open https://discord.com/developers/applications and log in with Discord.");
-        Console.WriteLine("    (Press O now to open that page in your browser.)");
-        Console.WriteLine(" 2. New Application (top right), name it Haunt, tick the box, Create.");
-        Console.WriteLine(" 3. Left menu: Bot > Reset Token > Yes, do it! > Copy.");
-        Console.WriteLine(" 4. Come back here and paste it: RIGHT-CLICK in this window (or Ctrl+V), then press Enter.");
-        Console.WriteLine("    It shows as ***** on purpose. It is saved only on this PC: " + ConfigFile);
-        Console.WriteLine("    Never give the token to anyone.");
-        Console.WriteLine();
-        while (true)
-        {
-            Console.Write("Paste token here: ");
-            StringBuilder sb = new StringBuilder();
-            while (true)
-            {
-                ConsoleKeyInfo k = Console.ReadKey(true);
-                if (k.Key == ConsoleKey.Enter) break;
-                if (k.Key == ConsoleKey.Backspace) { if (sb.Length > 0) { sb.Length--; Console.Write("\b \b"); } continue; }
-                if (sb.Length == 0 && (k.KeyChar == 'o' || k.KeyChar == 'O'))
-                {
-                    OpenUrl("https://discord.com/developers/applications");
-                    continue;
-                }
-                if (k.Key == ConsoleKey.V && (k.Modifiers & ConsoleModifiers.Control) != 0)
-                {
-                    string clip = ClipboardText();
-                    foreach (char c in clip) if (!char.IsControl(c)) { sb.Append(c); Console.Write('*'); }
-                    continue;
-                }
-                if (!char.IsControl(k.KeyChar)) { sb.Append(k.KeyChar); Console.Write('*'); }
-            }
-            Console.WriteLine();
-            string t = sb.ToString().Trim().Trim('"');
-            if (t.StartsWith("Bot ")) t = t.Substring(4).Trim();
-            if (t == "") { Console.WriteLine("Nothing was pasted. Copy the token in the Developer Portal first (Bot > Reset Token > Copy)."); continue; }
-            Console.WriteLine("Checking the token with Discord (" + t.Length + " characters)...");
-            token = t;
-            try
-            {
-                var me = Json.DeserializeObject(Http("GET", Api + "/users/@me", null, true)) as Dictionary<string, object>;
-                Log("Token works: your bot is called " + Str(me, "username") + ".");
-                SaveConfig();
-                string invite = "https://discord.com/oauth2/authorize?client_id=" + Str(me, "id") + "&scope=bot%20applications.commands&permissions=0";
-                Console.WriteLine();
-                Console.WriteLine("=== Next: add the bot to your server ===");
-                Console.WriteLine("Your browser opens the invite page now: pick your server, click Authorize.");
-                Console.WriteLine("(If it does not open, copy this link into your browser:)");
-                Console.WriteLine("  " + invite);
-                Console.WriteLine("Then in Discord: Server Settings > Roles > Create Role, name it Haunter, give it to your friends.");
-                Console.WriteLine();
-                OpenUrl(invite);
-                return;
-            }
-            catch (Exception e)
-            {
-                token = "";
-                Console.WriteLine(e.Message.Contains("401")
-                    ? "Discord says that is not a valid token. Click Reset Token again, Copy, and paste the NEW one here."
-                    : "Could not reach Discord to check the token (" + e.Message + "). Check the internet connection and try again.");
-            }
-        }
-    }
-
-    static void OpenUrl(string url)
-    {
-        try { System.Diagnostics.Process.Start(url); } catch (Exception e) { Console.WriteLine("Could not open the browser (" + e.Message + "). Open this link yourself: " + url); }
-    }
-
-    static string ClipboardText()
-    {
-        string text = "";
-        var t = new Thread(() => { try { text = System.Windows.Clipboard.GetText(); } catch { } });
-        t.SetApartmentState(ApartmentState.STA);
-        t.Start();
-        t.Join();
-        return text ?? "";
+            "\r\nhide_names=" + (HideNames ? 1 : 0) + "\r\n# voice_channel=<channel id>: only soundboard sounds played in that voice channel (empty = any)\r\nvoice_channel=" + voiceChannel + "\r\n");
     }
 
     // ---------------------------------------------------------------- REST
@@ -263,6 +289,7 @@ static class HauntBot
     {
         using (var ws = new ClientWebSocket())
         {
+            current = ws;
             await ws.ConnectAsync(new Uri(Gateway), CancellationToken.None);
             var cts = new CancellationTokenSource();
             try
@@ -357,7 +384,9 @@ static class HauntBot
             appId = Str(d["application"] as Dictionary<string, object>, "id");
             var u = d["user"] as Dictionary<string, object>;
             var guilds = d["guilds"] as object[];
-            Log("Logged in as " + Str(u, "username") + ".");
+            BotName = Str(u, "username");
+            Log("Connected as " + BotName + ". Friends with the '" + roleName + "' role can scare you now.");
+            State("Connected as " + BotName);
             if (guilds == null || guilds.Length == 0)
                 Log("The bot is in no server yet. Invite it (as the server owner) with this link:\r\n  https://discord.com/oauth2/authorize?client_id=" + appId + "&scope=bot%20applications.commands&permissions=0");
         }
@@ -486,7 +515,8 @@ static class HauntBot
         for (int i = 0; i < 16 && answer == null; i++) { Thread.Sleep(250); answer = FindResult(rid); }
         string text = answer ?? "Sent, but the game did not answer yet (loading or a long pause?).";
         Http("PATCH", Api + "/webhooks/" + appId + "/" + tok + "/messages/@original", Json.Serialize(new Dictionary<string, object> { { "content", text } }), false);
-        Log(uname + " -> " + scare + ": " + text);
+        Log(HideNames ? uname + " sent you a scare: " + (text.StartsWith("Done") ? "it happened." : "it did not happen (" + text + ")")
+                      : uname + " -> " + scare + ": " + text);
     }
 
     static void PostPanel(string id, string tok)
@@ -760,16 +790,16 @@ static class HauntBot
 // writes while such a sound plays. Stops at the end of the file, after maxSeconds, or when Haunt is turned off (PANIC).
 static class Player
 {
-    static Dispatcher ui;
+    static System.Windows.Threading.Dispatcher ui;
     static readonly object startLock = new object();
 
-    static Dispatcher Ui()
+    static System.Windows.Threading.Dispatcher Ui()
     {
         lock (startLock)
         {
             if (ui != null) return ui;
             var ready = new ManualResetEvent(false);
-            var t = new Thread(() => { ui = Dispatcher.CurrentDispatcher; ready.Set(); Dispatcher.Run(); });
+            var t = new Thread(() => { ui = System.Windows.Threading.Dispatcher.CurrentDispatcher; ready.Set(); System.Windows.Threading.Dispatcher.Run(); });
             t.SetApartmentState(ApartmentState.STA);
             t.IsBackground = true;
             t.Start();
@@ -816,8 +846,8 @@ static class Player
         if (vs != null) double.TryParse(vs, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out gameVol);
         Ui().BeginInvoke(new Action(() =>
         {
-            var mp = new MediaPlayer();
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            var mp = new System.Windows.Media.MediaPlayer();
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             DateTime start = DateTime.UtcNow;
             bool done = false;
             Action stop = () =>
@@ -857,7 +887,7 @@ static class HauntBotLog
 {
     public static void Write(string s)
     {
-        Console.WriteLine(DateTime.Now.ToString("HH:mm:ss ") + s);
+        HauntBot.Log(s);
     }
 }
 
@@ -1024,5 +1054,227 @@ static class DiscordMute
                 muted.Clear();
             }
         });
+    }
+}
+
+// The HauntBot window: dark and purple, three steps top to bottom (token, connect, game), a log, and PANIC.
+// Logo: haunter.png next to the exe if it is there (fan art, see README credits); otherwise two glowing eyes.
+class HauntForm : Form
+{
+    static readonly Color Bg = Color.FromArgb(12, 8, 18), Card = Color.FromArgb(24, 16, 34), Line = Color.FromArgb(70, 40, 100);
+    static readonly Color CText = Color.FromArgb(225, 215, 235), Dim = Color.FromArgb(150, 135, 170), Purple = Color.FromArgb(160, 80, 220);
+    static readonly Color Eye = Color.FromArgb(235, 40, 90), Ecto = Color.FromArgb(110, 220, 170), Cyan = Color.FromArgb(90, 200, 235);
+
+    readonly Label title, status, game, tokenMsg;
+    readonly TextBox tokenBox, logBox;
+    readonly Button btnStart, btnStop, btnInvite;
+    readonly CheckBox chkMute, chkHide;
+    readonly System.Windows.Forms.Timer flicker, poll;
+    readonly Random rnd = new Random();
+    bool settingChecks = false;
+
+    static Font F(float size, FontStyle st) { return new Font("Segoe UI", size, st); }
+
+    static Font TitleFont()
+    {
+        foreach (string n in new[] { "Chiller", "Viner Hand ITC", "Georgia" })
+        {
+            var f = new Font(n, n == "Georgia" ? 30 : 40, FontStyle.Bold);
+            if (f.Name == n) return f;
+        }
+        return new Font(FontFamily.GenericSerif, 30, FontStyle.Bold);
+    }
+
+    Label L(Control parent, string text, int x, int y, int w, int h, Color c, Font f)
+    {
+        var l = new Label { Text = text, Left = x, Top = y, Width = w, Height = h, ForeColor = c, Font = f, BackColor = Color.Transparent };
+        parent.Controls.Add(l);
+        return l;
+    }
+
+    Button B(Control parent, string text, int x, int y, int w, Color border, EventHandler click)
+    {
+        var b = new Button { Text = text, Left = x, Top = y, Width = w, Height = 30, FlatStyle = FlatStyle.Flat, ForeColor = CText, BackColor = Card, Font = F(9.5f, FontStyle.Bold), Cursor = Cursors.Hand };
+        b.FlatAppearance.BorderColor = border;
+        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(45, 25, 65);
+        b.FlatAppearance.MouseDownBackColor = Color.FromArgb(70, 30, 90);
+        b.Click += click;
+        parent.Controls.Add(b);
+        return b;
+    }
+
+    Panel Step(string head, int y, int h)
+    {
+        var p = new Panel { Left = 16, Top = y, Width = 548, Height = h, BackColor = Card };
+        p.Paint += (s, e) => { using (var pen = new Pen(Line)) e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1); };
+        L(p, head, 10, 6, 520, 22, Purple, F(11, FontStyle.Bold));
+        Controls.Add(p);
+        return p;
+    }
+
+    public HauntForm()
+    {
+        Text = "HauntBot";
+        BackColor = Bg; ForeColor = CText;
+        FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
+        ClientSize = new Size(800, 720);
+        StartPosition = FormStartPosition.CenterScreen;
+        Font = F(9.5f, FontStyle.Regular);
+
+        // logo
+        Image logo = null;
+        try
+        {
+            string png = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "haunter.png");
+            if (File.Exists(png)) using (var tmp = Image.FromFile(png)) logo = new Bitmap(tmp);
+        }
+        catch { }
+        if (logo == null) logo = Eyes();
+        var pic = new PictureBox { Left = 572, Top = 8, Width = 220, Height = 220, SizeMode = PictureBoxSizeMode.Zoom, Image = logo, BackColor = Color.Transparent };
+        Controls.Add(pic);
+        try { using (var small = new Bitmap(logo, 64, 64)) Icon = Icon.FromHandle(small.GetHicon()); } catch { }
+
+        title = L(this, "HauntBot", 14, 4, 450, 64, Eye, TitleFont());
+        L(this, "Lets your Discord friends haunt your Voices of the Void game.", 18, 68, 540, 20, Dim, F(9.5f, FontStyle.Italic));
+
+        // 1 token
+        var p1 = Step("1   Your bot's token  (a password for your bot)", 96, 150);
+        L(p1, "Discord Developer Portal > New Application > name it > Create > Bot > Reset Token > Copy.\r\nThen press Paste and Save. It is saved only on this PC. Never give it to anyone.", 10, 30, 530, 36, Dim, F(9, FontStyle.Regular));
+        tokenBox = new TextBox { Left = 10, Top = 72, Width = 526, UseSystemPasswordChar = true, BackColor = Color.FromArgb(8, 5, 12), ForeColor = Cyan, BorderStyle = BorderStyle.FixedSingle, Font = F(10, FontStyle.Regular) };
+        if (HauntBot.HasToken) tokenBox.Text = "(saved)";
+        tokenBox.Enter += (s, e) => { if (tokenBox.Text == "(saved)") tokenBox.Text = ""; };
+        p1.Controls.Add(tokenBox);
+        B(p1, "Open Developer Portal", 10, 104, 170, Purple, (s, e) => HauntBot.OpenUrl("https://discord.com/developers/applications"));
+        B(p1, "Paste", 186, 104, 80, Purple, (s, e) => { try { tokenBox.Text = Clipboard.GetText().Trim(); } catch { } });
+        B(p1, "Save token", 272, 104, 110, Ecto, (s, e) => SaveToken());
+        tokenMsg = L(p1, "", 388, 100, 155, 46, Dim, F(8.5f, FontStyle.Regular));
+
+        // 2 connect
+        var p2 = Step("2   Connect to Discord", 254, 120);
+        status = L(p2, "Not connected", 10, 32, 526, 22, Dim, F(10.5f, FontStyle.Bold));
+        btnStart = B(p2, "Start", 10, 58, 90, Ecto, (s, e) => HauntBot.Start());
+        btnStop = B(p2, "Stop", 106, 58, 90, Line, (s, e) => HauntBot.Stop());
+        btnInvite = B(p2, "Add the bot to my server", 202, 58, 200, Purple, (s, e) => { string u = HauntBot.InviteUrl(); if (u != null) HauntBot.OpenUrl(u); });
+        L(p2, "Then in Discord: Server Settings > Roles > Create Role named '" + HauntBot.Role + "', give it to your friends.", 10, 94, 530, 20, Dim, F(8.5f, FontStyle.Regular));
+
+        // 3 game
+        var p3 = Step("3   Your game", 382, 122);
+        game = L(p3, "", 10, 32, 526, 22, Dim, F(10, FontStyle.Regular));
+        chkMute = new CheckBox { Text = "Mute Discord on this PC while a friend's soundboard sound plays in the game", Left = 10, Top = 58, Width = 530, ForeColor = CText, BackColor = Color.Transparent };
+        chkMute.CheckedChanged += (s, e) => { if (!settingChecks) try { HauntBot.SetGameSetting("mute_discord", chkMute.Checked ? "1" : "0"); HauntBot.Log("Mute Discord during soundboard: " + (chkMute.Checked ? "on" : "off") + "."); } catch (Exception x) { HauntBot.Log("Could not change the setting: " + x.Message); } };
+        p3.Controls.Add(chkMute);
+        chkHide = new CheckBox { Text = "Surprise: don't show which scare a friend sent in the log below", Left = 10, Top = 84, Width = 420, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.HideNames };
+        chkHide.CheckedChanged += (s, e) => { HauntBot.HideNames = chkHide.Checked; try { HauntBot.SaveConfig(); } catch { } };
+        p3.Controls.Add(chkHide);
+        var panic = B(p3, "PANIC", 440, 80, 96, Eye, (s, e) => HauntBot.Panic());
+        panic.ForeColor = Eye;
+
+        // log
+        L(this, "What is happening", 18, 512, 300, 20, Purple, F(10, FontStyle.Bold));
+        logBox = new TextBox { Left = 16, Top = 534, Width = 768, Height = 152, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = Ecto, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9) };
+        Controls.Add(logBox);
+        L(this, "HauntBot " + "connects only to Discord, only while it runs. Logo: Haunter fan art by u/shadknight20 (reddit.com/user/shadknight20).", 16, 694, 770, 18, Color.FromArgb(110, 95, 130), F(8, FontStyle.Regular));
+
+        HauntBot.LogLine += AddLog;
+        HauntBot.StateChanged += st => Ui(() => ShowState(st));
+        ShowState(HauntBot.HasToken ? "Starting..." : "Not connected: save your token first (step 1)");
+
+        flicker = new System.Windows.Forms.Timer { Interval = 90 };
+        flicker.Tick += (s, e) =>
+        {
+            double r = rnd.NextDouble();
+            title.ForeColor = r < 0.04 ? Color.FromArgb(40, 8, 20) : r < 0.08 ? Color.FromArgb(120, 20, 50) : Eye;
+        };
+        flicker.Start();
+        poll = new System.Windows.Forms.Timer { Interval = 1000 };
+        poll.Tick += (s, e) => RefreshGame();
+        poll.Start();
+        RefreshGame();
+        FormClosing += (s, e) => { HauntBot.LogLine -= AddLog; HauntBot.Stop(); };
+        Shown += (s, e) =>
+        {
+            HauntBot.Log("HauntBot " + "ready. Files: " + Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VotV"));
+            if (HauntBot.HasToken) HauntBot.Start();
+        };
+    }
+
+    static Bitmap Eyes()
+    {
+        var bmp = new Bitmap(220, 220);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+            for (int i = 6; i >= 0; i--)
+                using (var br = new SolidBrush(Color.FromArgb(25 + (6 - i) * 35, 235, 40, 90)))
+                {
+                    g.FillEllipse(br, 50 - i * 3, 90 - i * 2, 40 + i * 6, 20 + i * 4);
+                    g.FillEllipse(br, 130 - i * 3, 90 - i * 2, 40 + i * 6, 20 + i * 4);
+                }
+        }
+        return bmp;
+    }
+
+    void Ui(Action a) { if (IsDisposed) return; if (InvokeRequired) { try { BeginInvoke(a); } catch { } } else a(); }
+
+    void AddLog(string line)
+    {
+        Ui(() =>
+        {
+            if (logBox.TextLength > 60000) logBox.Text = logBox.Text.Substring(30000);
+            logBox.AppendText(line + "\r\n");
+        });
+    }
+
+    void ShowState(string st)
+    {
+        status.Text = st;
+        status.ForeColor = st.StartsWith("Connected") ? Ecto : st.StartsWith("Stopped") || st.StartsWith("Not") ? Eye : Cyan;
+        btnStart.Enabled = !HauntBot.Running && HauntBot.HasToken;
+        btnStop.Enabled = HauntBot.Running;
+        btnInvite.Enabled = HauntBot.InviteUrl() != null;
+    }
+
+    void SaveToken()
+    {
+        string t = tokenBox.Text;
+        if (t == "(saved)") { tokenMsg.Text = "Already saved. Paste a new one to replace it."; return; }
+        tokenMsg.ForeColor = Cyan; tokenMsg.Text = "Checking with Discord...";
+        new Thread(() =>
+        {
+            try
+            {
+                string name = HauntBot.TrySetToken(t);
+                Ui(() =>
+                {
+                    tokenMsg.ForeColor = Ecto; tokenMsg.Text = "Works! Bot: " + name;
+                    tokenBox.Text = "(saved)";
+                    HauntBot.Stop(); HauntBot.Start();
+                    ShowState("Connecting to Discord...");
+                    string u = HauntBot.InviteUrl();
+                    if (u != null) { HauntBot.Log("Next: add the bot to your server (the invite page opens now)."); HauntBot.OpenUrl(u); }
+                });
+            }
+            catch (Exception x) { Ui(() => { tokenMsg.ForeColor = Eye; tokenMsg.Text = x.Message; HauntBot.Log(x.Message); }); }
+        }) { IsBackground = true }.Start();
+    }
+
+    void RefreshGame()
+    {
+        long age;
+        var m = HauntBot.GameStatus(out age);
+        if (age > 15) { game.Text = "Game not running (or the Haunt mod is not loaded)."; game.ForeColor = Dim; }
+        else
+        {
+            bool on = m.ContainsKey("enabled") && m["enabled"] == "1";
+            game.Text = (on ? "Game running, Haunt ON." : "Game running, but Haunt is OFF in the game menu.") +
+                "   Fear budget " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + (m.ContainsKey("budget_max") ? m["budget_max"] : "?");
+            game.ForeColor = on ? Ecto : Eye;
+        }
+        string mute = HauntBot.GameSetting("mute_discord");
+        settingChecks = true;
+        chkMute.Checked = mute != "0";
+        settingChecks = false;
+        btnInvite.Enabled = HauntBot.InviteUrl() != null;
     }
 }

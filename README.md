@@ -76,3 +76,7 @@ Friends then use `/scare` or the button panel; only they see the answer.
 - [RE-UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) and Thunderstore's `unreal_shimloader` (mod loading).
 - Ideas from Phasmophobia (Kinetic Games), the Twitch game Daylight, Crowd Control and the VotV Chaos Mod.
 - Discord API (discord.com/developers).
+- HauntBot logo: Haunter fan art by [u/shadknight20](https://www.reddit.com/user/shadknight20/), lightly edited.
+  Haunter is a Pokémon character (Nintendo / Game Freak). The logo is used with credit but without the artist's or
+  Nintendo's permission, so it is kept out of this repository and out of the release zips by default; HauntBot shows
+  two glowing eyes instead. Put your own `haunter.png` next to `HauntBot.exe` to show a logo.
