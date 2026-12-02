@@ -4,6 +4,7 @@
 - Scare 42 cooldown 20 minutes (was 1 hour).
 - /haunt-status lists every scare on cooldown with its time left, soonest first.
 - Cupboard scares pick the closest cupboards/lockers/fridge doors first (were random within 15 m).
+- Steadier: the sound-position loop no longer calls into the game 10 times a second when no Discord sound plays.
 - HauntBot: if HauntBot runs twice for the same player, a scare runs once (it ran twice: the first took the points, the friend saw the second's cooldown refusal).
 
 ## 1.9.0

@@ -1819,8 +1819,11 @@ local function write_pose()
     local f = io.open(POSEF, "w")
     if f then f:write(string.format("%.0f %.0f %.0f %.1f %.2f\n", cam.X, cam.Y, cam.Z, yaw, os.clock())); f:close() end
 end
+-- Only hands work to the game thread while a sound plays (was 10 game-thread calls a second, always), and reuses one
+-- wrapped function: fewer cross-thread Lua calls for UE4SS 3.0.1 (friend's "Ref was not function" PANIC, cause unproven).
+local pose_game = safe("pose", write_pose)
 LoopAsync(100, safe("pose", function()
-    ExecuteInGameThread(safe("pose", write_pose))
+    if os.clock() <= remote_until then ExecuteInGameThread(pose_game) end
 end))
 
 -------------------------------------------------------------------------------- ATV (1.8.3, scares 39-41)
