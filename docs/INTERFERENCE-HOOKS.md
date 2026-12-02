@@ -58,7 +58,8 @@ end
 (The flat menu row text for it comes out as "Test scare 42" in surprise mode; fine, or special-case it to "Scare 42: reset progress".)
 
 ## 2. scripts/pack.ps1 and scripts/deploy.ps1
-Copy `mod\Scripts\interference.lua` next to `main.lua` in both (same as main.lua's Copy-Item lines). Later the pak goes into the package too (model thread).
+Copy `mod\Scripts\interference.lua` next to `main.lua` in both (same as main.lua's Copy-Item lines).
+Pak (once `scripts\build-pak.ps1` has made `dist\pak\Haunt_Interference_P.pak`): deploy.ps1 copies it to each profile's `shimloader\pak\Local-VotV_Haunt\`; pack.ps1 puts it in the zip as `pak\Haunt_Interference_P.pak` (Thunderstore shimloader layout). Both skip it quietly when the file doesn't exist.
 
 ## 3. VR menu (Claude repo, src/votv_controls)
 **haunt_link.hpp `kTests`:** append `"interference", "interf_reset"` (indexes 43, 44), `kTestCount = 45`.

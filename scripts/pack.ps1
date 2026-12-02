@@ -15,6 +15,9 @@ $pkg = Join-Path $stage 'VotV_Haunt'
 New-Item -ItemType Directory -Force (Join-Path $pkg 'mod\Scripts') | Out-Null
 Copy-Item $lua (Join-Path $pkg 'mod\Scripts\main.lua')
 Copy-Item (Join-Path $root 'mod\Scripts\interference.lua') (Join-Path $pkg 'mod\Scripts\interference.lua')
+Copy-Item (Join-Path $root 'mod\Scripts\interference_mesh.lua') (Join-Path $pkg 'mod\Scripts\interference_mesh.lua')
+New-Item -ItemType Directory -Force (Join-Path $pkg 'mod\assets') | Out-Null
+Copy-Item (Join-Path $root 'mod\assets\interference_*.png') (Join-Path $pkg 'mod\assets')
 Copy-Item (Join-Path $root 'mod\enabled.txt') (Join-Path $pkg 'mod\enabled.txt')
 Copy-Item (Join-Path $root 'README.md') (Join-Path $pkg 'README.md')
 Copy-Item (Join-Path $root 'CHANGELOG.md') (Join-Path $pkg 'CHANGELOG.md')

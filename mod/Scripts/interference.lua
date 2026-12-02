@@ -5,8 +5,12 @@
 -- the player walks up to it, or it stays unseen too long) it is simply gone.
 -- Evolving: every time it was actually SEEN, the next appearance is one stage closer (interf_far -> interf_near over
 -- interf_steps sightings). The stage falls back to 0 after interf_reset_h hours without a sighting.
--- Model: the pak's static mesh (/Game/Mods/Haunt/Interference) when installed, otherwise the game's own
--- hallucination figure (npc_insanity_genericFigure_C) as a stand-in. Same for the static sound.
+-- Model, first that works: (1) a cooked pak's static mesh (/Game/Mods/Haunt/Interference) if one is ever installed,
+-- (2) the model built at runtime from interference_mesh.lua the way the game builds 3D-printed custom models
+-- (printedObject_C: ProceduralMeshComponent.CreateMeshSection_LinearColor + mat_printedObjectPBR "tex"), with the
+-- model's own colour maps loaded from disk (KismetRenderingLibrary.ImportFileAsTexture2D), (3) the game's own
+-- hallucination figure (npc_insanity_genericFigure_C), 1.3x taller. Setting interf_look=1 forces (3).
+-- Static: a pak sound if installed, else the game's noise_loop / radionoise.
 
 local M = {}
 
@@ -24,6 +28,7 @@ M.DEFS = {
     { key = "interf_indoors",   label = "Scare 42 indoors too",             kind = "tog", def = 1 },
     { key = "interf_sting",     label = "Scare 42 sting when seen close",   kind = "tog", def = 1 },
     { key = "interf_move",      label = "Scare 42 moves once when unseen",  kind = "tog", def = 1 },
+    { key = "interf_look",      label = "Scare 42 look", kind = "choice", def = 0, names = { "Model", "Stand-in" } },
     { key = "interf_reset_h",   label = "Scare 42 auto reset after (h), 0=never", kind = "num", def = 2, min = 0, max = 24, step = 1 },
 }
 
@@ -31,6 +36,10 @@ local MESH = "/Game/Mods/Haunt/Interference/SM_Interference.SM_Interference"
 local SOUND_PAK = "/Game/Mods/Haunt/Interference/S_Static.S_Static"
 local SOUND_GAME = { "/Game/audio/effects/noise_loop.noise_loop", "/Game/audio/effects/radionoise.radionoise" }
 local FIGURE = "/Game/objects/npc/npc_insanity_genericFigure.npc_insanity_genericFigure_C"
+-- The game's own material for 3D-printed custom models (printedObject_C: CreateMeshSection_LinearColor, then a
+-- dynamic instance of mat_printedObjectPBR with texture params tex / pbr / normal / emissive). We set "tex" only.
+local PRINT_MAT = "/Game/materials/basic/mat_printedObjectPBR.mat_printedObjectPBR"
+local STANDIN_SCALE = 1.3
 local C0 = { R = 0, G = 0, B = 0, A = 0 }
 local OUT_OF_VIEW = 75     -- deg off the view direction that count as "not in view" (flat ~45, VR ~55 half FOV)
 local LOOK_DEG = 10        -- eye contact: within this many deg of the figure (or its own width, when closer)
@@ -161,9 +170,88 @@ local function pick_spot(d_m, mode, fixed)
 end
 
 -------------------------------------------------------------------------------- the figure and its sound
+-- Folder of this file (mod\Scripts\), for the mesh data and the colour maps (mod\assets\).
+local function mod_dir()
+    local src = debug.getinfo(1, "S").source or ""
+    return src:match("^@(.*[\\/])") or ""
+end
+local MESHDATA = nil   -- nil = not loaded yet, false = missing/broken
+local function mesh_data()
+    if MESHDATA == nil then
+        local path = mod_dir() .. "interference_mesh.lua"
+        local ok, m = pcall(dofile, path)
+        if ok and type(m) == "table" and m[1] then
+            -- the engine takes Lua tables for its TArray parameters: FVector / FVector2D as {X=,Y=,Z=} tables
+            for _, sec in ipairs(m) do
+                local V, N, U = {}, {}, {}
+                for i = 0, #sec.v // 3 - 1 do
+                    V[i + 1] = { X = sec.v[3 * i + 1], Y = sec.v[3 * i + 2], Z = sec.v[3 * i + 3] }
+                    N[i + 1] = { X = sec.n[3 * i + 1], Y = sec.n[3 * i + 2], Z = sec.n[3 * i + 3] }
+                    U[i + 1] = { X = sec.u[2 * i + 1], Y = sec.u[2 * i + 2] }
+                end
+                sec.V, sec.N, sec.U = V, N, U
+                sec.v, sec.n, sec.u = nil, nil, nil
+            end
+            MESHDATA = m
+            log(string.format("model data loaded: %d parts, %d + %d vertices", #m, #m[1].V, m[2] and #m[2].V or 0))
+        else
+            MESHDATA = false
+            log("model data not loaded (" .. path .. "): " .. tostring(m))
+        end
+    end
+    return MESHDATA or nil
+end
+
+-- (2) runtime model: an empty movable StaticMeshActor holding one ProceduralMeshComponent, one section per material.
+local function spawn_runtime_model(tr)
+    local data = mesh_data()
+    if not data then return nil, "no model data" end
+    local pmc_cls = StaticFindObject("/Script/ProceduralMeshComponent.ProceduralMeshComponent")
+    if not H.valid(pmc_cls) then return nil, "ProceduralMeshComponent class missing" end
+    local cls = StaticFindObject("/Script/Engine.StaticMeshActor")
+    local a = H.gps():BeginDeferredActorSpawnFromClass(H.player(), cls, tr, 2, nil)
+    if not H.valid(a) then return nil, "spawn failed" end
+    pcall(function() a.StaticMeshComponent:SetMobility(2) end)
+    H.gps():FinishSpawningActor(a, tr)
+    local comp = nil
+    local ok, e = pcall(function()
+        comp = a:AddComponentByClass(pmc_cls, false, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = 0, Y = 0, Z = 0 }, Scale3D = { X = 1, Y = 1, Z = 1 } }, false)
+    end)
+    if not ok or not H.valid(comp) then pcall(function() a:K2_DestroyActor() end); return nil, "AddComponentByClass failed: " .. tostring(e) end
+    pcall(function() comp:SetCollisionEnabled(0) end)
+    local made = 0
+    for i, sec in ipairs(data) do
+        local ok2, e2 = pcall(function() comp:CreateMeshSection_LinearColor(i - 1, sec.V, sec.t, sec.N, sec.U, {}, {}, {}, {}, {}, false) end)
+        if ok2 then made = made + 1 else log("mesh section " .. sec.part .. " failed: " .. tostring(e2)) end
+    end
+    if made == 0 then pcall(function() a:K2_DestroyActor() end); return nil, "no mesh section could be made" end
+    -- colours: the game's printed-object material with the model's own colour map in its "tex" slot
+    local base = H.asset(PRINT_MAT)
+    local krl = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
+    local tex_ok = 0
+    for i, sec in ipairs(data) do
+        pcall(function()
+            if not base then return end
+            local mid = comp:CreateDynamicMaterialInstance(i - 1, base, FName("None"))
+            local png = mod_dir() .. "..\\assets\\interference_" .. sec.part .. ".png"
+            local tex = H.valid(krl) and krl:ImportFileAsTexture2D(H.player(), png) or nil
+            if H.valid(mid) and H.valid(tex) then mid:SetTextureParameterValue(FName("tex"), tex); tex_ok = tex_ok + 1 end
+        end)
+    end
+    -- proof: the component's real bounds (a broken mesh shows up as 0 size)
+    local size = "?"
+    pcall(function() local b = comp.Bounds; size = string.format("%.0f x %.0f x %.0f cm", b.BoxExtent.X * 2, b.BoxExtent.Y * 2, b.BoxExtent.Z * 2) end)
+    return a, string.format("model (runtime, %d/%d parts, %d colour maps, %s)", made, #data, tex_ok, size)
+end
+
 local function spawn_figure(at, cam)
     local tr = { Rotation = yaw_quat(face_yaw(at, cam)), Translation = at, Scale3D = { X = 1, Y = 1, Z = 1 } }
-    local mesh = H.asset(MESH)
+    local mesh = S.interf_look == 0 and H.asset(MESH) or nil
+    if not mesh and S.interf_look == 0 then
+        local a, kind = spawn_runtime_model(tr)
+        if a then return a, kind end
+        log("runtime model failed (" .. tostring(kind) .. "), using the stand-in")
+    end
     if mesh then
         local cls = StaticFindObject("/Script/Engine.StaticMeshActor")
         local a = H.gps():BeginDeferredActorSpawnFromClass(H.player(), cls, tr, 2, nil)
@@ -180,7 +268,8 @@ local function spawn_figure(at, cam)
     -- stand-in: the game's hallucination figure, its own dissolving / wandering / whispering switched off
     local cls = H.asset(FIGURE)
     if not cls then return nil, "figure class not found" end
-    tr.Translation = { X = at.X, Y = at.Y, Z = at.Z + 95 }
+    tr.Translation = { X = at.X, Y = at.Y, Z = at.Z + 95 * STANDIN_SCALE }
+    tr.Scale3D = { X = STANDIN_SCALE, Y = STANDIN_SCALE, Z = STANDIN_SCALE }
     local a = H.gps():BeginDeferredActorSpawnFromClass(H.player(), cls, tr, 2, nil)
     if not H.valid(a) then return nil, "spawn failed" end
     pcall(function()
@@ -190,7 +279,32 @@ local function spawn_figure(at, cam)
     H.gps():FinishSpawningActor(a, tr)
     if not H.valid(a) then return nil, "spawn failed" end
     pcall(function() H.ksl():K2_ClearTimer(a, "timer_whisper") end)
-    return a, "stand-in (pak not installed)"
+    return a, "stand-in (game figure x" .. STANDIN_SCALE .. ")"
+end
+
+-- Every static component this module ever made, so nothing can be left playing (stop_all on every end).
+local sounds = {}
+local function stop_comp(c, why)
+    if not H.valid(c) then return end
+    pcall(function() c:SetVolumeMultiplier(0.001) end)
+    pcall(function() c:Stop() end)
+    -- proof: check it really stopped; if not, stop again and say so in the log
+    H.after(0.5, function()
+        if not H.valid(c) then return end
+        local playing = false
+        pcall(function() playing = c:IsPlaying() end)
+        if playing then
+            pcall(function() c:Stop() end)
+            pcall(function() c:K2_DestroyComponent(c) end)
+            log("static was STILL playing 0.5 s after stop (" .. why .. "): stopped again and destroyed")
+        else
+            log("static stopped (" .. why .. "), checked: not playing")
+        end
+    end)
+end
+local function stop_all(why)
+    for _, c in ipairs(sounds) do stop_comp(c, why) end
+    sounds = {}
 end
 
 local function start_static()
@@ -201,8 +315,10 @@ local function start_static()
     if not snd then return nil, "none" end
     local comp = nil
     pcall(function() comp = H.gps():SpawnSound2D(H.player(), snd, 0.001, 1, 0, nil, false, false) end)
+    if H.valid(comp) then sounds[#sounds + 1] = comp end
     return comp, which
 end
+-- Only called while the appearance runs (tick checks run == r first), so a finished one is never restarted.
 local function set_vol(comp, v)
     if not H.valid(comp) then return end
     pcall(function()
@@ -215,7 +331,9 @@ end
 local function finish(r, why, advance)
     if run ~= r then return end
     run = nil
-    if H.valid(r.snd) then pcall(function() r.snd:Stop() end) end
+    r.done = true
+    r.snd = nil
+    stop_all(why)
     if H.valid(r.a) then pcall(function() r.a:K2_DestroyActor() end) end
     local msg = string.format("gone after %.1f s (%s): looked %.1f of %.1f s, closest %.1f m, %s",
         r.t, why, r.look, r.limit, r.closest / 100, r.seen and "was seen" or "never seen")
@@ -228,14 +346,19 @@ local function finish(r, why, advance)
     log(msg .. (r.fixed and " (test: progress unchanged)" or ""))
 end
 
+local step
 local function tick(r)
     if run ~= r then return end
     if not H.valid(r.a) then finish(r, "figure removed by the game", false); return end
     local why = H.blocked()
     if why then finish(r, "stopped: " .. why, false); return end
     local cam, yaw, pitch = view()
-    if not cam then return end
     r.t = r.t + TICK
+    if not cam then
+        if r.t >= S.interf_unseen + 60 then finish(r, "no camera", false); return end
+        H.after(TICK, function() step(r) end)
+        return
+    end
     local feet = r.at
     local d = hdist(cam, feet)
     r.closest = math.min(r.closest, d)
@@ -273,7 +396,7 @@ local function tick(r)
         local to = pick_spot(math.max(S.interf_near, d / 100 * 0.7), "open", false)
         if to then
             r.at = to
-            local zoff = r.kind == "model" and 0 or 95
+            local zoff = r.kind:find("^stand") and 95 * STANDIN_SCALE or 0
             pcall(function() r.a:K2_SetActorLocationAndRotation({ X = to.X, Y = to.Y, Z = to.Z + zoff }, { Pitch = 0, Yaw = face_yaw(to, cam), Roll = 0 }, false, {}, true) end)
             log(string.format("moved while unseen: now %.1f m away (was %.1f m)", hdist(cam, to) / 100, d / 100))
         end
@@ -287,7 +410,15 @@ local function tick(r)
     if d < 300 then finish(r, string.format("player walked up to %.1f m", d / 100), true); return end
     if not r.seen and r.t >= S.interf_unseen then finish(r, "never noticed", false); return end
     if r.t >= S.interf_unseen + 60 then finish(r, "time", true); return end
-    H.after(TICK, function() if not r.dying then tick(r) end end)
+    H.after(TICK, function() step(r) end)
+end
+
+-- Every tick goes through here: an error ends the appearance (figure and static gone) instead of stopping the
+-- ticks with the sound still playing.
+step = function(r)
+    if run ~= r or r.dying or r.done then return end
+    local ok, e = pcall(tick, r)
+    if not ok then log("ERROR in tick: " .. tostring(e)); finish(r, "error", false) end
 end
 
 -------------------------------------------------------------------------------- API for main.lua
@@ -297,6 +428,7 @@ function M.init(helpers)
     STATEF = H.base .. "haunt_interference.txt"
     load_state()
     auto_reset()
+    mesh_data()   -- parse the model now (plain Lua, ~0.1 s), not at the scare
     log(string.format("loaded: progress %d of %d, distances %d..%d m, look %.1f..%.1f s, auto reset %d h, last seen %s, model %s",
         stage(), steps(), S.interf_far, S.interf_near, S.interf_look_far, S.interf_look_near, S.interf_reset_h,
         seen_at > 0 and os.date("%Y-%m-%d %H:%M", seen_at) or "never", "checked on first use"))
@@ -329,7 +461,12 @@ function M.run(fixed)
                  away = 0, seen = false, moved = false, closest = 1e9, fixed = fixed }
     run = rr
     set_vol(snd, S.volume * S.interf_vol_start)
-    H.after(TICK, function() tick(rr) end)
+    H.after(TICK, function() step(rr) end)
+    -- watchdog, independent of the ticks: whatever happens, this appearance and its static end in time
+    H.after(S.interf_unseen + 90, function()
+        if run == rr then finish(rr, "watchdog", false) end
+        if run == nil then stop_all("watchdog sweep") end
+    end)
     return true, string.format("stands %.1f m away (%s, %s, stage %d of %d, look limit %.1f s), %s, static %s",
         r_m, inside and "indoors" or "outdoors", mode == "room" and "behind a wall" or "out of view", n, steps(), rr.limit, kind, which)
 end
@@ -337,6 +474,8 @@ end
 -- PANIC / mod off: gone at once, progress unchanged.
 function M.stop(why)
     if run and run.a then finish(run, why, false) end
+    run = nil
+    stop_all(why)
 end
 
 -- Reset button: progress back to 0 (farthest).

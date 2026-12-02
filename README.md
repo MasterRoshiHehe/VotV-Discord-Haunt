@@ -91,7 +91,8 @@ Several players at once, one bot: [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 
 ## Credits
 
-- Voices of the Void by MrDrNose (all sounds, figures and items used are the game's own).
+- Voices of the Void by MrDrNose (all sounds, figures and items used are the game's own, except the scare 42 model).
+- Scare 42 tall figure model: Noah Summers, [nsmmrs.itch.io/slender-man-character-model](https://nsmmrs.itch.io/slender-man-character-model) (free for any use).
 - [RE-UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) and Thunderstore's `unreal_shimloader` (mod loading).
 - Ideas from Phasmophobia (Kinetic Games), the Twitch game Daylight, Crowd Control and the VotV Chaos Mod.
 - Discord API (discord.com/developers).

@@ -16,6 +16,9 @@ foreach ($r in $roots) {
         New-Item -ItemType Directory -Force (Join-Path $dst 'Scripts') | Out-Null
         Copy-Item (Join-Path $src 'Scripts\main.lua') (Join-Path $dst 'Scripts\main.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\interference.lua') (Join-Path $dst 'Scripts\interference.lua') -Force
+        Copy-Item (Join-Path $src 'Scripts\interference_mesh.lua') (Join-Path $dst 'Scripts\interference_mesh.lua') -Force
+        New-Item -ItemType Directory -Force (Join-Path $dst 'assets') | Out-Null
+        Copy-Item (Join-Path $src 'assets\interference_*.png') (Join-Path $dst 'assets') -Force
         Copy-Item (Join-Path $src 'enabled.txt') (Join-Path $dst 'enabled.txt') -Force
         Write-Host "deployed: $dst"
         $n++
