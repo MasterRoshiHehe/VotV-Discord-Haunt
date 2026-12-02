@@ -33,6 +33,16 @@
 | 26 | water | 2 | 60 s | A sink, shower or outdoor tap 3-20 m away that is off turns on by itself (the game's own toggle, silent). Stays on until you turn it off |
 | 27 | light_on | 2 | 60 s | A dark room 8-25 m away (with power) gets its wall switch flipped on with the game's click. Stays on like a real flip |
 | 28 | doorside | 4 | 300 s | One of the scare-4 items appears 1.5 m behind a closed plain door 1.5-12 m away, on the side the player is not on (door_C root = doorway middle; the axis the player is furthest along is the doorway normal). Only where the eyes cannot see the spot and the doorway side is free. Vanishes after the scare-4 time (5-60 min) |
+| 29 | chase | 9 | 900 s | Lights stutter, heartbeat. After 6-9 s the game's hallucination corpse (npc_insanity_corpse) spawns 12-18 m away (behind if possible) and walks to you with the game's own pathing, moaning. Invisible until 5 m (its own appear, glowing eyes). Its attack is switched off; at 2.3 m it dissolves with the sting. Never touches you. Ends after 50 s anyway |
+| 30 | false_hunt | 5 | 600 s | The full HUNT build-up, but nothing comes: lights back, silence. 20-40 s later 3-5 loud knocks/bangs at the nearest real door or window |
+| 31 | lockdown | 10 | 1200 s | Every plain door 2-15 m away shuts and jams (the game's own jam: it wiggles, won't open), alarm lamps on, then a HUNT. The game's own unjam frees the doors right after |
+| 32 | storm | 7 | 900 s | Thunderstorm only (else "not usable now"). 4 lightning flashes (the game's own) 4-8 s apart: a shadow figure stands in view at about 20, 12 and 6 m, gone after each flash; the last flash shows nothing |
+| 33 | dont_look | 6 | 600 s | A whisper, then the shadow figure 1.5 m behind you. Look at it for 2 s: lights die, sting. Don't look for 15 s: a breath and footsteps walking away |
+| 34 | mannequin | 7 | 900 s | A store mannequin appears 9-14 m behind you. Every time it's out of view it jumps 2-3 m closer with a scrape, turned to you. When it's right behind you and you turn: sting, then it's gone |
+| 35 | ceiling | 6 | 600 s | Indoors only (else "not usable now"). Crawling in the vents along the ceiling toward you over 9-12 s, silence, metal breaks right above with sparks and a creepy item drops in front of you |
+| 36 | eyes | 8 | 900 s | Lights near you go out; two glowing eyes (the game's eyer, its own logic off, harmless) watch from 8 m. Look 1 s: they grin and vanish, then come back at 5 m, then 3 m; the last time the sting and lights back |
+| 37 | presence | 5 | 600 s | 60 s of something invisible 2-4 m behind you that the ghost detector picks up (comp_paranormal); breaths, flashlight blinks; ends with a door |
+| 38 | fog_hunt | 8 | 900 s | Fog only (else "not usable now"). 30-40 s: footsteps circling in the fog, closer and closer, three figures stand at the fog's edge for a moment, then steps run up behind you and breathe |
 
 Fixed in 1.5.0: scare 11 (power cut) left every room switched off after the power came back (the game's own
 `trigger_lightRoot.powerChanged` switches all rooms off on power loss and never back on). Haunt now saves each room's

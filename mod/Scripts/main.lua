@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.7.2"
+local VERSION = "haunt 1.8.0"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -69,7 +69,8 @@ local DEFS = {
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
                       "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker",
-                      "tip", "moved", "bang", "cupboard", "cupboards", "water", "light_on", "doorside" }
+                      "tip", "moved", "bang", "cupboard", "cupboards", "water", "light_on", "doorside",
+                      "chase", "false_hunt", "lockdown", "storm", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt" }
 -- Scares 16-17 come only from Discord: the companion plays the friend's soundboard sound / voice clip at a spot
 -- this mod picks. Never picked by random mode, no test button (they need a sound file from Discord).
 local DISCORD_ONLY = { soundboard = true, voice = true }
@@ -78,11 +79,12 @@ local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "door
     switch = "light switch", power = "power cut", throw = "thrown item", knock = "knocking", email = "email", hunt = "HUNT",
     soundboard = "Discord soundboard", voice = "Discord voice clips", lights_out = "lights out", trip = "trip",
     flashlight_flicker = "flashlight flicker", tip = "falling item", moved = "moved item", bang = "bang",
-    cupboard = "cupboard", cupboards = "cupboards", water = "water", light_on = "light on", doorside = "door side" }
+    cupboard = "cupboard", cupboards = "cupboards", water = "water", light_on = "light on", doorside = "door side",
+    chase = "the chase", false_hunt = "false hunt", lockdown = "lockdown", storm = "storm reveal", dont_look = "don't look", mannequin = "mannequin", ceiling = "in the ceiling", eyes = "eyes in the dark", presence = "presence", fog_hunt = "fog hunt" }
 -- Scare numbers whose names surprise mode hides (16-17 are Discord's own, 24-25 cupboards were the player's idea).
-local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 28) end
+local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 38) end
 -- Never picked by random mode (big ones); friends and test buttons only.
-local NOT_RANDOM = { hunt = true, trip = true }
+local NOT_RANDOM = { hunt = true, trip = true, chase = true, false_hunt = true, lockdown = true, storm = true, dont_look = true, mannequin = true, ceiling = true, eyes = true, presence = true, fog_hunt = true }
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
 end
@@ -1177,7 +1179,9 @@ end
 -- About 20-30 s: lights stutter, a heartbeat that speeds up, footsteps closing in, a blackout, then the lights
 -- come back with a figure standing close in front, the jump sting, and silence. Never hurts the player.
 local hunt_busy = false
-local function fx_hunt(fixed)
+local loud_knock   -- set in the big scares block below
+-- fake = False hunt (scare 30): the same build-up, no figure, no sting; later loud knocks at a real door or window.
+local function hunt_run(fixed, fake)
     if hunt_busy then return false, "a hunt is already running" end
     if lights_busy then return false, "lights are busy" end
     hunt_busy = true
@@ -1200,17 +1204,563 @@ local function fx_hunt(fixed)
     end
     stalk(math.floor(T / 2.2), 25, 2.5, T - 4, nil)
     after(t + 2.4, function()   -- just before the lights come back
-        if not hunt_busy then return end
+        if not hunt_busy or fake then return end
         spawn_npc(math.random() < 0.5 and FIGURE or KEL, 3, 4.5, 0, true)
     end)
     after(t + 2.6, function()
         if not hunt_busy then return end
-        fx_sting()
         hunt_busy = false
+        if fake then
+            local wait = fixed and 8 or rnd(20, 40)
+            log(string.format("false hunt over, knocks in %.0f s", wait))
+            after(wait, function() if S.enabled ~= 0 or fixed then local ok, m = loud_knock(fixed); log("false hunt: " .. tostring(m)) end end)
+            return
+        end
+        fx_sting()
         log("hunt over")
     end)
-    return true, string.format("HUNT started: %.0f s, %d light group(s)", t + 2.6, #groups)
+    return true, string.format("%s started: %.0f s, %d light group(s)", fake and "false hunt" or "HUNT", t + 2.6, #groups), t + 2.6
 end
+local function fx_hunt(fixed) local ok, m = hunt_run(fixed, false); return ok, m end
+local function fx_false_hunt(fixed) local ok, m = hunt_run(fixed, true); return ok, m end
+
+-------------------------------------------------------------------------------- big scares 29-38 (1.8.0, docs/HUNT-RESEARCH.md, spoilers)
+-- One big scare at a time (`big`). Everything they spawn, jam or switch is listed and put back by big_end()
+-- (normal end, PANIC, mod off). None of them damages the player or moves the camera.
+local big_end, fx_chase, fx_lockdown, fx_storm, fx_dont_look, fx_mannequin, fx_ceiling, fx_eyes, fx_presence, fx_fog_hunt   -- exported from the block below (Lua allows only 200 locals in the main chunk)
+do
+local CORPSE = "/Game/objects/npc/npc_insanity_corpse.npc_insanity_corpse_C"
+local EYER = "/Game/objects/eyer.eyer_C"
+local VENT_STEP = FX .. "physics/footsteps/footstepVent_Cue.footstepVent_Cue"
+local METAL_BREAK = FX .. "physics/break/break_metal_1.break_metal_1"
+local SCRAPE = FX .. "physics/scrape/concrete_scrape.concrete_scrape"
+local MOAN = "/Game/audio/newsounds/effects/zombie_idle_Cue.zombie_idle_Cue"
+local PARANORMAL = "/Game/objects/components/comp_paranormal.comp_paranormal_C"
+local METAL_FX = "/Game/particles/eff_metalBreak.eff_metalBreak"
+local C0 = { R = 0, G = 0, B = 0, A = 0 }
+
+local big = nil          -- name of the big scare running
+local big_token = nil    -- changes on every start/end, so old timers of an ended scare do nothing
+local big_actors = {}    -- { a = actor, kill = function or nil }
+local jammed_doors = {}  -- doors this mod jammed
+local alarm_lamps = {}   -- { lamp, was_active }
+
+local function dnc() local g = gamemode(); if g and valid(g.daynightCycle) then return g.daynightCycle end end
+local function view_off(cam, yaw, l) return math.abs(((math.deg(math.atan(l.Y - cam.Y, l.X - cam.X)) - yaw + 540) % 360) - 180) end
+local function hdist(a, b) local dx, dy = a.X - b.X, a.Y - b.Y; return math.sqrt(dx * dx + dy * dy) end
+local function trace(a, b)
+    local hit = {}
+    local ok, blk = pcall(function() return ksl():LineTraceSingle(player(), a, b, 0, false, {}, 0, hit, true, C0, C0, 0) end)
+    return ok and blk, hit.Location
+end
+local function yaw_quat(deg) local h = math.rad(deg) / 2; return { X = 0, Y = 0, Z = math.sin(h), W = math.cos(h) } end
+local function face_yaw(from, to) return math.deg(math.atan(to.Y - from.Y, to.X - from.X)) end
+
+local function big_kill(e)
+    if not valid(e.a) then return end
+    if e.kill then pcall(e.kill, e.a) else pcall(function() e.a:K2_DestroyActor() end) end
+end
+big_end = function(why)
+    if not big and #big_actors == 0 and #jammed_doors == 0 and #alarm_lamps == 0 then return end
+    local name = big or "?"
+    big = nil; big_token = {}
+    for _, e in ipairs(big_actors) do big_kill(e) end
+    big_actors = {}
+    local n = 0
+    for _, d in ipairs(jammed_doors) do if valid(d) and d.jammed then pcall(function() d.jammed = false end); n = n + 1 end end
+    jammed_doors = {}
+    for _, l in ipairs(alarm_lamps) do if valid(l[1]) then pcall(function() l[1]:setActive(l[2]) end) end end
+    alarm_lamps = {}
+    lights_restore(name .. " " .. why)
+    log(string.format("%s over (%s), %d door(s) unjammed by Haunt", name, why, n))
+end
+local function big_start(name)
+    if big then return false, big .. " is still running" end
+    if hunt_busy then return false, "a hunt is already running" end
+    if lights_busy then return false, "lights are busy" end
+    big = name; big_token = {}
+    return true
+end
+-- run fn after sec only while the same big scare is still running
+local function big_after(sec, fn)
+    local tk = big_token
+    after(sec, function() if big and big_token == tk then fn() end end)
+end
+local function heartbeat(T, from_beat, to_beat)
+    local beat, bt = from_beat or 1.1, 0.3
+    while bt < T do
+        local v = 0.5 + 0.5 * bt / T
+        big_after(bt, function() play_2d(HEART, v) end)
+        beat = math.max(to_beat or 0.45, beat * 0.93); bt = bt + beat
+    end
+end
+local function figure_setup(a, stay_when_seen)
+    a.disappearBelowTier = 0; a.spawnPlayerFocusOnDissolve = false; a.scarePlayerOnDissolve = false
+    a.randomMove = false
+    if stay_when_seen then a.dissolveInView = false; a.dissolveDistance = 0 end
+end
+-- Spawn a class at a world point facing the player. setup(a) runs before FinishSpawning.
+local function spawn_facing(path, at, setup)
+    local cls = asset(path)
+    if not cls then return nil, "class not found: " .. path end
+    local cam = camera()
+    local tr = { Rotation = yaw_quat(face_yaw(at, cam)), Translation = at, Scale3D = { X = 1, Y = 1, Z = 1 } }
+    local a = gps():BeginDeferredActorSpawnFromClass(player(), cls, tr, 2, nil)
+    if not valid(a) then return nil, "spawn failed" end
+    if setup then local ok, e = pcall(setup, a); if not ok then log("spawn setup: " .. tostring(e)) end end
+    gps():FinishSpawningActor(a, tr)
+    if not valid(a) then return nil, "spawn failed" end
+    return a
+end
+-- A floor spot r_lo..r_hi m away at an angle from ang_lo..ang_hi deg off the view, with a clear line from the eyes
+-- to chest height there. nil when 16 tries find none.
+local function find_spot(r_lo, r_hi, ang_lo, ang_hi)
+    local cam, yaw = camera()
+    if not cam then return nil end
+    local fz = feet_z()
+    for _ = 1, 16 do
+        local ang = yaw + rnd(ang_lo, ang_hi)
+        local r = rnd(r_lo, r_hi) * 100
+        local at = around({ X = cam.X, Y = cam.Y, Z = fz }, ang, r, 0)
+        if not trace(cam, { X = at.X, Y = at.Y, Z = fz + 130 }) then
+            local down, hl = trace({ X = at.X, Y = at.Y, Z = fz + 150 }, { X = at.X, Y = at.Y, Z = fz - 300 })
+            if down and hl then at.Z = hl.Z; return at, r / 100 end
+        end
+    end
+    return nil
+end
+-- A loud knock at a real door or window, nearest within 30 m (1.5 m at least).
+loud_knock = function(fixed)
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local best, bd, kind = nil, 3001, nil
+    for _, cls in ipairs({ "door_C", "baseWindow_C", "d_window_C" }) do
+        for _, o in ipairs(FindAllOf(cls) or {}) do
+            if valid(o) then local d = dist(loc(o), cam); if d >= 150 and d < bd then best, bd, kind = o, d, cls end end
+        end
+    end
+    if not best then return false, "no door or window within 30 m" end
+    local at = loc(best)
+    local n = fixed and 3 or math.random(3, 5)
+    local path = kind == "door_C" and (math.random() < 0.5 and KNOCK or DOORHIT) or DOORHIT
+    for i = 0, n - 1 do after(0.05 + i * rnd(0.35, 0.6), function() play_at(path, at, 2.2, true) end) end
+    return true, string.format("%d loud knocks at a %s %.0f m away", n, kind == "door_C" and "door" or "window", bd / 100)
+end
+
+-- 29 The Chase: HUNT-style build-up, then the game's hallucination corpse (npc_insanity_corpse_C) walks to the player
+-- with the game's own MoveTo. It stays invisible until 5 m (its own timer_inRadius -> appear(), glowing eyes).
+-- Its attack (2 m: montage + mainPlayer.punch + focusPlayer camera turn + scare 0.05) is switched off: timer_attack
+-- is cleared right after spawning, and Haunt dissolves it at 2.3 m with the sting. Never touches the player.
+fx_chase = function(fixed)
+    local ls = sanity()
+    if ls and not ls.rule_entities then return false, "the game's 'entities' rule is off in this save" end
+    local at, r = find_spot(fixed and 14 or 12, fixed and 15 or 18, 120, 240)
+    if not at then at, r = find_spot(8, 16, -180, 180) end
+    if not at then return false, "no open floor 8-18 m from the player" end
+    local ok, why = big_start("chase")
+    if not ok then return false, why end
+    local build = fixed and 6 or rnd(6, 9)
+    local T = 50
+    local groups = lit_groups(S.flicker_radius)
+    local steps = {}
+    blinks(steps, math.floor(build / 0.9), false)
+    for _ = 1, 30 do steps[#steps + 1] = { false, rnd(1, 3) }; steps[#steps + 1] = { true, rnd(0.05, 0.2) } end
+    if #groups > 0 then run_lights(groups, steps, "chase") end
+    heartbeat(T, 1.0, 0.4)
+    big_after(build, function()
+        local a, e = spawn_facing(CORPSE, { X = at.X, Y = at.Y, Z = at.Z + 95 }, function(x) figure_setup(x, true) end)
+        if not a then log("chase: " .. e); big_end("spawn failed"); return end
+        pcall(function() ksl():K2_ClearTimer(a, "timer_attack") end)
+        pcall(function() ksl():K2_ClearAndInvalidateTimerHandle(a, a.timerhandle_attack) end)
+        big_actors[#big_actors + 1] = { a = a, kill = function(x) x:dissolve() end }
+        log(string.format("chase: it spawned %.1f m away, walking in", r))
+        local t, moan = 0, 2
+        local function tick()
+            if not valid(a) or a.dissolved then big_end("it dissolved by itself"); return end
+            t = t + 0.1
+            local cam = camera()
+            if not cam then return end
+            local l = loc(a)
+            local d = hdist(cam, l)
+            if t >= moan then moan = t + rnd(3, 5); play_at(MOAN, l, 1.2) end
+            if d <= 230 then
+                pcall(function() a:dissolve() end)
+                fx_sting()
+                log(string.format("chase: reached the player (%.1f m) after %.0f s, dissolved", d / 100, t))
+                big_actors = {}
+                big_end("caught up")
+                return
+            end
+            if t >= T - build then big_end("time"); return end
+            big_after(0.1, tick)
+        end
+        big_after(0.1, tick)
+    end)
+    return true, string.format("chase: build-up %.0f s, then it walks in from %.0f m", build, r)
+end
+
+-- 30 False hunt (hunt_run(fixed, true)): see fx_hunt. Ends with loud knocks at a real door or window.
+
+-- 31 Lockdown: every plain door 2-15 m away closes and jams with the game's own door.jam(false) (wiggles, won't open),
+-- the base's alarm lamps (alarmLamp_C.setActive) turn on, then a HUNT. The game's own door.jamCancel(T) unjams them
+-- at the end (its own sound); Haunt also clears `jammed` on PANIC / mod off. The door the player stands in is skipped.
+fx_lockdown = function(fixed)
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local list = plain_doors(cam, 200, 1500)
+    if #list == 0 then return false, "no door 2-15 m from the player" end
+    if hunt_busy or big or lights_busy then return false, "another big scare is running" end
+    local ok, msg, dur = hunt_run(fixed, false)
+    if not ok then return false, msg end
+    big = "lockdown"; big_token = {}
+    local T = dur + 4
+    for _, it in ipairs(list) do
+        local d = it[1]
+        local ok2 = pcall(function() d:jam(false); d:jamCancel(T) end)
+        if ok2 then jammed_doors[#jammed_doors + 1] = d end
+    end
+    for _, l in ipairs(FindAllOf("alarmLamp_C") or {}) do
+        if valid(l) and dist(loc(l), cam) < 4000 then
+            local was = l.active
+            if pcall(function() l:setActive(true) end) then alarm_lamps[#alarm_lamps + 1] = { l, was } end
+        end
+    end
+    big_after(T + 0.5, function()
+        for _, l in ipairs(alarm_lamps) do if valid(l[1]) then pcall(function() l[1]:setActive(l[2]) end) end end
+        alarm_lamps = {}
+        jammed_doors = {}   -- the game's jamCancel has unjammed them
+        big = nil
+        log("lockdown over, the game unjammed the doors")
+    end)
+    return true, string.format("lockdown: %d door(s) jammed for %.0f s, %d alarm lamp(s), %s", #jammed_doors, T, #alarm_lamps, msg)
+end
+
+-- 32 Storm reveal: only in a thunderstorm. The game's lightning daynightCycle.ligh() works only while rain >= 1
+-- (and not dreaming): sky light flash 0.1-0.15 s + thunder. Each flash shows the shadow figure closer (in view),
+-- gone in the dark after. Last flash: nothing.
+fx_storm = function(fixed)
+    local c = dnc()
+    if not c then return false, "no weather (not in a game)" end
+    if (c.rain or 0) < 1 then return false, "not usable now: it isn't storming (needs heavy rain)" end
+    local ok, why = big_start("storm")
+    if not ok then return false, why end
+    local dists = fixed and { 18, 11, 6 } or { rnd(17, 22), rnd(10, 13), rnd(5, 7) }
+    local t = 0.5
+    for i = 1, #dists + 1 do
+        local d = dists[i]
+        big_after(t, function()
+            local fig
+            if d then
+                local at = find_spot(d - 1, d + 1, -35, 35)
+                if at then fig = spawn_facing(FIGURE, { X = at.X, Y = at.Y, Z = at.Z + 95 }, function(x) figure_setup(x, true) end) end
+            end
+            pcall(function() dnc():ligh() end)
+            if valid(fig) then
+                big_actors[#big_actors + 1] = { a = fig }
+                big_after(0.35, function() if valid(fig) then fig:K2_DestroyActor() end end)
+            end
+            log(string.format("storm: flash %d, figure %s", i, d and string.format("at %.0f m%s", d, valid(fig) and "" or " (no spot)") or "none"))
+            if i == #dists + 1 then big_after(1, function() big_actors = {}; big = nil end) end
+        end)
+        t = t + (fixed and 5 or rnd(4, 8))
+    end
+    return true, string.format("storm reveal: %d flashes over %.0f s", #dists + 1, t)
+end
+
+-- 33 Don't look: a whisper, then the shadow figure 1.5 m behind. Looking at it 2 s (or the figure's own
+-- dissolve-when-seen) = lights die, sting. Not looking for 15 s = a breath and footsteps walking away.
+fx_dont_look = function(fixed)
+    local cam, yaw = camera()
+    if not cam then return false, "no camera" end
+    local at = find_spot(1.3, 1.8, 165, 195)
+    if not at then return false, "no room behind the player" end
+    local ok, why = big_start("dont_look")
+    if not ok then return false, why end
+    fx_breath(true)
+    local looked_s, t = 0, 0
+    big_after(1.2, function()
+        local a = spawn_facing(FIGURE, { X = at.X, Y = at.Y, Z = at.Z + 95 }, function(x) figure_setup(x, false) end)
+        if not valid(a) then big_end("spawn failed"); return end
+        big_actors[#big_actors + 1] = { a = a, kill = function(x) x:dissolve() end }
+        local function tick()
+            local c, y = camera()
+            if not c then return end
+            t = t + 0.1
+            local gone = not valid(a) or a.dissolved
+            if gone or view_off(c, y, loc(a)) < 35 then looked_s = looked_s + 0.1 end
+            if gone or looked_s >= 2 then
+                pcall(function() a:dissolve() end)
+                big_actors = {}
+                local groups = lit_groups(S.flicker_radius)
+                if #groups > 0 then run_lights(groups, { { false, 3 }, { true, 0 } }, "dont_look") end
+                fx_sting()
+                log(string.format("don't look: the player looked (%.1f s in)", t))
+                big = nil
+                return
+            end
+            if t >= 15 then
+                pcall(function() a:K2_DestroyActor() end)
+                big_actors = {}
+                fx_breath(false)
+                local c2, y2 = camera()
+                local ang = y2 + 180
+                for i = 1, 5 do big_after(1 + i * 0.6, function() local c3 = camera(); if c3 then play_at(STEP_MED, around(c3, ang, 150 + i * 250, -120), 1 - i * 0.12) end end) end
+                big_after(5, function() big = nil end)
+                log("don't look: the player never looked, it walked away")
+                return
+            end
+            big_after(0.1, tick)
+        end
+        big_after(0.1, tick)
+    end)
+    return true, "don't look: it stands behind the player for up to 15 s"
+end
+
+-- 34 Mannequin: the game's store mannequin (list_props row mann1, prop_mannequin_C, can't be held), physics frozen.
+-- While out of view for 0.8 s it jumps 2-3 m closer, turned to the player, with a scrape. When it's right behind
+-- and the player turns: sting, gone. prop_mannequin's destroy adds 0.1 to gamemode.mannDest; Haunt puts it back.
+local function mann_kill(a)
+    local g = gamemode()
+    local before = g and g.mannDest
+    a:K2_DestroyActor()
+    if g and before then g.mannDest = before end
+end
+fx_mannequin = function(fixed)
+    local g = gamemode()
+    local at, r = find_spot(fixed and 9 or 9, fixed and 10 or 14, 140, 220)
+    if not at then return false, "no open floor 9-14 m behind the player" end
+    local ok, why = big_start("mannequin")
+    if not ok then return false, why end
+    local cam = camera()
+    local out = {}
+    g:spawnPropThroughGamemode(FName("mann1"), { Rotation = yaw_quat(face_yaw(at, cam)), Translation = at, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out)
+    local m
+    for _, v in pairs(out) do if valid(v) then m = v end end
+    if not m then big_end("spawn failed"); return false, "mannequin spawn failed" end
+    pcall(function() m.StaticMesh:SetSimulatePhysics(false) end)
+    big_actors[#big_actors + 1] = { a = m, kill = mann_kill }
+    local unseen, t, jumps, final = 0, 0, 0, false
+    local function tick()
+        if not valid(m) then big_end("mannequin gone"); return end
+        local c, y = camera()
+        if not c then return end
+        t = t + 0.2
+        local l = loc(m)
+        local off = view_off(c, y, l)
+        local d = hdist(c, l)
+        if final then
+            if off < 60 then
+                fx_sting()
+                big_after(1.2, function() big_end("seen behind") end)
+                log(string.format("mannequin: the player turned and saw it right behind (%.0f s, %d jumps)", t, jumps))
+                return
+            end
+        elseif off > 65 then
+            unseen = unseen + 0.2
+            if unseen >= 0.8 then
+                unseen = 0
+                local nd = d - rnd(200, 300)
+                if nd < 160 then nd = 110; final = true end
+                local ang = face_yaw(c, l)
+                local to = around(c, ang, nd, 0)
+                to.Z = l.Z
+                if final then to = around(c, y + 180, 110, 0); to.Z = l.Z end
+                local blocked_line = trace(c, { X = to.X, Y = to.Y, Z = to.Z + 120 })
+                if not blocked_line or final then
+                    pcall(function() m:K2_SetActorLocationAndRotation(to, { Pitch = 0, Yaw = face_yaw(to, c), Roll = 0 }, false, {}, true) end)
+                    jumps = jumps + 1
+                    play_at(SCRAPE, to, 1.4)
+                end
+            end
+        else unseen = 0 end
+        if t >= 90 then big_end("time"); return end
+        big_after(0.2, tick)
+    end
+    big_after(0.2, tick)
+    return true, string.format("mannequin: placed %.0f m behind the player", r)
+end
+
+-- 35 In the ceiling: only indoors (a ceiling within 6 m above and walls on 3 of 4 sides within 12 m). Vent crawling
+-- steps (the game's footstepVent_Cue, as its ventCrawler event uses; that actor itself is a story event and never
+-- spawned) move along the ceiling to above the player's head, silence, metal breaks with sparks, an item drops.
+local function indoors()
+    local cam = camera()
+    if not cam then return false end
+    local up, hl = trace(cam, { X = cam.X, Y = cam.Y, Z = cam.Z + 600 })
+    if not up or not hl then return false end
+    local walls = 0
+    for i = 0, 3 do if trace(cam, around(cam, i * 90, 1200, 0)) then walls = walls + 1 end end
+    return walls >= 3, hl.Z
+end
+fx_ceiling = function(fixed)
+    local inside, ceil_z = indoors()
+    if not inside then return false, "not usable now: the player is outside" end
+    local ok, why = big_start("ceiling")
+    if not ok then return false, why end
+    local cam, yaw = camera()
+    local z = ceil_z - 10
+    local ang = fixed and yaw or rnd(0, 360)
+    local start = fixed and 700 or rnd(600, 900)
+    local n = fixed and 12 or math.random(10, 14)
+    local T = fixed and 10 or rnd(9, 12)
+    for i = 0, n - 1 do
+        local f = i / (n - 1)
+        big_after(0.2 + T * f + rnd(-0.1, 0.1), function()
+            local c = camera()
+            if c then local p = around(c, ang, start * (1 - f), 0); p.Z = z; play_at(VENT_STEP, p, 1.3 + 0.5 * f) end
+        end)
+    end
+    big_after(T + 2.8, function()
+        local c, y = camera()
+        if not c then big_end("no camera"); return end
+        local above = { X = c.X, Y = c.Y, Z = z }
+        play_at(METAL_BREAK, above, 2)
+        pcall(function() gps():SpawnEmitterAtLocation(player(), asset(METAL_FX), above, ROT0, { X = 1, Y = 1, Z = 1 }, true, 0, true) end)
+        local g = gamemode()
+        local drop = around(c, y, 80, 0); drop.Z = z - 30
+        local out = {}
+        pcall(function() g:spawnPropThroughGamemode(FName(ITEMS[math.random(#ITEMS)]), { Rotation = yaw_quat(rnd(0, 360)), Translation = drop, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out) end)
+        for _, v in pairs(out) do if valid(v) then spawned[#spawned + 1] = v; vanish_later(v) end end
+        big = nil
+        log("ceiling: metal broke above the player, item dropped")
+    end)
+    return true, string.format("ceiling: %d steps over %.0f s toward the player, ceiling %.1f m up", n, T, (ceil_z - cam.Z) / 100)
+end
+
+-- 36 Eyes in the dark: lights near the player go out; the game's eyer_C (two glowing eyes, a grin) watches from
+-- 6-9 m in view. Its own logic is switched off: kill sphere (60 damage + 2D blackout) no collision, actor tick off,
+-- its timers (del, dashTimer, despawn) cleared, no movement. Looked at 1 s: it grins, closes its eyes, reappears closer.
+-- The third time: sting, lights back.
+local function eyes_kill(a) a:K2_DestroyActor() end
+local function eyes_spawn(d)
+    local at = find_spot(d - 0.5, d + 0.5, -50, 50)
+    if not at then return nil end
+    local a = spawn_facing(EYER, { X = at.X, Y = at.Y, Z = at.Z + 90 }, function(x) x.ignoreDaySpawn = true end)
+    if not valid(a) then return nil end
+    pcall(function() a.killsphere:SetCollisionEnabled(0) end)
+    pcall(function() a:SetActorTickEnabled(false) end)
+    for _, fnn in ipairs({ "del", "dashTimer", "despawn", "blink" }) do pcall(function() ksl():K2_ClearTimer(a, fnn) end) end
+    pcall(function() a.CharacterMovement:Deactivate() end)
+    pcall(function() a.eye1:SetVisibility(true, false); a.eye2:SetVisibility(true, false) end)
+    big_actors[#big_actors + 1] = { a = a, kill = eyes_kill }
+    return a
+end
+fx_eyes = function(fixed)
+    local groups = lit_groups(S.flicker_radius)
+    if #groups == 0 then return false, "not usable now: no lights on near the player" end
+    local ok, why = big_start("eyes")
+    if not ok then return false, why end
+    run_lights(groups, { { false, 45 }, { true, 0 } }, "eyes")
+    local dists = { 8, 5, 3 }
+    local k, looked, t = 1, 0, 0
+    local a
+    local function tick()
+        local c, y = camera()
+        if not c then return end
+        t = t + 0.1
+        if not valid(a) then
+            a = eyes_spawn(dists[k])
+            if not a then big_end("no spot for the eyes"); return end
+            log(string.format("eyes: watching from %d m", dists[k]))
+        end
+        if view_off(c, y, loc(a)) < 25 then looked = looked + 0.1 else looked = 0 end
+        if looked >= 1 then
+            looked = 0
+            pcall(function() a:showTeeth() end)
+            local old = a
+            a = nil
+            if k == #dists then
+                fx_sting()
+                big_after(0.6, function() big_end("seen up close") end)
+                return
+            end
+            k = k + 1
+            big_after(1.2, function() if valid(old) then old:K2_DestroyActor() end; fx_breath(false) end)
+            big_after(rnd(3, 5), tick)
+            return
+        end
+        if t >= 40 then big_end("time"); return end
+        big_after(0.1, tick)
+    end
+    big_after(1.5, tick)
+    return true, string.format("eyes in the dark: %d light group(s) out", #groups)
+end
+
+-- 37 Presence: an invisible actor with the game's comp_paranormal (what the ghost detector prop_gdetec's comp_emf
+-- looks for, overlap sphere) follows 2-4 m behind the player for 60 s; breaths and flashlight blinks; ends with a door.
+fx_presence = function(fixed)
+    local ok, why = big_start("presence")
+    if not ok then return false, why end
+    local cam, yaw = camera()
+    local a = spawn_facing("/Script/Engine.Actor", around(cam, yaw + 180, 300, -60), nil)
+    local comp_ok = false
+    if valid(a) then
+        big_actors[#big_actors + 1] = { a = a }
+        local T0 = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = 0, Y = 0, Z = 0 }, Scale3D = { X = 1, Y = 1, Z = 1 } }
+        pcall(function()
+            local sph = a:AddComponentByClass(StaticFindObject("/Script/Engine.SphereComponent"), false, T0, false)
+            if valid(sph) then sph:SetSphereRadius(60, true); sph:SetCollisionProfileName(FName("OverlapAllDynamic"), true); sph:SetGenerateOverlapEvents(true) end
+        end)
+        comp_ok = pcall(function()
+            local pc = a:AddComponentByClass(asset(PARANORMAL), false, T0, false)
+            if valid(pc) then pc.strength = 2 else error("no component") end
+        end)
+    end
+    local t = 0
+    local function tick()
+        t = t + 0.5
+        local c, y = camera()
+        if c and valid(a) then pcall(function() a:K2_SetActorLocation(around(c, y + 180 + rnd(-40, 40), rnd(200, 400), -60), false, {}, true) end) end
+        if t == 8 or t == 30 or t == 47 then fx_breath(false) end
+        if t == 20 or t == 40 then pcall(fx_flashlight) end
+        if t >= 60 then
+            big_end("time")
+            pcall(fx_door)
+            return
+        end
+        big_after(0.5, tick)
+    end
+    big_after(0.5, tick)
+    return true, "presence: follows the player 60 s" .. (comp_ok and "" or " (detector link failed, see log)")
+end
+
+-- 38 Fog hunt: only in fog (daynightCycle.thickFog, set by the game's weatherFogController). Footsteps circle in the
+-- fog, figures stand at its edge for a moment, nearer each time, then steps run up from behind and a breath.
+fx_fog_hunt = function(fixed)
+    local c = dnc()
+    if not c then return false, "no weather (not in a game)" end
+    if (c.thickFog or 0) < 0.4 then return false, "not usable now: there's no fog" end
+    local ok, why = big_start("fog_hunt")
+    if not ok then return false, why end
+    local T = fixed and 30 or rnd(32, 42)
+    heartbeat(T, 1.3, 0.5)
+    local t = 1
+    while t < T - 8 do
+        local f = t / T
+        big_after(t, function()
+            local cam, yaw = camera()
+            if cam then play_at(math.random() < 0.5 and STEP_MED or STEP_FAST, around(cam, rnd(0, 360), (20 - 10 * f) * 100, -120), 0.8 + 0.4 * f) end
+        end)
+        t = t + rnd(1.2, 2.6)
+    end
+    local figs = fixed and { { 6, 16 }, { 14, 11 }, { 22, 7 } } or { { rnd(5, 8), rnd(15, 18) }, { rnd(13, 16), rnd(10, 12) }, { rnd(20, 24), rnd(6, 8) } }
+    for _, fg in ipairs(figs) do
+        big_after(fg[1], function()
+            local at = find_spot(fg[2] - 1, fg[2] + 1, -45, 45)
+            if not at then return end
+            local a = spawn_facing(math.random() < 0.6 and FIGURE or KEL, { X = at.X, Y = at.Y, Z = at.Z + 95 }, function(x) figure_setup(x, true) end)
+            if valid(a) then
+                big_actors[#big_actors + 1] = { a = a, kill = function(x) x:dissolve() end }
+                big_after(rnd(2.5, 4), function() if valid(a) then pcall(function() a:dissolve() end) end end)
+            end
+        end)
+    end
+    big_after(T - 7, function() stalk(6, 16, 1.2, 5, function() fx_breath(false) end) end)
+    big_after(T, function() big_end("done") end)
+    return true, string.format("fog hunt: %.0f s, 3 figures in the fog", T)
+end
+end   -- big scares block
+
 
 -------------------------------------------------------------------------------- Discord sounds (played by the companion)
 -- The game can't load an mp3 at runtime, so HauntBot plays soundboard sounds and voice clips itself (Windows audio).
@@ -1273,6 +1823,17 @@ local EFFECTS = {
     water   = { cost = 2, cd = 60,  run = function() return fx_water() end },
     light_on = { cost = 2, cd = 60, run = function() return fx_light_on() end },
     doorside = { cost = 4, cd = 300, run = function() return fx_doorside() end },
+    -- 29-38 (1.8.0): big scares, provisional prices (user: expensive, long cooldowns)
+    chase = { cost = 9, cd = 900, run = function(_, fx) return fx_chase(fx) end },
+    false_hunt = { cost = 5, cd = 600, run = function(_, fx) return fx_false_hunt(fx) end },
+    lockdown = { cost = 10, cd = 1200, run = function(_, fx) return fx_lockdown(fx) end },
+    storm = { cost = 7, cd = 900, run = function(_, fx) return fx_storm(fx) end },
+    dont_look = { cost = 6, cd = 600, run = function(_, fx) return fx_dont_look(fx) end },
+    mannequin = { cost = 7, cd = 900, run = function(_, fx) return fx_mannequin(fx) end },
+    ceiling = { cost = 6, cd = 600, run = function(_, fx) return fx_ceiling(fx) end },
+    eyes = { cost = 8, cd = 900, run = function(_, fx) return fx_eyes(fx) end },
+    presence = { cost = 5, cd = 600, run = function(_, fx) return fx_presence(fx) end },
+    fog_hunt = { cost = 8, cd = 900, run = function(_, fx) return fx_fog_hunt(fx) end },
 }
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
@@ -1337,6 +1898,7 @@ local function restore_all(why)
     trip_end(why)
     cup_restore(why)
     on_restore(why)
+    big_end(why)
 end
 
 local function panic()
@@ -1391,6 +1953,16 @@ local TESTS = {
     { id = "water",          label = "water",               fx = "water", num = 26 },
     { id = "light_on",       label = "light on",            fx = "light_on", num = 27 },
     { id = "doorside",       label = "door side",           fx = "doorside", num = 28 },
+    { id = "chase", label = "the chase", fx = "chase", num = 29 },
+    { id = "false_hunt", label = "false hunt", fx = "false_hunt", num = 30 },
+    { id = "lockdown", label = "lockdown", fx = "lockdown", num = 31 },
+    { id = "storm", label = "storm reveal", fx = "storm", num = 32 },
+    { id = "dont_look", label = "don't look", fx = "dont_look", num = 33 },
+    { id = "mannequin", label = "mannequin", fx = "mannequin", num = 34 },
+    { id = "ceiling", label = "in the ceiling", fx = "ceiling", num = 35 },
+    { id = "eyes", label = "eyes in the dark", fx = "eyes", num = 36 },
+    { id = "presence", label = "presence", fx = "presence", num = 37 },
+    { id = "fog_hunt", label = "fog hunt", fx = "fog_hunt", num = 38 },
 }
 
 local function run_test(id)

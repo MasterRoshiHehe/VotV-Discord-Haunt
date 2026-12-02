@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.7.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.8.0.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.7.2";
+    const string Version = "1.8.0";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -64,6 +64,11 @@ static class HauntBot
         new[] { "cupboards", "Cupboards and lockers go crazy" },
         new[] { "water", "Turn on a tap or the shower" }, new[] { "light_on", "Switch on a light in a dark room" },
         new[] { "doorside", "Leave something behind a closed door" },
+        new[] { "chase", "BIG: it comes for them (chase)" }, new[] { "false_hunt", "BIG: false hunt, then loud knocks" },
+        new[] { "lockdown", "BIG: doors jam, alarms, HUNT" }, new[] { "storm", "BIG: lightning reveal (storm only)" },
+        new[] { "dont_look", "BIG: it stands behind them, don't look" }, new[] { "mannequin", "BIG: mannequin moves when unseen" },
+        new[] { "ceiling", "BIG: something in the ceiling (indoors only)" }, new[] { "eyes", "BIG: eyes in the dark" },
+        new[] { "presence", "BIG: invisible presence follows them" }, new[] { "fog_hunt", "BIG: fog hunt (fog only)" },
         new[] { "random", "Random scare" },
     };
     // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -72,7 +77,9 @@ static class HauntBot
         { "sound", 1 }, { "flicker", 2 }, { "door", 2 }, { "spawn", 2 }, { "figure", 3 }, { "ghost", 3 }, { "sting", 2 },
         { "breath", 1 }, { "stalker", 3 }, { "switch", 2 }, { "power", 3 }, { "throw", 2 }, { "knock", 1 }, { "email", 1 },
         { "hunt", 8 }, { "lights_out", 4 }, { "trip", 8 }, { "flashlight_flicker", 2 },
-        { "tip", 2 }, { "moved", 2 }, { "bang", 1 }, { "cupboard", 2 }, { "cupboards", 5 }, { "water", 2 }, { "light_on", 2 }, { "doorside", 4 } };
+        { "tip", 2 }, { "moved", 2 }, { "bang", 1 }, { "cupboard", 2 }, { "cupboards", 5 }, { "water", 2 }, { "light_on", 2 }, { "doorside", 4 },
+        { "chase", 9 }, { "false_hunt", 5 }, { "lockdown", 10 }, { "storm", 7 }, { "dont_look", 6 }, { "mannequin", 7 },
+        { "ceiling", 6 }, { "eyes", 8 }, { "presence", 5 }, { "fog_hunt", 8 } };
 
     static Dictionary<string, int> Prices()
     {

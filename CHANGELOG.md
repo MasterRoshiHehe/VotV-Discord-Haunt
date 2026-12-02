@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0
+- Ten new big scares (29-38), surprises (spoilers in docs/SCARES.md and docs/HUNT-RESEARCH.md). Friends only, never
+  picked by random mode, expensive with long cooldowns (prices not final). Some only work in certain weather or places;
+  then the friend gets a "not usable now" answer and pays nothing.
+- One big scare at a time. PANIC and turning the mod off end them and undo everything they changed.
+- VR menu: Haunt > Scare types > More scare types > Scare types 18-28 > Scare types 29-38, and
+  Haunt > Test scares > Test scares 29 to 38.
+
 ## 1.7.2
 - HauntBot: scares are split over two commands: `/spook` (smaller ones, cheapest first) and `/scare` (the big ones
   that don't fit in one Discord list). Typing in either searches all scares.
