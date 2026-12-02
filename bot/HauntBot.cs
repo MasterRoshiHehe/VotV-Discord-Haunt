@@ -1243,7 +1243,22 @@ static class HauntBot
         if (age > 15) return "The player's game is not running (or the Haunt mod is not loaded) right now.";
         string s = m.ContainsKey("enabled") && m["enabled"] == "1" ? "Haunt is ON." : "Haunt is OFF in the player's menu (scares are refused).";
         if (m.ContainsKey("allow_discord") && m["allow_discord"] == "0") s += " Discord scares are turned off.";
-        return s + " Fear budget " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + (m.ContainsKey("budget_max") ? m["budget_max"] : "?") + ".";
+        s += " Fear budget " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + (m.ContainsKey("budget_max") ? m["budget_max"] : "?") + ".";
+        // cd_<scare>=<seconds left> when the status was written; minus its age = left now. Soonest first.
+        var cds = m.Where(kv => kv.Key.StartsWith("cd_")).Select(kv =>
+        {
+            long left; long.TryParse(kv.Value, out left);
+            string key = kv.Key.Substring(3);
+            var sc = Scares.FirstOrDefault(x => x[0] == key);
+            return new { name = sc != null ? sc[1] : key, left = left - age };
+        }).Where(c => c.left > 0).OrderBy(c => c.left).ToList();
+        if (cds.Count == 0) return s + "\nNothing is on cooldown.";
+        var lines = cds.Select(c => "- " + c.name + ": " + (c.left >= 60 ? (c.left / 60) + " min " + (c.left % 60) + " s" : c.left + " s")).ToList();
+        string list = "";
+        int shown = 0;
+        foreach (var l in lines) { if (s.Length + list.Length + l.Length > 1850) break; list += "\n" + l; shown++; }   // Discord max 2000 chars
+        if (shown < lines.Count) list += "\n...and " + (lines.Count - shown) + " more.";
+        return s + "\nOn cooldown:" + list;
     }
 }
 

@@ -2225,7 +2225,12 @@ local function write_status()
     if not f then return end
     f:write(string.format("budget=%d\nbudget_max=%d\nenabled=%d\nallow_discord=%d\nvolume=%s\nmute_discord=%d\nvoice_seconds=%d\ntime=%d\nlast=%s\n", budget, S.budget_max,
         S.enabled, S.allow_discord, fmt(S.volume * S.remote_volume), S.mute_discord, S.voice_seconds, os.time(), (status:gsub("\n", " "))))
-    for _, n in ipairs(SCARE_ORDER) do f:write("cost_" .. n .. "=" .. EFFECTS[n].cost .. "\n") end   -- HauntBot shows these prices
+    local now = os.time()
+    for _, n in ipairs(SCARE_ORDER) do
+        f:write("cost_" .. n .. "=" .. EFFECTS[n].cost .. "\n")   -- HauntBot shows these prices
+        local left = last_fx[n] and EFFECTS[n].cd - (now - last_fx[n]) or 0
+        if left > 0 then f:write("cd_" .. n .. "=" .. left .. "\n") end   -- and these cooldowns (/haunt-status)
+    end
     for _, r in ipairs(results) do f:write(r .. "\n") end
     f:close()
 end
