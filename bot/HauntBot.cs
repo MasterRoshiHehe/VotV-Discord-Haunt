@@ -811,6 +811,13 @@ static class HauntBot
         if (age > 15) { Reply(id, tok, "The player's game is not running (or the Haunt mod is not loaded) right now.", true); return; }
 
         bool acked = TryCallback(id, tok, "{\"type\":5,\"data\":{\"flags\":64}}");
+        // Only "everyone" is meant for several copies. For one player, a lost first answer means a second HauntBot for
+        // the same player (e.g. started twice) already took it; firing too would run the scare twice.
+        if (!acked && !(target != null && target.Equals("everyone", StringComparison.OrdinalIgnoreCase)))
+        {
+            Log("Another HauntBot for this player already took " + uname + "'s scare; this copy skips it. Is HauntBot running twice?");
+            return;
+        }
         FireScare(scare, uname, tok, false, !acked);
     }
 
