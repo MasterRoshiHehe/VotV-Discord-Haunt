@@ -3,6 +3,8 @@
 ## 1.7.2
 - HauntBot: scares are split over two commands: `/spook` (smaller ones, cheapest first) and `/scare` (the big ones
   that don't fit in one Discord list). Typing in either searches all scares.
+- Haunt: items placed by scare 4 vanish again after a random 5 to 60 minutes (Haunt menu > Flicker, items; 0 = they
+  stay). Not while you hold one.
 - HauntBot: `/haunt-email` sends the player an in-game email with your own subject and text.
 - Haunt: an error inside its timers, loops or keys is caught and written to haunt.log instead of reaching the mod
   loader.

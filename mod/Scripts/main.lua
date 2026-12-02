@@ -50,6 +50,8 @@ local DEFS = {
     { key = "budget_refill", label = "Seconds per budget point",   kind = "num", def = 20, min = 5, max = 120, step = 5 },
     { key = "per_minute",    label = "Max scares per minute",      kind = "num", def = 6,  min = 1, max = 20, step = 1 },
     { key = "spawn_max",     label = "Max items placed at once",   kind = "num", def = 20, min = 1, max = 50, step = 1 },
+    { key = "items_gone_min", label = "Items vanish after (min) from", kind = "num", def = 5, min = 1, max = 120, step = 1 },
+    { key = "items_gone_max", label = "Items vanish after (min) to, 0=stay", kind = "num", def = 60, min = 0, max = 240, step = 5 },
     { key = "flicker_mode",  label = "Flicker style",              kind = "choice", def = 0, names = { "Random", "Blinks", "Blackout", "Dying light" } },
     { key = "flicker_off_min", label = "Blackout shortest (s)",    kind = "num", def = 2,  min = 1, max = 20, step = 1 },
     { key = "flicker_off_max", label = "Blackout longest (s)",     kind = "num", def = 10, min = 1, max = 30, step = 1 },
@@ -568,6 +570,22 @@ end
 local ITEMS = { "keldoll", "g_bone_0", "g_bone_2", "animalhead_1", "ghostprop_0", "toyfrog", "candle", "kelplush" }
 local spawned = {}
 local last_item = nil
+-- A placed item vanishes again after a random 5-60 min (menu), the way the game removes props: K2_DestroyActor.
+-- Not while the player holds it (checked again a minute later).
+-- shortcut: the timer lives only in this game session; an item saved and loaded again stays. Track it in a file if that matters.
+local function vanish_later(a)
+    if S.items_gone_max <= 0 then return end
+    local lo, hi = math.min(S.items_gone_min, S.items_gone_max), math.max(S.items_gone_min, S.items_gone_max)
+    local mins = rnd(lo, hi)
+    local function go()
+        if not valid(a) then return end
+        local ok, h = pcall(function() return player().grabbing_actor end)
+        if ok and valid(h) and h:GetAddress() == a:GetAddress() then after(60, go); return end
+        a:K2_DestroyActor()
+        log("a placed item vanished again")
+    end
+    after(mins * 60, go)
+end
 local function fx_spawn(fixed)
     local alive = {}
     for _, a in ipairs(spawned) do if valid(a) then alive[#alive + 1] = a end end
@@ -596,7 +614,7 @@ local function fx_spawn(fixed)
     local out = {}
     local spin = math.random() * math.pi   -- half of a random 0-360 deg yaw (unit quaternion)
     g:spawnPropThroughGamemode(FName(item), { Rotation = { X = 0, Y = 0, Z = math.sin(spin), W = math.cos(spin) }, Translation = to, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out)
-    for _, v in pairs(out) do if valid(v) then spawned[#spawned + 1] = v end end
+    for _, v in pairs(out) do if valid(v) then spawned[#spawned + 1] = v; vanish_later(v) end end
     return true, string.format("placed %s %.1f m behind-ish (trace %s)", item, r / 100, ok and "ran" or "failed")
 end
 
