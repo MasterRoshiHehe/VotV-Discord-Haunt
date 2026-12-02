@@ -6,7 +6,7 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { throw "C# compiler not found at $csc (.NET Framework 4.x is part of Windows 10/11)" }
 $out = Join-Path $root 'dist\HauntBot'
 New-Item -ItemType Directory -Force $out | Out-Null
-& $csc /nologo /target:winexe /optimize+ /platform:anycpu "/out:$(Join-Path $out 'HauntBot.exe')" /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xaml.dll "/lib:$(Join-Path (Split-Path $csc) 'WPF')" /r:PresentationCore.dll /r:WindowsBase.dll (Join-Path $root 'bot\HauntBot.cs')
+& $csc /nologo /target:winexe /optimize+ /platform:anycpu "/out:$(Join-Path $out 'HauntBot.exe')" /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xaml.dll "/lib:$(Join-Path (Split-Path $csc) 'WPF')" /r:PresentationCore.dll /r:WindowsBase.dll (Join-Path $root 'bot\HauntBot.cs')
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
 # Optional logo (fan art, credited in README): shown by the window when it sits next to the exe. Never in git.
 $logo = Join-Path $root 'assets\haunter.png'

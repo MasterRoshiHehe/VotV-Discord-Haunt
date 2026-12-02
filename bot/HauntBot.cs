@@ -6,7 +6,9 @@
 // the game mod itself has no network code. Replies come from %LOCALAPPDATA%\VotV\haunt_status.txt.
 //
 // Network: only Discord (gateway.discord.gg, discord.com, and cdn.discordapp.com for soundboard sounds and the voice
-// clips friends attach), only while this window is open. With "Mute Discord during soundboard" on (Haunt menu) it
+// clips friends attach), only while this window is open. Only if you tick "Check for updates" (off by default): it
+// also asks api.github.com for this project's newest release number and changelog when it starts, and "Update now"
+// downloads that release from github.com. Nothing about you or your PC is sent (no token, no ids, no telemetry). With "Mute Discord during soundboard" on (Haunt menu) it
 // mutes only Discord's own audio in the Windows volume mixer for the few seconds a soundboard sound plays. It never joins a voice call and never hears anyone's voice.
 // Token: kept in %LOCALAPPDATA%\VotV\haunt_discord.txt on this PC. Never logged, never sent anywhere but Discord.
 //
@@ -155,6 +157,9 @@ static class HauntBot
     {
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         Directory.CreateDirectory(Dir);
+        // left behind by "Update now" (a running exe can be renamed but not deleted)
+        string oldExe = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "HauntBot.old.exe");
+        if (!Application.ExecutablePath.Equals(oldExe, StringComparison.OrdinalIgnoreCase)) try { if (File.Exists(oldExe)) File.Delete(oldExe); } catch { }
         LoadConfig();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -268,6 +273,78 @@ static class HauntBot
         try { System.Diagnostics.Process.Start(url); } catch (Exception e) { Log("Could not open the browser (" + e.Message + "). Open this link yourself: " + url); }
     }
 
+    // ---------------------------------------------------------------- updates (opt-in, off by default)
+    // Check: one GET of this project's public "latest release" on api.github.com (version number, changelog, file
+    // links). Update now (after the user confirms): downloads the release's HauntBot-<ver>.zip and SHA256SUMS.txt,
+    // checks the zip and the exe inside against that list, renames the running exe to HauntBot.old.exe and puts the
+    // new one in its place. Nothing runs until the user presses the button and says Yes.
+    // shortcut: the hash list comes from the same release, so it catches broken/swapped downloads, not a hijacked
+    // GitHub account; code signing would cover that (docs/DISTRIBUTION.md).
+    const string Repo = "MasterRoshiHehe/VotV-Discord-Haunt";
+    public static bool CheckUpdates = false;
+    public static string AppVersion { get { return Version; } }
+    public class UpdateInfo { public string Version, Notes, Page, ZipName, ZipUrl, SumsUrl; }
+
+    static byte[] Download(string url)
+    {
+        var req = WebRequest.Create(url);
+        var http = req as HttpWebRequest;
+        if (http != null) http.UserAgent = "HauntBot-update-check";   // GitHub requires one; no other data is sent
+        req.Timeout = 30000;
+        using (var resp = req.GetResponse())
+        using (var s = resp.GetResponseStream())
+        using (var ms = new MemoryStream()) { s.CopyTo(ms); return ms.ToArray(); }
+    }
+
+    static string Sha256(byte[] b)
+    {
+        using (var h = System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(h.ComputeHash(b)).Replace("-", "").ToLowerInvariant();
+    }
+
+    // Newer release, or null when this one is the newest.
+    public static UpdateInfo CheckForUpdate()
+    {
+        var r = Json.DeserializeObject(Encoding.UTF8.GetString(Download("https://api.github.com/repos/" + Repo + "/releases/latest"))) as Dictionary<string, object>;
+        System.Version latest;
+        if (!System.Version.TryParse((Str(r, "tag_name") ?? "").TrimStart('v', 'V'), out latest) || latest <= new System.Version(Version)) return null;
+        var u = new UpdateInfo { Version = latest.ToString(), Notes = Str(r, "body") ?? "", Page = Str(r, "html_url") ?? "https://github.com/" + Repo + "/releases" };
+        foreach (object o in (r.ContainsKey("assets") ? r["assets"] as object[] : null) ?? new object[0])
+        {
+            var a = o as Dictionary<string, object>;
+            string name = Str(a, "name") ?? "", url = Str(a, "browser_download_url");
+            if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase)) u.SumsUrl = url;
+            else if (name.StartsWith("HauntBot-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { u.ZipName = name; u.ZipUrl = url; }
+        }
+        return u;
+    }
+
+    public static void InstallUpdate(UpdateInfo u)
+    {
+        var want = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string l in Encoding.ASCII.GetString(Download(u.SumsUrl)).Split('\n'))
+        {
+            string[] p = l.Trim().Split(new[] { ' ' }, 2, StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length == 2) want[p[1].Trim().TrimStart('*')] = p[0].ToLowerInvariant();
+        }
+        byte[] zip = Download(u.ZipUrl);
+        string h;
+        if (!want.TryGetValue(u.ZipName, out h) || Sha256(zip) != h) throw new Exception("the download does not match the release's SHA256SUMS.txt");
+        byte[] exe = null;
+        using (var za = new System.IO.Compression.ZipArchive(new MemoryStream(zip)))
+            foreach (var e in za.Entries)
+                if (e.FullName.Equals("HauntBot.exe", StringComparison.OrdinalIgnoreCase))
+                    using (var s = e.Open()) using (var ms = new MemoryStream()) { s.CopyTo(ms); exe = ms.ToArray(); }
+        if (exe == null || !want.TryGetValue("HauntBot.exe", out h) || Sha256(exe) != h) throw new Exception("HauntBot.exe in the download does not match the release's SHA256SUMS.txt");
+        string me = Application.ExecutablePath, dir = Path.GetDirectoryName(me);
+        string old = Path.Combine(dir, "HauntBot.old.exe"), fresh = Path.Combine(dir, "HauntBot.new.exe");
+        File.WriteAllBytes(fresh, exe);
+        if (File.Exists(old)) File.Delete(old);
+        File.Move(me, old);
+        try { File.Move(fresh, me); } catch { File.Move(old, me); throw; }
+        Log("Downloaded HauntBot " + u.Version + " (SHA-256 " + h.Substring(0, 12) + ", matches the release list).");
+    }
+
     // ---------------------------------------------------------------- config
     static void LoadConfig()
     {
@@ -285,6 +362,7 @@ static class HauntBot
             else if (k == "max_delay") { int c; if (int.TryParse(v, out c)) maxDelay = Math.Max(0, Math.Min(840, c)); }
             else if (k == "queue_per_friend") { int c; if (int.TryParse(v, out c)) perFriend = Math.Max(1, c); }
             else if (k == "hide_names") HideNames = v != "0";
+            else if (k == "check_updates") CheckUpdates = v == "1";
         }
         Log("Settings from " + ConfigFile + ": role=" + roleName + ", cooldown=" + cooldown + " s per friend, longest delay " + maxDelay + " s, " + perFriend + " waiting scares per friend, token " + (token == "" ? "missing" : "set"));
     }
@@ -295,6 +373,7 @@ static class HauntBot
             "# HauntBot settings. Keep this file private: the token logs in as your bot.\r\n" +
             "token=" + token + "\r\nrole=" + roleName + "\r\ncooldown=" + cooldown + "\r\nsoundboard_cooldown=" + sbCooldown +
             "\r\nhide_names=" + (HideNames ? 1 : 0) +
+            "\r\n# check_updates=1: ask github.com for the newest HauntBot version at start (nothing about you is sent)\r\ncheck_updates=" + (CheckUpdates ? 1 : 0) +
             "\r\n# max_delay: longest delay friends may give a scare, in seconds (at most 840)\r\nmax_delay=" + maxDelay + "\r\nqueue_per_friend=" + perFriend + "\r\n# voice_channel=<channel id>: only soundboard sounds played in that voice channel (empty = any)\r\nvoice_channel=" + voiceChannel + "\r\n");
     }
 
@@ -1299,7 +1378,10 @@ class HauntForm : Form
     readonly Label title, status, game, tokenMsg, waiting;
     readonly TextBox tokenBox, logBox;
     readonly Button btnStart, btnStop, btnInvite;
-    readonly CheckBox chkMute, chkHide;
+    readonly CheckBox chkMute, chkHide, chkUpd;
+    readonly Label updText;
+    readonly Button btnUpd;
+    HauntBot.UpdateInfo upd;
     readonly System.Windows.Forms.Timer flicker, poll;
     readonly Random rnd = new Random();
     bool settingChecks = false;
@@ -1403,10 +1485,24 @@ class HauntForm : Form
         // log
         L(this, "What is happening", 18, 512, 300, 20, Purple, F(10, FontStyle.Bold));
         L(this, "Waiting scares", 572, 236, 212, 20, Purple, F(10, FontStyle.Bold));
-        waiting = L(this, "", 572, 258, 212, 246, Dim, F(8.5f, FontStyle.Regular));
+        waiting = L(this, "", 572, 258, 212, 170, Dim, F(8.5f, FontStyle.Regular));
+        // updates: opt-in; green "Update available" text over the "Update now" button
+        chkUpd = new CheckBox { Text = "Check for updates (github.com)", Left = 572, Top = 432, Width = 212, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.CheckUpdates };
+        chkUpd.CheckedChanged += (s, e) =>
+        {
+            HauntBot.CheckUpdates = chkUpd.Checked;
+            try { HauntBot.SaveConfig(); } catch { }
+            if (chkUpd.Checked) { HauntBot.Log("Update check on: at start HauntBot asks github.com for its newest version number. Nothing about you is sent."); CheckUpdate(); }
+            else { updText.Visible = btnUpd.Visible = false; HauntBot.Log("Update check off: HauntBot only talks to Discord."); }
+        };
+        Controls.Add(chkUpd);
+        updText = L(this, "", 572, 454, 212, 18, Color.FromArgb(80, 230, 110), F(9.5f, FontStyle.Bold));
+        updText.Visible = false;
+        btnUpd = B(this, "Update now", 572, 474, 212, Color.FromArgb(80, 230, 110), (s, e) => DoUpdate());
+        btnUpd.Visible = false;
         logBox = new TextBox { Left = 16, Top = 534, Width = 768, Height = 152, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = Ecto, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9) };
         Controls.Add(logBox);
-        L(this, "HauntBot " + "connects only to Discord, only while it runs. Logo: Haunter fan art by u/shadknight20 (reddit.com/user/shadknight20).", 16, 694, 770, 18, Color.FromArgb(110, 95, 130), F(8, FontStyle.Regular));
+        L(this, "HauntBot " + "connects only to Discord (and github.com if updates are ticked), only while it runs. Logo: Haunter fan art by u/shadknight20 (reddit.com/user/shadknight20).", 16, 694, 770, 18, Color.FromArgb(110, 95, 130), F(8, FontStyle.Regular));
 
         HauntBot.LogLine += AddLog;
         HauntBot.StateChanged += st => Ui(() => ShowState(st));
@@ -1428,7 +1524,63 @@ class HauntForm : Form
         {
             HauntBot.Log("HauntBot " + "ready. Files: " + Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VotV"));
             if (HauntBot.HasToken) HauntBot.Start();
+            if (HauntBot.CheckUpdates) CheckUpdate();
         };
+    }
+
+    void CheckUpdate()
+    {
+        new Thread(() =>
+        {
+            try
+            {
+                var u = HauntBot.CheckForUpdate();
+                Ui(() =>
+                {
+                    upd = u;
+                    updText.Visible = btnUpd.Visible = u != null && chkUpd.Checked;
+                    if (u == null) { HauntBot.Log("HauntBot " + HauntBot.AppVersion + " is the newest version."); return; }
+                    updText.Text = "Update available: " + u.Version;
+                    HauntBot.Log("HauntBot " + u.Version + " is out (you have " + HauntBot.AppVersion + "). Press Update now to see what's new first.");
+                });
+            }
+            catch (Exception x) { HauntBot.Log("Could not check for updates (" + x.Message + "). Nothing changed; it tries again next start."); }
+        }) { IsBackground = true }.Start();
+    }
+
+    void DoUpdate()
+    {
+        var u = upd;
+        if (u == null) return;
+        if (u.ZipUrl == null || u.SumsUrl == null)
+        {
+            MessageBox.Show(this, "HauntBot " + u.Version + " has no download with a SHA256SUMS.txt list, so it can't be checked. The release page opens instead.", "Update HauntBot");
+            HauntBot.OpenUrl(u.Page);
+            return;
+        }
+        string notes = u.Notes.Trim();
+        if (notes.Length > 1500) notes = notes.Substring(0, 1500) + "\r\n...";
+        if (MessageBox.Show(this, "HauntBot " + u.Version + " (you have " + HauntBot.AppVersion + ")\r\n\r\nWhat's new:\r\n" + notes +
+            "\r\n\r\nDownload it from github.com, check it against the release's SHA-256 list, and restart HauntBot?",
+            "Update HauntBot", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        btnUpd.Enabled = false; btnUpd.Text = "Downloading...";
+        new Thread(() =>
+        {
+            try
+            {
+                HauntBot.InstallUpdate(u);
+                Ui(() => { HauntBot.Log("Restarting as HauntBot " + u.Version + "."); HauntBot.Stop(); System.Diagnostics.Process.Start(Application.ExecutablePath); Close(); });
+            }
+            catch (Exception x)
+            {
+                Ui(() =>
+                {
+                    btnUpd.Enabled = true; btnUpd.Text = "Update now";
+                    HauntBot.Log("Update failed: " + x.Message + ". Your HauntBot is unchanged.");
+                    MessageBox.Show(this, "Update failed: " + x.Message + ".\r\n\r\nYour HauntBot is unchanged. You can also download it from the release page.", "Update HauntBot");
+                });
+            }
+        }) { IsBackground = true }.Start();
     }
 
     static Bitmap Eyes()
