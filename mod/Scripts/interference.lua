@@ -23,7 +23,7 @@ M.DEFS = {
     { key = "interf_look_far",  label = "Scare 42 look time far (s)",       kind = "num", def = 4,   min = 0.5, max = 15,  step = 0.5 },
     { key = "interf_look_near", label = "Scare 42 look time close (s)",     kind = "num", def = 2,   min = 0.5, max = 15,  step = 0.5 },
     { key = "interf_vol_start", label = "Scare 42 static start volume",     kind = "num", def = 0.1, min = 0,   max = 1,   step = 0.05 },
-    { key = "interf_vol_max",   label = "Scare 42 static max volume",       kind = "num", def = 1,   min = 0.1, max = 2,   step = 0.1 },
+    { key = "interf_vol_max",   label = "Scare 42 static max volume",       kind = "num", def = 2,   min = 0.1, max = 3,   step = 0.1 },
     { key = "interf_unseen",    label = "Scare 42 gone if unseen after (s)", kind = "num", def = 90, min = 20,  max = 300, step = 10 },
     { key = "interf_indoors",   label = "Scare 42 indoors too",             kind = "tog", def = 1 },
     { key = "interf_sting",     label = "Scare 42 sting when seen close",   kind = "tog", def = 1 },

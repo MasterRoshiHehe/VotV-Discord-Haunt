@@ -58,8 +58,10 @@ end
 (The flat menu row text for it comes out as "Test scare 42" in surprise mode; fine, or special-case it to "Scare 42: reset progress".)
 
 ## 2. scripts/pack.ps1 and scripts/deploy.ps1
-Copy `mod\Scripts\interference.lua` next to `main.lua` in both (same as main.lua's Copy-Item lines).
-Pak (once `scripts\build-pak.ps1` has made `dist\pak\Haunt_Interference_P.pak`): deploy.ps1 copies it to each profile's `shimloader\pak\Local-VotV_Haunt\`; pack.ps1 puts it in the zip as `pak\Haunt_Interference_P.pak` (Thunderstore shimloader layout). Both skip it quietly when the file doesn't exist.
+Copy next to main.lua: `mod\Scripts\interference.lua` and `mod\Scripts\interference_mesh.lua` (model data, 590 KB).
+Copy `mod\assets\interference_clothing.png` and `mod\assets\interference_skin.png` to `<mod>\assets\` (the module loads them from `Scripts\..\assets\`).
+No pak and no Unreal install needed: the model is built at runtime the way the game builds 3D-printed custom models
+(ProceduralMeshComponent + mat_printedObjectPBR). `scripts\build-pak.ps1` / `ue_import.py` are an optional route only.
 
 ## 3. VR menu (Claude repo, src/votv_controls)
 **haunt_link.hpp `kTests`:** append `"interference", "interf_reset"` (indexes 43, 44), `kTestCount = 45`.
@@ -78,7 +80,7 @@ Pak (once `scripts\build-pak.ps1` has made `dist\pak\Haunt_Interference_P.pak`):
     num("haunt_s42", "Look time far", "haunt.interf_look_far", 4, 0.5, 15, 0.5f, "%.1f s", "At progress 0: how long you can look at it before it is gone.");
     num("haunt_s42", "Look time close", "haunt.interf_look_near", 2, 0.5, 15, 0.5f, "%.1f s", "At the last step: how long you can look at it before it is gone.");
     num("haunt_s42", "Static start volume", "haunt.interf_vol_start", 0.1, 0, 1, 0.05f, "%.2f", "How loud the noise is while you have not looked yet.");
-    num("haunt_s42", "Static max volume", "haunt.interf_vol_max", 1, 0.1, 2, 0.1f, "%.1f", "How loud the noise gets while you keep looking.");
+    num("haunt_s42", "Static max volume", "haunt.interf_vol_max", 2, 0.1, 3, 0.1f, "%.1f", "How loud the noise gets while you keep looking (2 = twice the game's own loudness, meant to be uncomfortable).");
     num("haunt_s42", "Gone if unseen after", "haunt.interf_unseen", 90, 20, 300, 10, "%.0f s", "If you never notice it, it leaves after this long (progress does not go up).");
     tog("haunt_s42", "Indoors too", "haunt.interf_indoors", 1, "On: it can also appear inside, in your room or the next one. Off: only when you are outside.");
     tog("haunt_s42", "Sting when seen close", "haunt.interf_sting", 1, "On: from progress 2, the jump sting plays the moment you first see it (within 15 m). Off: silent apart from the noise.");
@@ -102,5 +104,9 @@ Regenerate docs/MENU-PATHS.md. Click paths: hold left grip + B > Haunt > Scare t
 - README Credits: "Tall figure model: Noah Summers, https://nsmmrs.itch.io/slender-man-character-model (free for any use)" and the static sound (user: free) once the pak ships. Model pak is a later build.
 - Files: `%LOCALAPPDATA%\VotV\haunt_interference.txt` (seen_at=<unix time>, for the auto reset).
 
-## What build 1 does without the pak
-Stand-in look = the game's own shadow figure (npc_insanity_genericFigure_C, its dissolving, wandering and whispers switched off). Static = the game's `noise_loop` (or `radionoise`), as a 2D sound. When the pak (`/Game/Mods/Haunt/Interference/SM_Interference` + `S_Static`) is installed it is used instead, no code change.
+## Look and sound
+Model = runtime mesh (2 sections, 7.9k vertices, 13k triangles) with its colour maps; if that fails (logged), the game's
+shadow figure 1.3x as stand-in. Setting `interf_look` (Model / Stand-in) forces the stand-in. VR row to add on haunt_s42:
+`choice("haunt_s42", "Look", "haunt.interf_look", 0, {"Model", "Stand-in"}, "Model: the tall figure. Stand-in: the game's own shadow figure, taller (if the model ever looks wrong).");`
+Static = the game's `noise_loop` (or `radionoise`) as a 2D sound (user: camouflaged, keep it), volume from interf_vol_start rising to interf_vol_max with eye contact.
+README credit: "Tall figure model: repromancer (Noah Summers), https://repromancer.itch.io/slender-man-character-model (free for any use)".
