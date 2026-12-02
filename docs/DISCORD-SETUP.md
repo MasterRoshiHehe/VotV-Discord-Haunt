@@ -34,7 +34,10 @@ game. Friends need nothing but Discord.
   (voices too), so the player hears the sound only in the game. One sound per friend every 3 s reaches the game.
 - `/voice clip:<file>`: attach an audio file (mp3, wav or m4a; record one on your phone). The first 10 seconds
   play from a random spot in the player's game.
-- **Delay:** add `delay:` to `/scare` or `/voice` (`30s`, `2m`, `1m30s`, up to 10 min) and it happens later instead
+- `/haunt-email subject:<line> text:<your words>`: the player gets an email in the game's own mail, from no
+  sender. Type `
+` in the text for a new line. Counts as a scare (fear budget, cooldown, can be delayed).
+- **Delay:** add `delay:` to `/scare`, `/voice` or `/haunt-email` (`30s`, `2m`, `1m30s`, up to 10 min) and it happens later instead
   of right away. The fear budget is checked when it happens. Up to 3 waiting scares per friend; `/haunt-cancel`
   cancels yours; PANIC cancels all. Change the limits with `max_delay=` (seconds, at most 840) and
   `queue_per_friend=` in `haunt_discord.txt`.

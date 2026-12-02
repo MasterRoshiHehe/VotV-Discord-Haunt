@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.2
+- HauntBot: `/haunt-email` sends the player an in-game email with your own subject and text.
+- Haunt: an error inside its timers, loops or keys is caught and written to haunt.log instead of reaching the mod
+  loader.
+
 ## 1.7.1
 - HauntBot: with one shared bot, each player now types only his own name. Every HauntBot adds its name to
   /scare's player choices by itself; the host's "All players" box is gone.

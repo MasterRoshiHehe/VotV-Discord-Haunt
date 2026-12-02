@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.7.1"
+local VERSION = "haunt 1.7.2"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -23,6 +23,15 @@ local function log(s)
     print("[Haunt] " .. s .. "\n")
     local f = io.open(LOGF, "a")
     if f then f:write(os.date("%H:%M:%S ") .. s .. "\n"); f:close() end
+end
+
+-- Every callback the loader calls goes through safe(): an error there must never reach the loader (it would close the game).
+local function safe(where, fn)
+    return function(...)
+        local ok, e = pcall(fn, ...)
+        if not ok then pcall(log, where .. " ERROR: " .. tostring(e)) end
+        return false
+    end
 end
 
 -------------------------------------------------------------------------------- settings
@@ -148,9 +157,9 @@ local ROT0 = { Pitch = 0, Yaw = 0, Roll = 0 }
 
 -- Run fn after sec seconds on the game thread; errors are logged, never thrown.
 local function after(sec, fn)
-    ExecuteWithDelay(math.max(1, math.floor(sec * 1000)), function()
-        ExecuteInGameThread(function() local ok, e = pcall(fn); if not ok then log("timer ERROR: " .. tostring(e)) end end)
-    end)
+    ExecuteWithDelay(math.max(1, math.floor(sec * 1000)), safe("timer", function()
+        ExecuteInGameThread(safe("timer", fn))
+    end))
 end
 
 -- Why a scare can't happen right now (nil = OK). Commands are dropped, not queued.
@@ -306,7 +315,7 @@ local function run_lights(groups, steps, label)
         local ok, e = pcall(lamps_set, groups, st[1])
         if not ok then log("lights ERROR: " .. tostring(e)); lights_restore("error"); return end
         if st[2] <= 0 then step(); return end
-        ExecuteWithDelay(math.floor(st[2] * 1000), function() ExecuteInGameThread(step) end)
+        ExecuteWithDelay(math.floor(st[2] * 1000), safe("steps", function() ExecuteInGameThread(safe("steps", step)) end))
     end
     step()
 end
@@ -462,7 +471,7 @@ local function fx_flashlight()
         if not pl or not pl.flashlight then flash_restore("player switched it off"); return end
         pcall(function() pl.light_R:SetVisibility(st[1], false) end)
         if st[2] <= 0 then step(); return end
-        ExecuteWithDelay(math.floor(st[2] * 1000), function() ExecuteInGameThread(step) end)
+        ExecuteWithDelay(math.floor(st[2] * 1000), safe("steps", function() ExecuteInGameThread(safe("steps", step)) end))
     end
     step()
     return true, string.format("flashlight flicker '%s': %d steps, %.1f s", name, #steps, total)
@@ -1082,9 +1091,14 @@ local EMAILS = {
     { "fw: fw: fw:", "it was here before you." },
 }
 local last_email = nil
-local function fx_email()
+-- topic/text given = a friend's own email (HauntBot's /haunt-email), same sender and same game call.
+local function fx_email(topic, text)
     local lib = StaticFindObject("/Game/main/lib.Default__lib_C")
     if not valid(lib) then return false, "game library not loaded" end
+    if topic then
+        lib:addEmail(nil, 8, FText(topic), FText(text or ""), player())
+        return true, "email '" .. topic .. "' (a friend's own words)"
+    end
     local i
     repeat i = math.random(#EMAILS) until i ~= last_email or #EMAILS == 1
     last_email = i
@@ -1157,10 +1171,9 @@ local function write_pose()
     local f = io.open(POSEF, "w")
     if f then f:write(string.format("%.0f %.0f %.0f %.1f %.2f\n", cam.X, cam.Y, cam.Z, yaw, os.clock())); f:close() end
 end
-LoopAsync(100, function()
-    ExecuteInGameThread(function() pcall(write_pose) end)
-    return false
-end)
+LoopAsync(100, safe("pose", function()
+    ExecuteInGameThread(safe("pose", write_pose))
+end))
 
 -------------------------------------------------------------------------------- scare table
 -- cost = fear budget points, cd = seconds before the same scare can run again (not for tests).
@@ -1178,7 +1191,7 @@ local EFFECTS = {
     power   = { cost = 3, cd = 120, run = function() return fx_power() end },
     throw   = { cost = 2, cd = 30,  run = function() return fx_throw() end },
     knock   = { cost = 1, cd = 30,  run = function(_, fx) return fx_knock(fx) end },
-    email   = { cost = 1, cd = 120, run = function() return fx_email() end },
+    email   = { cost = 1, cd = 120, run = function(a) return fx_email(a[1], a[2]) end },
     hunt    = { cost = 8, cd = 300, run = function(_, fx) return fx_hunt(fx) end },
     soundboard = { cost = 1, cd = 2, run = function() return fx_remote("soundboard") end },
     voice   = { cost = 2, cd = 20,  run = function() return fx_remote("voice") end },
@@ -1342,6 +1355,13 @@ local function command(line)
         local name = w[2]
         local args = {}
         if name == "sound" and w[3] and SOUNDS[w[3]] then args = { w[3] } end   -- kind only; place stays random
+        if name == "email" and w[3] then   -- a friend's own email: topic and text come hex-encoded (UTF-8); a typed \n = new line
+            local function unhex(h)
+                local t = (h or ""):gsub("[^%x]", ""):gsub("%x%x", function(x) return string.char(tonumber(x, 16)) end)
+                return (t:gsub("%c", " "):gsub("\\n", "\n"))
+            end
+            args = { unhex(w[3]):sub(1, 80), unhex(w[4]):sub(1, 1500) }
+        end
         local ok, msg
         if name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from) end
         if rid and ok and last_place and (name == "soundboard" or name == "voice") then
@@ -1445,10 +1465,7 @@ local function menu_press()
 end
 
 local function on_key(fn)
-    return function() ExecuteInGameThread(function()
-        local ok, e = pcall(function() fn(); menu_draw() end)
-        if not ok then log("menu ERROR: " .. tostring(e)) end
-    end) end
+    return safe("menu", function() ExecuteInGameThread(safe("menu", function() fn(); menu_draw() end)) end)
 end
 RegisterKeyBind(Key.F7, on_key(menu_toggle))
 RegisterKeyBind(Key.UP_ARROW, on_key(function() if menu_open then sel = (sel - 2) % #MENU + 1 end end))
@@ -1461,7 +1478,7 @@ RegisterKeyBind(Key.RETURN, on_key(function() if menu_open then menu_press() end
 local next_random = nil
 local ticks = 0
 local was_enabled = false
-LoopAsync(500, function()
+LoopAsync(500, safe("loop", function()
     ExecuteInGameThread(function()
         local ok, e = pcall(function()
             ticks = ticks + 1
@@ -1488,8 +1505,7 @@ LoopAsync(500, function()
         end)
         if not ok then log("loop ERROR: " .. tostring(e)) end
     end)
-    return false
-end)
+end))
 
 math.randomseed(os.time())
 load_settings(true)

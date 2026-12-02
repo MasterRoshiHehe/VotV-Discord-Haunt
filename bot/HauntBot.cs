@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.7.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.2.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.7.1";
+    const string Version = "1.7.2";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -629,13 +629,17 @@ static class HauntBot
                 { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare (type to search, cheapest first)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } }, multi ? PlayerOption(true) : null, DelayOption()) } },
             new Dictionary<string, object> { { "name", "voice" }, { "description", "Your voice clip plays in the player's game from a random spot (needs the " + roleName + " role)" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "clip" }, { "description", "Audio file (mp3, wav, m4a), first seconds are played" }, { "type", 11 }, { "required", true } }, multi ? PlayerOption(true) : null, DelayOption()) } },
+            new Dictionary<string, object> { { "name", "haunt-email" }, { "description", "Send the player an in-game email with your own words (needs the " + roleName + " role)" }, { "type", 1 },
+                { "options", Options(new Dictionary<string, object> { { "name", "subject" }, { "description", "Subject line" }, { "type", 3 }, { "required", true }, { "max_length", 80 } },
+                    new Dictionary<string, object> { { "name", "text" }, { "description", "The email (type \\n for a new line)" }, { "type", 3 }, { "required", true }, { "max_length", 1500 } },
+                    multi ? PlayerOption(true) : null, DelayOption()) } },
             new Dictionary<string, object> { { "name", "haunt-cancel" }, { "description", "Cancel your scares that are still waiting" }, { "type", 1 } },
             new Dictionary<string, object> { { "name", "haunt-status" }, { "description", "Is the game running, and how much fear budget is left" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(false) : null) } },
             new Dictionary<string, object> { { "name", "haunt-panel" }, { "description", "Post a button panel for scares in this channel (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-panic" }, { "description", "Stop everything and turn the Haunt mod off (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(false) : null) } },
         };
         Http("PUT", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", Json.Serialize(cmds), true);
-        Log("Server '" + gname + "': commands /scare /voice /haunt-cancel /haunt-status /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
+        Log("Server '" + gname + "': commands /scare /voice /haunt-email /haunt-cancel /haunt-status /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
             (haunterRole.ContainsKey(gid) ? "'" + roleName + "' role found." : "No role named '" + roleName + "' yet: create it and give it to the friends who may scare you (admins always can)."));
     }
 
@@ -701,6 +705,12 @@ static class HauntBot
                 scare = Opt(data, "type");
                 delayText = Opt(data, "delay");
             }
+            else if (name == "haunt-email")
+            {
+                // the game's own email (scare "email"); the words travel hex-encoded so spaces can't break the inbox line
+                scare = "email " + Hex(Opt(data, "subject")) + " " + Hex(Opt(data, "text"));
+                delayText = Opt(data, "delay");
+            }
             else if (name == "haunt-cancel")
             {
                 int n = CancelFor(uid);
@@ -739,7 +749,7 @@ static class HauntBot
                 if (!ForMe(target)) return;
             }
         }
-        if (scare == null || !Scares.Any(s => s[0] == scare)) { Fail(id, tok, "Unknown scare.", target); return; }
+        if (scare == null || !Scares.Any(s => s[0] == scare.Split(' ')[0])) { Fail(id, tok, "Unknown scare.", target); return; }
         if (!admin && !HasRole(member, gid)) { Fail(id, tok, "You need the '" + roleName + "' role to scare the player.", target); return; }
         string why;
         int delay = CheckDelay(delayText, uid, out why);
@@ -759,7 +769,7 @@ static class HauntBot
         {
             Enqueue(new Waiting { Uid = uid, Name = uname, Scare = scare, Tok = tok, Due = DateTime.UtcNow.AddSeconds(delay) });
             Reply(id, tok, "Waiting: it happens in " + Span(delay) + ". The fear budget is checked when it happens. /haunt-cancel cancels it.", true);
-            Log(HideNames ? uname + " set up a scare for later." : uname + " -> " + scare + " in " + Span(delay) + ".");
+            Log(HideNames ? uname + " set up a scare for later." : uname + " -> " + scare.Split(' ')[0] + " in " + Span(delay) + ".");
             return;
         }
         long age;
@@ -787,7 +797,7 @@ static class HauntBot
         }
         Answer(tok, (waited ? "Your waiting scare: " : "") + text, followup);
         Log(HideNames ? uname + " sent you a scare: " + (text.StartsWith("Done") ? "it happened." : "it did not happen (" + text + ")")
-                      : uname + " -> " + scare + ": " + text);
+                      : uname + " -> " + scare.Split(' ')[0] + ": " + text);
     }
 
     static void Answer(string tok, string text, bool followup)
@@ -886,7 +896,7 @@ static class HauntBot
             if (queue.Count == 0) return "No scares waiting.";
             if (HideNames) return queue.Count + " scare" + (queue.Count == 1 ? "" : "s") + " waiting (Surprise on: details hidden).";
             return string.Join("\r\n", queue.OrderBy(w => w.Due).Select(w =>
-                w.Name + ": " + (w.File != null ? "voice clip" : w.Scare) + " in " + Span(Math.Max(0, (int)Math.Ceiling((w.Due - DateTime.UtcNow).TotalSeconds)))));
+                w.Name + ": " + (w.File != null ? "voice clip" : w.Scare.Split(' ')[0]) + " in " + Span(Math.Max(0, (int)Math.Ceiling((w.Due - DateTime.UtcNow).TotalSeconds)))));
         }
     }
 
@@ -1104,6 +1114,7 @@ static class HauntBot
     }
 
     // ---------------------------------------------------------------- files shared with the game mod
+    static string Hex(string text) { return BitConverter.ToString(Encoding.UTF8.GetBytes(text ?? "")).Replace("-", ""); }
     static string Safe(string name)
     {
         var sb = new StringBuilder();
