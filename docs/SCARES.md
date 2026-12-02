@@ -22,6 +22,17 @@
 
 | 16 | soundboard | 1 | 2 s | Discord only: a friend's soundboard sound from a random spot, follows your head |
 | 17 | voice | 2 | 20 s | Discord only: a friend's `/voice` clip (first 10 s) from a random spot |
+| 18 | lights_out | 4 | 180 s | Every lit room with a wall switch within the reach (default 30 m, Haunt > Scare types > More > Even more) gets its switch flipped off with the game's own switch (click, switch flips). Stays off until you switch it back on |
+| 19 | trip | 8 | 600 s | You fall over with the game's own ragdoll (like the ragdoll key) and get up after 4-7 s. Never when sitting, driving, on a ladder, climbing, in water, in a menu/screen, asleep, or with no ground within 2 m around you (drop edge). No damage. Never in random mode. PANIC gets you up |
+| 20 | flashlight_flicker | 2 | 45 s | Your flashlight blinks / blacks out in the Flicker page's style, then is exactly as the game has it. Only when the flashlight is on |
+
+Fixed in 1.5.0: scare 11 (power cut) left every room switched off after the power came back (the game's own
+`trigger_lightRoot.powerChanged` switches all rooms off on power loss and never back on). Haunt now saves each room's
+switch state before the cut and puts it back afterwards (also on PANIC and when the mod is turned off).
+
+Ideas checked and not added (1.5.0): a door slamming/creaking open (already scare 3), a whisper or breath right
+behind you (already scares 1 and 8), an electronic device turning on by itself (`prop_radio` has no logic, the
+`prop_radioNew` / `prop_tv2` ones need internet media links, cords and channels, so no safe, restorable toggle).
 
 Test buttons use fixed placement; everything else is random each time.
 

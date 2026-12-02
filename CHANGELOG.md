@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0
+- Fixed: after a power cut scare the base lights stayed off (power panel on, every room switched off). Lights now come
+  back exactly as they were, also on PANIC and when you turn the Haunt mod off.
+- Three new scares (18-20, surprise mode hides what they are; spoilers in docs/SCARES.md). New setting: Scare 18 reach.
+- PANIC and turning the mod off now also undo everything still running.
+- HauntBot 1.5.0: new scares in /scare and the panel; every scare shows its price, cheapest first; panel 5 buttons per row.
+
 ## 1.4.0
 - Scares 5 and 6 no longer vanish the moment they appear (the game removes them at once for a calm player; Haunt now
   keeps them until you see them). Random spot you can see from where you stand, distance range in the menu.

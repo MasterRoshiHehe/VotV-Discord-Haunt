@@ -29,13 +29,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.4.0";
+    const string Version = "1.5.0";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -55,8 +55,61 @@ static class HauntBot
         new[] { "stalker", "Footsteps walk up behind them" }, new[] { "switch", "Light switch flips off" },
         new[] { "power", "Power cut" }, new[] { "throw", "Throw a nearby item" },
         new[] { "knock", "Knocking or the doorbell" }, new[] { "email", "Creepy email" },
-        new[] { "hunt", "HUNT (the big one)" }, new[] { "random", "Random scare" },
+        new[] { "hunt", "HUNT (the big one)" }, new[] { "lights_out", "Lights out (whole base)" },
+        new[] { "trip", "Trip them over" }, new[] { "flashlight_flicker", "Flicker their flashlight" },
+        new[] { "random", "Random scare" },
     };
+    // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
+    // haunt_status.txt (cost_<id>=n) and win over these.
+    static readonly Dictionary<string, int> DefaultCost = new Dictionary<string, int> {
+        { "sound", 1 }, { "flicker", 2 }, { "door", 2 }, { "spawn", 2 }, { "figure", 3 }, { "ghost", 3 }, { "sting", 2 },
+        { "breath", 1 }, { "stalker", 3 }, { "switch", 2 }, { "power", 3 }, { "throw", 2 }, { "knock", 1 }, { "email", 1 },
+        { "hunt", 8 }, { "lights_out", 4 }, { "trip", 8 }, { "flashlight_flicker", 2 } };
+
+    static Dictionary<string, int> Prices()
+    {
+        long age;
+        var p = new Dictionary<string, int>(DefaultCost);
+        foreach (var kv in ReadStatus(out age))
+        {
+            int c;
+            if (kv.Key.StartsWith("cost_") && int.TryParse(kv.Value, out c)) p[kv.Key.Substring(5)] = c;
+        }
+        return p;
+    }
+
+    // { id, "Name (n pts)" }, cheapest first, ties by name, "Random scare (varies)" last.
+    static List<string[]> PricedScares(Dictionary<string, int> p)
+    {
+        var list = Scares.Where(s => s[0] != "random")
+            .Select(s => { int c; return new { s = s, c = p.TryGetValue(s[0], out c) ? c : int.MaxValue }; })
+            .OrderBy(x => x.c).ThenBy(x => x.s[1], StringComparer.OrdinalIgnoreCase)
+            .Select(x => new[] { x.s[0], x.s[1] + " (" + (x.c == int.MaxValue ? "?" : x.c + (x.c == 1 ? " pt" : " pts")) + ")" })
+            .ToList();
+        list.Add(new[] { "random", "Random scare (varies)" });
+        return list;
+    }
+
+    static string PriceKey(Dictionary<string, int> p) { return string.Join(",", p.OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value)); }
+
+    // Servers whose commands are registered, and the prices they show. Checked once a minute: new prices -> register again.
+    static readonly Dictionary<string, string> guildNames = new Dictionary<string, string>();
+    static string registeredPrices = null;
+    static Thread priceThread;
+    static void PriceLoop()
+    {
+        while (true)
+        {
+            Thread.Sleep(60000);
+            if (!running) continue;
+            string key = PriceKey(Prices());
+            if (key == registeredPrices) continue;
+            List<KeyValuePair<string, string>> gs;
+            lock (guildNames) gs = guildNames.ToList();
+            Log("Scare prices changed in the game: updating /scare in " + gs.Count + " server(s).");
+            foreach (var g in gs) try { RegisterCommands(g.Key, g.Value); } catch (Exception e) { Log("Could not update /scare: " + e.Message); }
+        }
+    }
 
     static string token = "";
     static string roleName = "Haunter";
@@ -423,7 +476,11 @@ static class HauntBot
 
     static void RegisterCommands(string gid, string gname)
     {
-        var choices = Scares.Select(s => (object)new Dictionary<string, object> { { "name", s[1] }, { "value", s[0] } }).ToArray();
+        var prices = Prices();
+        registeredPrices = PriceKey(prices);
+        lock (guildNames) guildNames[gid] = gname;
+        if (priceThread == null) { priceThread = new Thread(PriceLoop) { IsBackground = true, Name = "scare prices" }; priceThread.Start(); }
+        var choices = PricedScares(prices).Select(s => (object)new Dictionary<string, object> { { "name", s[1] }, { "value", s[0] } }).ToArray();
         var cmds = new object[] {
             new Dictionary<string, object> { { "name", "scare" }, { "description", "Scare the player (needs the " + roleName + " role)" }, { "type", 1 },
                 { "options", new object[] { new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare" }, { "type", 3 }, { "required", true }, { "choices", choices } }, DelayOption() } } },
@@ -674,9 +731,10 @@ static class HauntBot
     static void PostPanel(string id, string tok)
     {
         var rows = new List<object>();
-        for (int i = 0; i < Scares.Length; i += 4)
+        var priced = PricedScares(Prices());
+        for (int i = 0; i < priced.Count; i += 5)   // Discord: at most 5 buttons per row, 5 rows
         {
-            var buttons = Scares.Skip(i).Take(4).Select(s => (object)new Dictionary<string, object> {
+            var buttons = priced.Skip(i).Take(5).Select(s => (object)new Dictionary<string, object> {
                 { "type", 2 }, { "style", s[0] == "hunt" ? 4 : s[0] == "random" ? 1 : 2 }, { "label", s[1] }, { "custom_id", "fx:" + s[0] } }).ToArray();
             rows.Add(new Dictionary<string, object> { { "type", 1 }, { "components", buttons } });
         }

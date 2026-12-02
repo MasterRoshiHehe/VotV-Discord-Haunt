@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.4.0"
+local VERSION = "haunt 1.5.0"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -53,17 +53,23 @@ local DEFS = {
     { key = "mute_discord",  label = "Mute Discord during soundboard", kind = "tog", def = 1 },
     { key = "voice_seconds", label = "Discord voice clip max (s)", kind = "num", def = 10, min = 3, max = 30, step = 1 },
     { key = "power_max",     label = "Power cut longest (s)",      kind = "num", def = 20, min = 2, max = 120, step = 1, hidden = "Scare 11 longest (s)" },
+    { key = "lightsout_radius", label = "Lights out reach (m)",    kind = "num", def = 30, min = 5, max = 100, step = 5, hidden = "Scare 18 reach (m)" },
 }
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
-                      "power", "throw", "knock", "email", "hunt", "soundboard", "voice" }
+                      "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker" }
 -- Scares 16-17 come only from Discord: the companion plays the friend's soundboard sound / voice clip at a spot
 -- this mod picks. Never picked by random mode, no test button (they need a sound file from Discord).
 local DISCORD_ONLY = { soundboard = true, voice = true }
 local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "doors", spawn = "items appear",
     figure = "shadow figure", ghost = "ghost", sting = "jump sting", breath = "breath", stalker = "stalker",
     switch = "light switch", power = "power cut", throw = "thrown item", knock = "knocking", email = "email", hunt = "HUNT",
-    soundboard = "Discord soundboard", voice = "Discord voice clips" }
+    soundboard = "Discord soundboard", voice = "Discord voice clips", lights_out = "lights out", trip = "trip",
+    flashlight_flicker = "flashlight flicker" }
+-- Scare numbers whose names surprise mode hides (16-17 are Discord's own, the player knows those).
+local function hidden_no(i) return (i >= 5 and i <= 15) or i >= 18 end
+-- Never picked by random mode (big ones); friends and test buttons only.
+local NOT_RANDOM = { hunt = true, trip = true }
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
 end
@@ -321,10 +327,8 @@ local function nearest_lamp(groups, cam)
     return best
 end
 
-local function fx_flicker()
-    if lights_busy then return false, "lights are already busy" end
-    local groups, total_roots, near = lit_groups(S.flicker_radius)
-    if #groups == 0 then return false, string.format("no lit light group within %d m (%d in level, nearest %.0f m)", S.flicker_radius, total_roots, near / 100) end
+-- Steps for one flicker in the style the Flicker page sets (also used by the flashlight flicker).
+local function flicker_steps()
     local mode = S.flicker_mode
     if mode == 0 then mode = math.random(1, 3) end
     local lo, hi = math.min(S.flicker_off_min, S.flicker_off_max), math.max(S.flicker_off_min, S.flicker_off_max)
@@ -339,10 +343,18 @@ local function fx_flicker()
         name = "dying light"; blinks(steps, math.random(1, math.min(3, maxb)), false)
         steps[#steps + 1] = { false, rnd(lo, hi) }; blinks(steps, math.random(1, math.min(3, maxb)), true)
     end
-    local cam = camera()
-    if spark then local l = nearest_lamp(groups, cam); if l then play_at(SPARK, loc(l), 1) end end
     local total = 0
     for _, st in ipairs(steps) do total = total + st[2] end
+    return steps, name, spark, total
+end
+
+local function fx_flicker()
+    if lights_busy then return false, "lights are already busy" end
+    local groups, total_roots, near = lit_groups(S.flicker_radius)
+    if #groups == 0 then return false, string.format("no lit light group within %d m (%d in level, nearest %.0f m)", S.flicker_radius, total_roots, near / 100) end
+    local steps, name, spark, total = flicker_steps()
+    local cam = camera()
+    if spark then local l = nearest_lamp(groups, cam); if l then play_at(SPARK, loc(l), 1) end end
     run_lights(groups, steps, "flicker")
     return true, string.format("flicker '%s': %d light group(s) within %d m, %d steps, %.1f s%s", name, #groups,
         S.flicker_radius, #steps, total, spark and ", bulb spark" or "")
@@ -361,14 +373,23 @@ end
 
 -- Power cut: mainGamemode.setPower(calc, downl, coords, play, light) is the base power panel. Only the light
 -- channel goes off, the others keep their state; the old light state comes back after power_min..power_max s.
-local power_busy = nil
+-- trigger_lightRoot.powerChanged sets hasPower and, on power LOSS, isActive = false (switches off every room,
+-- 0720-073A) but never switches them back on when power returns. So we save every group's isActive before the cut
+-- and put it back (isActive + updLig, the group's own refresh) after power is on again. Without this the 1.2-1.4
+-- power cut left all base lights off with the panel on (haunt-lights-1 log, 2026-12-02 19:12:56).
+local power_busy = nil   -- { light = old light channel, rooms = { {lightRoot, isActive}, ... } }
 local function power_restore(why)
     if power_busy == nil then return end
     local g = gamemode()
     local was = power_busy
     power_busy = nil
-    if g then g:setPower(g.usesp_calc, g.usesp_downl, g.usesp_coords, g.usesp_play, was) end
-    log("power back (" .. why .. ")")
+    if g then g:setPower(g.usesp_calc, g.usesp_downl, g.usesp_coords, g.usesp_play, was.light) end
+    local n = 0
+    for _, r in ipairs(was.rooms) do
+        if valid(r[1]) and r[2] then pcall(function() r[1].isActive = true; r[1]:updLig() end); n = n + 1 end
+    end
+    log(string.format("power back (%s): light channel %s, %d of %d room(s) switched back on as they were", why,
+        tostring(was.light), n, #was.rooms))
 end
 local function fx_power()
     local g = gamemode()
@@ -377,10 +398,113 @@ local function fx_power()
     if not g.usesp_light then return false, "base lights are already switched off on the power panel" end
     local lo, hi = math.min(S.power_min, S.power_max), math.max(S.power_min, S.power_max)
     local t = rnd(lo, hi)
-    power_busy = true
+    local rooms = {}
+    for _, lr in ipairs(FindAllOf("trigger_lightRoot_C") or {}) do
+        if valid(lr) then rooms[#rooms + 1] = { lr, lr.isActive } end
+    end
+    power_busy = { light = true, rooms = rooms }
     g:setPower(g.usesp_calc, g.usesp_downl, g.usesp_coords, g.usesp_play, false)
     after(t, function() power_restore("timer") end)
-    return true, string.format("base lights power cut for %.0f s", t)
+    return true, string.format("base lights power cut for %.0f s (%d rooms saved)", t, #rooms)
+end
+
+-- Lights out: every wall switch (lightswitch_C) within lightsout_radius whose room is lit gets the game's own
+-- lightswitch.use() (click sound, switch mesh flips, objects[0].runTrigger(self, 0) toggles the room). Like a real
+-- flip: stays off until the player switches it back. One switch per room (two-way switches share a lightRoot).
+local function fx_lights_out()
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local r = S.lightsout_radius * 100
+    local seen, n, near = {}, 0, 0
+    for _, sw in ipairs(FindAllOf("lightswitch_C") or {}) do
+        if valid(sw) and dist(loc(sw), cam) <= r then
+            near = near + 1
+            local ok, root = pcall(function() return sw.objects[1] end)
+            if ok and valid(root) and root:GetClass():GetFName():ToString() == "trigger_lightRoot_C"
+                and root.isActive and root.hasPower and root.active then
+                local key = root:GetAddress()
+                if not seen[key] then seen[key] = true; sw:use(); n = n + 1 end
+            end
+        end
+    end
+    if n == 0 then return false, string.format("no lit room with a switch within %d m (%d switches near)", S.lightsout_radius, near) end
+    return true, string.format("lights out: %d room switch(es) flipped off within %d m (stay off until switched back)", n, S.lightsout_radius)
+end
+
+-- Flashlight flicker: the player's flashlight is mainPlayer.light_R (SpotLight); the game's only writer of its
+-- visibility is "Flashlight Update" (SetVisibility(flashlight)). We blink light_R the flicker page's way and end with
+-- SetVisibility(player.flashlight), i.e. exactly the state the game wants now. No click sound, no battery change.
+local flash_busy = nil
+local function flash_restore(why)
+    if not flash_busy then return end
+    flash_busy = nil
+    local p = player()
+    if p and valid(p.light_R) then pcall(function() p.light_R:SetVisibility(p.flashlight, false) end) end
+    log("flashlight back (" .. why .. "): " .. ((p and p.flashlight) and "on" or "off"))
+end
+local function fx_flashlight()
+    local p = player()
+    if flash_busy then return false, "flashlight is already flickering" end
+    if not valid(p.light_R) then return false, "no flashlight light on the player" end
+    if not (p.flashlight and p.light_R:IsVisible()) then return false, "flashlight off" end
+    local steps, name, _, total = flicker_steps()
+    local token = {}
+    flash_busy = token
+    local k = 0
+    local function step()
+        if flash_busy ~= token then return end
+        k = k + 1
+        local st = steps[k]
+        if not st then flash_restore("pattern done"); return end
+        local pl = player()
+        if not pl or not pl.flashlight then flash_restore("player switched it off"); return end
+        pcall(function() pl.light_R:SetVisibility(st[1], false) end)
+        if st[2] <= 0 then step(); return end
+        ExecuteWithDelay(math.floor(st[2] * 1000), function() ExecuteInGameThread(step) end)
+    end
+    step()
+    return true, string.format("flashlight flicker '%s': %d steps, %.1f s", name, #steps, total)
+end
+
+-- Trip: the game's ragdoll key (InpActEvt_ragdoll: no activeInterface, no sittingOn, not held, not already ragdoll ->
+-- ragdollMode(true, false, false)). Same checks plus: ATV, ladder, climbing, water, and ground all around
+-- (8 traces down 2 m in a 0.8 m ring). Gets up with ragdollMode(false, ...) after 4-7 s, on PANIC or mod off.
+local trip_busy = false
+local function trip_end(why)
+    if not trip_busy then return end
+    trip_busy = false
+    local p = player()
+    if p and p.isRagdoll then pcall(function() p:ragdollMode(false, false, false) end) end
+    local cam = camera()
+    log("trip: up again (" .. why .. ")" .. (cam and string.format(", camera at %.0f %.0f %.0f", cam.X, cam.Y, cam.Z) or ""))
+end
+local function fx_trip(fixed)
+    local p = player()
+    if trip_busy or p.isRagdoll then return false, "player is already lying down" end
+    if not p.canRagdoll then return false, "the game does not allow falling over right now" end
+    if valid(p.sittingOn) or valid(p.atv) then return false, "player is sitting or in a vehicle" end
+    if valid(p.ladder) or p.isClimbing then return false, "player is on a ladder or climbing" end
+    if p.inWater or p.onWater or p.underwaterPlayer then return false, "player is in water" end
+    if p.held then return false, "player is being held" end
+    local c = loc(p)
+    local half = 90
+    pcall(function() half = p.CapsuleComponent:GetScaledCapsuleHalfHeight() end)
+    for i = 0, 7 do
+        local s = around(c, i * 45, 80, 0)
+        local ok, blk = pcall(function()
+            return ksl():LineTraceSingle(p, s, { X = s.X, Y = s.Y, Z = c.Z - half - 200 }, 0, false, {}, 0, {}, true,
+                { R = 0, G = 0, B = 0, A = 0 }, { R = 0, G = 0, B = 0, A = 0 }, 0)
+        end)
+        if not ok or not blk then return false, string.format("no ground %d deg around the player (drop edge?)", i * 45) end
+    end
+    local cam = camera()
+    trip_busy = true
+    p:ragdollMode(true, false, false)
+    log("trip: down" .. (cam and string.format(", camera was at %.0f %.0f %.0f", cam.X, cam.Y, cam.Z) or ""))
+    after(1, function() local c2 = camera(); if c2 then log(string.format("trip: camera 1 s later at %.0f %.0f %.0f", c2.X, c2.Y, c2.Z)) end end)
+    local t = fixed and 5 or rnd(4, 7)
+    after(t, function() trip_end("timer") end)
+    return true, string.format("trip: fell over, up again in %.0f s", t)
 end
 
 -------------------------------------------------------------------------------- doors, knocks, items, throw
@@ -740,6 +864,9 @@ local EFFECTS = {
     hunt    = { cost = 8, cd = 300, run = function(_, fx) return fx_hunt(fx) end },
     soundboard = { cost = 1, cd = 2, run = function() return fx_remote("soundboard") end },
     voice   = { cost = 2, cd = 20,  run = function() return fx_remote("voice") end },
+    lights_out = { cost = 4, cd = 180, run = function() return fx_lights_out() end },
+    trip    = { cost = 8, cd = 600, run = function(_, fx) return fx_trip(fx) end },
+    flashlight_flicker = { cost = 2, cd = 45, run = function() return fx_flashlight() end },
 }
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
@@ -793,12 +920,19 @@ local function run_effect(name, args, source)
     return true, msg
 end
 
-local function panic()
+-- Everything that is running stops and the world goes back (PANIC and turning the mod off).
+local function restore_all(why)
     hunt_busy = false
     stalker_busy = false
     remote_until = 0
-    lights_restore("panic")
-    power_restore("panic")
+    lights_restore(why)
+    power_restore(why)
+    flash_restore(why)
+    trip_end(why)
+end
+
+local function panic()
+    restore_all("panic")
     S.enabled = 0; S.random = 0
     save_settings()
     status = "PANIC: everything off"
@@ -809,7 +943,7 @@ end
 local function random_scare(source)
     local pool = {}
     for _, n in ipairs(SCARE_ORDER) do
-        if S["fx_" .. n] ~= 0 and n ~= last_random and (n ~= "hunt" or source == "test") and not DISCORD_ONLY[n] then pool[#pool + 1] = n end
+        if S["fx_" .. n] ~= 0 and n ~= last_random and (not NOT_RANDOM[n] or source == "test") and not DISCORD_ONLY[n] then pool[#pool + 1] = n end
     end
     if #pool == 0 then log("random scare: no scare type is on"); return false, "no scare type is on" end
     local n = pool[math.random(#pool)]
@@ -838,6 +972,9 @@ local TESTS = {
     { id = "email",          label = "email",               fx = "email" },
     { id = "hunt",           label = "HUNT",                fx = "hunt" },
     { id = "random",         label = "random scare",        fx = "random" },
+    { id = "lights_out",     label = "lights out",          fx = "lights_out", num = 18 },
+    { id = "trip",           label = "trip",                fx = "trip", num = 19 },
+    { id = "flashlight_flicker", label = "flashlight flicker", fx = "flashlight_flicker", num = 20 },
 }
 
 local function run_test(id)
@@ -888,6 +1025,7 @@ local function write_status()
     if not f then return end
     f:write(string.format("budget=%d\nbudget_max=%d\nenabled=%d\nallow_discord=%d\nvolume=%s\nmute_discord=%d\nvoice_seconds=%d\ntime=%d\nlast=%s\n", budget, S.budget_max,
         S.enabled, S.allow_discord, fmt(S.volume * S.remote_volume), S.mute_discord, S.voice_seconds, os.time(), (status:gsub("\n", " "))))
+    for _, n in ipairs(SCARE_ORDER) do f:write("cost_" .. n .. "=" .. EFFECTS[n].cost .. "\n") end   -- HauntBot shows these prices
     for _, r in ipairs(results) do f:write(r .. "\n") end
     f:close()
 end
@@ -908,11 +1046,12 @@ local function row_text(m)
         local d, v = m.def, S[m.def.key]
         local shown = d.kind == "tog" and (v ~= 0 and "ON" or "off")
             or d.kind == "choice" and (d.names[math.floor(v) + 1] or fmt(v)) or fmt(v)
-        local label = hide and (d.hidden or (d.scare and d.scare >= 5 and d.scare <= 15 and ("Scare " .. d.scare))) or d.label
+        local label = hide and (d.hidden or (d.scare and hidden_no(d.scare) and ("Scare " .. d.scare))) or d.label
         return label .. ":  " .. shown
     elseif m.test then
         if m.test.fx == "random" then return "Test: random scare" end
-        return (hide and m.n >= 8) and ("Test scare " .. (m.n - 3)) or ("Test: " .. m.test.label)
+        local num = m.test.num or (m.n >= 8 and m.n - 3)
+        return (hide and num) and ("Test scare " .. num) or ("Test: " .. m.test.label)
     end
     return m.label
 end
@@ -987,6 +1126,7 @@ RegisterKeyBind(Key.RETURN, on_key(function() if menu_open then menu_press() end
 -------------------------------------------------------------------------------- main loop
 local next_random = nil
 local ticks = 0
+local was_enabled = false
 LoopAsync(500, function()
     ExecuteInGameThread(function()
         local ok, e = pcall(function()
@@ -1003,6 +1143,8 @@ LoopAsync(500, function()
                 for line in text:gmatch("[^\r\n]+") do command(line) end
                 write_status()   -- right away, so the companion can answer its friend
             end
+            if S.enabled == 0 and was_enabled then restore_all("Haunt mod turned off") end
+            was_enabled = S.enabled ~= 0
             if S.random ~= 0 and S.enabled ~= 0 then
                 local now = os.time()
                 if not next_random then next_random = now + math.floor(S.random_min * 60 * (0.5 + math.random())) end
