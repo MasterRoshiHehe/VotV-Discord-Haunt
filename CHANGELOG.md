@@ -2,6 +2,7 @@
 
 ## 1.9.1 (next patch, not released yet)
 - Scare 42 cooldown 20 minutes (was 1 hour).
+- HauntBot has the Haunter logo as its icon and in its window (fan art, credited in README).
 - /haunt-status lists every scare on cooldown with its time left, soonest first.
 - Cupboard scares pick the closest cupboards/lockers/fridge doors first (were random within 15 m).
 - Crash fix ("PANIC: unprotected error in call to Lua API"): all of Haunt's timers now run on the game's own thread. Before, some ran on a second thread at the same time, which could break UE4SS's Lua state and crash the game.

@@ -29,7 +29,6 @@ Third-party notes (not covered by the license above)
   Thunderstore's unreal_shimloader package. It is not included here.
 - HauntBot uses only the .NET Framework that ships with Windows and the Discord API. No third-party code is
   included.
-- The optional HauntBot logo is Haunter fan art by Reddit user u/shadknight20
-  (https://www.reddit.com/user/shadknight20/), lightly edited. Haunter is a Pokemon character (Nintendo / Game
-  Freak). The logo is NOT part of this repository or the release zips, and is NOT under the license above. To show
-  it, put your own haunter.png next to HauntBot.exe.
+- The HauntBot logo (assets/haunter.png, also the HauntBot.exe icon) is Haunter fan art by Reddit user
+  u/shadknight20 (https://www.reddit.com/user/shadknight20/), lightly edited. Haunter is a Pokemon character
+  (Nintendo / Game Freak). The logo is NOT under the license above.

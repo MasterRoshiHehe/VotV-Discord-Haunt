@@ -1,6 +1,6 @@
 # Release: dist\VotV_Haunt-<ver>.zip (Thunderstore / r2modman package), dist\HauntBot-<ver>.zip, dist\SHA256SUMS.txt.
 # No .bat or script files go into either zip (release safety). Run scripts\build-bot.ps1 first.
-param([switch]$WithLogo)   # -WithLogo: put the HauntBot logo (fan art, credited) into the HauntBot zip
+# The HauntBot logo (fan art, credited in README) goes into the HauntBot zip and is the exe icon (build-bot.ps1).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $lua = Join-Path $root 'mod\Scripts\main.lua'
@@ -55,7 +55,7 @@ Copy-Item (Join-Path $root 'docs\DISCORD-SETUP.md') (Join-Path $bot 'README.md')
 Copy-Item (Join-Path $root 'LICENSE') $bot
 Copy-Item (Join-Path $root 'docs\MULTIPLAYER.md') (Join-Path $bot 'MULTIPLAYER.md')
 $logo = Join-Path $root 'assets\haunter.png'
-if ($WithLogo -and (Test-Path $logo)) { Copy-Item $logo $bot }
+if (Test-Path $logo) { Copy-Item $logo $bot }
 $zip2 = Join-Path $dist "HauntBot-$ver.zip"
 if (Test-Path $zip2) { Remove-Item $zip2 }
 Compress-Archive -Path (Join-Path $bot '*') -DestinationPath $zip2

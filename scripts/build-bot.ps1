@@ -6,7 +6,7 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { throw "C# compiler not found at $csc (.NET Framework 4.x is part of Windows 10/11)" }
 $out = Join-Path $root 'dist\HauntBot'
 New-Item -ItemType Directory -Force $out | Out-Null
-# Exe icon from the optional logo (local builds only: the logo is fan art, never in git, so GitHub's builds have none).
+# Exe icon from the logo (assets\haunter.png, fan art credited in README).
 # The .ico holds PNG images (256/48/32/16), which Windows Vista and later show.
 $logo = Join-Path $root 'assets\haunter.png'
 $iconArg = @()
@@ -36,6 +36,6 @@ if (Test-Path $logo) {
 }
 & $csc /nologo @iconArg /target:winexe /optimize+ /platform:anycpu "/out:$(Join-Path $out 'HauntBot.exe')" /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xaml.dll "/lib:$(Join-Path (Split-Path $csc) 'WPF')" /r:PresentationCore.dll /r:WindowsBase.dll (Join-Path $root 'bot\HauntBot.cs')
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
-# Optional logo (fan art, credited in README): shown by the window when it sits next to the exe. Never in git.
+# Optional logo (fan art, credited in README): shown by the window when it sits next to the exe.
 if (Test-Path $logo) { Copy-Item $logo (Join-Path $out 'haunter.png') -Force }
 Write-Host "built: $(Join-Path $out 'HauntBot.exe')  sha256: $((Get-FileHash (Join-Path $out 'HauntBot.exe')).Hash.Substring(0,12))"

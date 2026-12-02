@@ -8,7 +8,6 @@ obj/
 haunt_discord.txt
 *token*
 graphify-out/
-assets/haunter.png
 *.bak
 docs/HANDOFF.md
 3rdpartyassets/

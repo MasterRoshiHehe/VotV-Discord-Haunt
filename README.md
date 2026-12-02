@@ -98,5 +98,5 @@ Several players at once, one bot: [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 - Discord API (discord.com/developers).
 - HauntBot logo: Haunter fan art by [u/shadknight20](https://www.reddit.com/user/shadknight20/), lightly edited.
   Haunter is a Pokémon character (Nintendo / Game Freak). The logo is used with credit but without the artist's or
-  Nintendo's permission, so it is kept out of this repository and out of the release zips by default; HauntBot shows
-  two glowing eyes instead. Put your own `haunter.png` next to `HauntBot.exe` to show a logo.
+  Nintendo's permission. It is HauntBot's icon and window logo (`assets/haunter.png`). Without `haunter.png` next to
+  `HauntBot.exe` the window shows two glowing eyes instead.
