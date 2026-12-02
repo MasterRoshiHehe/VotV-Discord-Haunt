@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+- Five new scares (21-25). 24 and 25 shake up cupboards, lockers and fridge doors near you (one, or a whole
+  bunch); 21-23 stay a surprise (spoilers in docs/SCARES.md). Each can be turned off and has a test button.
+- PANIC and turning the mod off also stop anything from 24-25 still pending.
+- HauntBot 1.6.0: the new scares in /scare and the panel, priced and sorted cheapest first.
+
 ## 1.5.0
 - Fixed: after a power cut scare the base lights stayed off (power panel on, every room switched off). Lights now come
   back exactly as they were, also on PANIC and when you turn the Haunt mod off.

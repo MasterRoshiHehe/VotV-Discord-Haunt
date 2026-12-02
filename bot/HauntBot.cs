@@ -29,13 +29,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.5.0";
+    const string Version = "1.6.0";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -57,6 +57,9 @@ static class HauntBot
         new[] { "knock", "Knocking or the doorbell" }, new[] { "email", "Creepy email" },
         new[] { "hunt", "HUNT (the big one)" }, new[] { "lights_out", "Lights out (whole base)" },
         new[] { "trip", "Trip them over" }, new[] { "flashlight_flicker", "Flicker their flashlight" },
+        new[] { "tip", "Knock an item off a shelf" }, new[] { "moved", "Move an item while they look away" },
+        new[] { "bang", "Loud bang from another room" }, new[] { "cupboard", "Open or slam a cupboard" },
+        new[] { "cupboards", "Cupboards and lockers go crazy" },
         new[] { "random", "Random scare" },
     };
     // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -64,7 +67,8 @@ static class HauntBot
     static readonly Dictionary<string, int> DefaultCost = new Dictionary<string, int> {
         { "sound", 1 }, { "flicker", 2 }, { "door", 2 }, { "spawn", 2 }, { "figure", 3 }, { "ghost", 3 }, { "sting", 2 },
         { "breath", 1 }, { "stalker", 3 }, { "switch", 2 }, { "power", 3 }, { "throw", 2 }, { "knock", 1 }, { "email", 1 },
-        { "hunt", 8 }, { "lights_out", 4 }, { "trip", 8 }, { "flashlight_flicker", 2 } };
+        { "hunt", 8 }, { "lights_out", 4 }, { "trip", 8 }, { "flashlight_flicker", 2 },
+        { "tip", 2 }, { "moved", 2 }, { "bang", 1 }, { "cupboard", 2 }, { "cupboards", 5 } };
 
     static Dictionary<string, int> Prices()
     {

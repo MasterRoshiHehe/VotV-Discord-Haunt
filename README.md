@@ -46,7 +46,7 @@ Both menus edit the same file. The main switches:
 | Random scares | off | A random scare every few minutes, no Discord needed. |
 | Surprise mode | on | Your menu shows numbers instead of what the newer scares are. Friends on Discord see names. |
 | Fear budget / seconds per point / max per minute | 10 / 20 / 6 | Stops friends from spamming you. Big scares cost more. |
-| Scare 1..15 | on | Turn single scare types off. |
+| Scare 1..25 | on | Turn single scare types off. |
 | Discord soundboard / voice clips | on | Friends' soundboard sounds and voice clips play from a random spot around you. |
 | PANIC | | Stops everything at once, puts lights and power back, turns Haunt off. |
 

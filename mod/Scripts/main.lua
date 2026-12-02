@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.5.0"
+local VERSION = "haunt 1.6.0"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -57,7 +57,8 @@ local DEFS = {
 }
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
-                      "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker" }
+                      "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker",
+                      "tip", "moved", "bang", "cupboard", "cupboards" }
 -- Scares 16-17 come only from Discord: the companion plays the friend's soundboard sound / voice clip at a spot
 -- this mod picks. Never picked by random mode, no test button (they need a sound file from Discord).
 local DISCORD_ONLY = { soundboard = true, voice = true }
@@ -65,9 +66,10 @@ local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "door
     figure = "shadow figure", ghost = "ghost", sting = "jump sting", breath = "breath", stalker = "stalker",
     switch = "light switch", power = "power cut", throw = "thrown item", knock = "knocking", email = "email", hunt = "HUNT",
     soundboard = "Discord soundboard", voice = "Discord voice clips", lights_out = "lights out", trip = "trip",
-    flashlight_flicker = "flashlight flicker" }
--- Scare numbers whose names surprise mode hides (16-17 are Discord's own, the player knows those).
-local function hidden_no(i) return (i >= 5 and i <= 15) or i >= 18 end
+    flashlight_flicker = "flashlight flicker", tip = "falling item", moved = "moved item", bang = "bang",
+    cupboard = "cupboard", cupboards = "cupboards" }
+-- Scare numbers whose names surprise mode hides (16-17 are Discord's own, 24-25 cupboards were the player's idea).
+local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) end
 -- Never picked by random mode (big ones); friends and test buttons only.
 local NOT_RANDOM = { hunt = true, trip = true }
 for i, n in ipairs(SCARE_ORDER) do
@@ -618,6 +620,252 @@ local function fx_throw()
     return true, string.format("threw an item %.1f m away (%.0f cm/s)", c[4] / 100, speed)
 end
 
+-------------------------------------------------------------------------------- cupboards and lockers (1.6.0)
+-- Two kinds of openable furniture, each moved only through the game's own functions:
+--  * locker_C (+ locker_personal_C): open(opened) is the game's own toggle (sound, door timeline; the close sound
+--    plays when the closing timeline ends). Skipped: locker_death_C, crowbar-locked (closed), planked (blockedBy),
+--    story lockers (head spawns lockerguy, triggerOnOpen/triggerKey run a story trigger), a door still moving.
+--  * prop_swinger_C hinged doors (kitchen cupboards in kitchen_C/breakroomCounter, fridge, microwave): open(false)
+--    is what the game does when the player grabs one (frees the hinge, open sound); the player then swings it with
+--    torque. We swing it with an angular impulse along getAxis() (as the game's damage path does). When it swings
+--    back shut, the game's own tick latches it with close() and its close sound (dot of mirrorAxis/forward >= 0.999).
+--    Only isLockable, unlocked, sounding swingers of the classes below; never the one the player holds.
+-- Slams are ~40 % louder: the door's own AudioComponent volume x1.4 for 4 s, then back (also on PANIC / mod off).
+-- Nothing is locked or left stuck: a door is only ever opened or pushed shut.
+local SWING_OK = { prop_swinger_C = true, prop_fridgeDoor_C = true, prop_fridgeDoor2_C = true, prop_microwaveDoor_C = true }
+local cup_gen = 0          -- bumped by PANIC / mod off: pending slams then do nothing
+local cup_loud = {}        -- { AudioComponent, original volume }
+local swing_sign = {}      -- per door address: impulse sign that opens it (learned on the first push)
+local function cname(a) return a:GetClass():GetFName():ToString() end
+local function held_addr() local a = nil; pcall(function() a = player().grabbing_actor; a = valid(a) and a:GetAddress() or nil end); return a end
+
+local function cup_restore(why)
+    cup_gen = cup_gen + 1
+    if #cup_loud == 0 then return end
+    for _, l in ipairs(cup_loud) do if valid(l[1]) then pcall(function() l[1]:SetVolumeMultiplier(l[2]) end) end end
+    log(string.format("cupboards: %d slam volume(s) put back (%s)", #cup_loud, why))
+    cup_loud = {}
+end
+local function louder(comp)
+    if not valid(comp) then return end
+    for _, l in ipairs(cup_loud) do if l[1]:GetAddress() == comp:GetAddress() then return end end
+    local v = comp.VolumeMultiplier
+    local e = { comp, v }
+    cup_loud[#cup_loud + 1] = e
+    comp:SetVolumeMultiplier(v * 1.4)
+    after(4, function()
+        for i, l in ipairs(cup_loud) do if l == e then table.remove(cup_loud, i); if valid(comp) then comp:SetVolumeMultiplier(v) end; return end end
+    end)
+end
+
+-- 1 = shut (the game's own latch test), lower = further open.
+local function swing_closed(sw)
+    local ax = sw.axis
+    local f = (ax == 0 and "GetUpVector") or (ax == 1 and "GetRightVector") or "GetForwardVector"
+    local a, b = sw.mirrorAxis, sw.forward
+    local u, v = a[f](a), b[f](b)
+    return u.X * v.X + u.Y * v.Y + u.Z * v.Z
+end
+-- Push a hinged door open or shut. Which sign opens it isn't stored anywhere, so the first push is checked 0.15 s
+-- later and pushed the other way (twice as hard) if the door didn't move the right way; the sign is remembered.
+local function swing(sw, to_closed, speed)
+    local m, key = sw.StaticMesh, sw:GetAddress()
+    local s = swing_sign[key] or 1
+    if to_closed then s = -s end
+    local ax = sw:getAxis()
+    local function push(k) m:AddAngularImpulseInDegrees({ X = ax.X * speed * k, Y = ax.Y * speed * k, Z = ax.Z * speed * k }, FName("None"), true) end
+    local c0 = swing_closed(sw)
+    push(s)
+    after(0.15, function()
+        if not valid(sw) then return end
+        local c1 = swing_closed(sw)
+        local good = (to_closed and c1 > c0 + 0.002) or (not to_closed and c1 < c0 - 0.002)
+        if good then swing_sign[key] = to_closed and -s or s
+        else push(-2 * s); swing_sign[key] = to_closed and s or -s end
+        log(string.format("cupboard %s %s: shut-ness %.3f -> %.3f after 0.15 s, %s", cname(sw), to_closed and "slam" or "open",
+            c0, c1, good and "first push went the right way" or "pushed the other way"))
+        after(1.5, function()
+            if valid(sw) then log(string.format("cupboard %s 1.6 s later: shut-ness %.3f, latched %s", cname(sw), swing_closed(sw), tostring(not sw.opened))) end
+        end)
+    end)
+end
+
+local function cupboards_near(cam, max_cm)
+    local list, held = {}, held_addr()
+    for _, lk in ipairs(FindAllOf("locker_C") or {}) do
+        if valid(lk) then
+            local ok, good = pcall(function()
+                return cname(lk) ~= "locker_death_C" and not lk.closed and lk.blockedBy == 0 and not lk.head
+                    and not valid(lk.triggerOnOpen) and lk.triggerKey:ToString() == "None" and not lk.a:IsPlaying()
+            end)
+            if ok and good then
+                local dd = dist(loc(lk), cam)
+                if dd > 100 and dd <= max_cm then list[#list + 1] = { kind = "locker", a = lk, d = dd } end
+            end
+        end
+    end
+    for _, sw in ipairs(FindAllOf("prop_swinger_C") or {}) do
+        if valid(sw) then
+            local ok, good = pcall(function()
+                return SWING_OK[cname(sw)] and sw.isLockable and not sw.locked and sw.hasSound and valid(sw.StaticMesh)
+                    and sw:GetAddress() ~= held
+            end)
+            if ok and good then
+                local dd = dist(loc(sw), cam)
+                if dd > 100 and dd <= max_cm then list[#list + 1] = { kind = "swing", a = sw, d = dd } end
+            end
+        end
+    end
+    return list
+end
+
+local function slam(it)
+    local a = it.a
+    if it.kind == "locker" then
+        if not a.opened then return end
+        louder(a.audio); a:open(false)
+    else
+        if not a.opened or swing_closed(a) > 0.99 then return end
+        louder(a.audio_close); swing(a, true, 450)
+    end
+end
+-- Closed: opens it (and slams it again slam_after s later, if given). Open: slams it. Returns "opened"/"slammed".
+local function cup_act(it, slam_after)
+    local a, gen = it.a, cup_gen
+    local is_open = (it.kind == "locker" and a.opened) or (it.kind == "swing" and a.opened and swing_closed(a) <= 0.99)
+    if is_open then slam(it); return "slammed" end
+    if it.kind == "locker" then a:open(true) else a:open(false); swing(a, false, 220) end
+    if slam_after then after(slam_after, function() if gen == cup_gen and valid(a) then slam(it) end end) end
+    return "opened"
+end
+
+local function fx_cupboards(many, fixed)
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local list = cupboards_near(cam, 1500)
+    if #list == 0 then return false, "no cupboard or locker within 15 m that may move" end
+    for i = #list, 2, -1 do local j = math.random(i); list[i], list[j] = list[j], list[i] end   -- shuffle
+    if not many then
+        local it = list[1]
+        local what = cup_act(it, (fixed or math.random() < 0.5) and rnd(1.5, 3.5) or nil)
+        return true, string.format("%s a %s %.1f m away (%d movable within 15 m)", what, cname(it.a), it.d / 100, #list)
+    end
+    if #list < 2 then return false, "only 1 cupboard or locker within 15 m (the single one still works)" end
+    local n = math.min(#list, fixed and 4 or math.random(3, 6))
+    local t, gen = 0, cup_gen
+    for i = 1, n do
+        local it = list[i]
+        after(t + 0.05, function() if gen == cup_gen and valid(it.a) then cup_act(it, rnd(1.2, 2.5)) end end)
+        t = t + rnd(0.5, 1.4)
+    end
+    return true, string.format("%d cupboards/lockers within 15 m go off over %.1f s (%d movable)", n, t, #list)
+end
+
+-------------------------------------------------------------------------------- scares 21-23 (1.6.0, docs/SCARES.md)
+local function feet_z()
+    local p = player(); local half = 90
+    pcall(function() half = p.CapsuleComponent:GetScaledCapsuleHalfHeight() end)
+    return loc(p).Z - half
+end
+-- Loose physics props (not held, not attached to anything such as a fridge door or a cupboard door).
+local function loose_props(cam, min_cm, max_cm)
+    local out, held = {}, held_addr()
+    for _, pr in ipairs(FindAllOf("prop_C") or {}) do
+        if valid(pr) then
+            local ok, l = pcall(loc, pr)
+            if ok then
+                local dd = dist(l, cam)
+                if dd > min_cm and dd < max_cm then
+                    local ok2, good = pcall(function()
+                        local m = pr.StaticMesh
+                        return valid(m) and m:IsSimulatingPhysics(FName("None")) and pr:GetAddress() ~= held
+                            and not valid(pr:GetAttachParentActor())
+                    end)
+                    if ok2 and good then out[#out + 1] = { pr, pr.StaticMesh, l, dd } end
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- 21: an item resting 0.6-2.3 m above the floor, 1.5-7 m away, gets a gentle push toward the player's side.
+local function fx_tip()
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local fz = feet_z()
+    local c = {}
+    for _, x in ipairs(loose_props(cam, 150, 700)) do
+        local h = x[3].Z - fz
+        if h >= 60 and h <= 230 then x[5] = h; c[#c + 1] = x end
+    end
+    if #c == 0 then return false, "no loose item on a shelf or table 1.5-7 m away" end
+    local x = c[math.random(#c)]
+    local ang = math.atan(cam.Y - x[3].Y, cam.X - x[3].X) + math.rad(rnd(-35, 35))
+    local sp = rnd(110, 170)
+    x[2]:AddImpulse({ X = math.cos(ang) * sp, Y = math.sin(ang) * sp, Z = 40 }, FName("None"), true)
+    return true, string.format("pushed %s off something %.1f m up, %.1f m away (%.0f cm/s)", cname(x[1]), x[5] / 100, x[4] / 100, sp)
+end
+
+-- 22: an item behind the player that isn't on screen is turned (and slid a little if nothing is in the way).
+local function fx_moved()
+    local cam, yaw = camera()
+    if not cam then return false, "no camera" end
+    local c = {}
+    for _, x in ipairs(loose_props(cam, 150, 800)) do
+        local a = math.deg(math.atan(x[3].Y - cam.Y, x[3].X - cam.X))
+        local off = math.abs(((a - yaw + 540) % 360) - 180)
+        local seen = false
+        pcall(function() seen = x[1]:WasRecentlyRendered(0.2) end)
+        if off > 110 and not seen then c[#c + 1] = x end
+    end
+    if #c == 0 then return false, "no loose item behind the player, out of view, 1.5-8 m away" end
+    local x = c[math.random(#c)]
+    local pr, l = x[1], x[3]
+    local r = pr:K2_GetActorRotation()
+    local turn = (math.random() < 0.5 and -1 or 1) * rnd(70, 160)
+    local da = math.random() * 2 * math.pi
+    local slide = rnd(25, 50)
+    local to = { X = l.X + math.cos(da) * (slide + 30), Y = l.Y + math.sin(da) * (slide + 30), Z = l.Z }
+    local blk = true
+    pcall(function()
+        blk = ksl():LineTraceSingle(player(), l, to, 0, false, { pr }, 0, {}, true, { R = 0, G = 0, B = 0, A = 0 }, { R = 0, G = 0, B = 0, A = 0 }, 0)
+    end)
+    if blk then slide = 0 end
+    local nl = { X = l.X + math.cos(da) * slide, Y = l.Y + math.sin(da) * slide, Z = l.Z + 3 }
+    pr:K2_SetActorLocationAndRotation(nl, { Pitch = r.Pitch, Yaw = r.Yaw + turn, Roll = r.Roll }, false, {}, true)
+    pcall(function()
+        x[2]:SetPhysicsLinearVelocity({ X = 0, Y = 0, Z = 0 }, false, FName("None"))
+        x[2]:SetPhysicsAngularVelocityInDegrees({ X = 0, Y = 0, Z = 0 }, false, FName("None"))
+    end)
+    return true, string.format("moved %s %.1f m behind: turned %.0f deg, slid %.0f cm%s", cname(pr), x[4] / 100, turn, slide,
+        blk and " (no room to slide)" or "")
+end
+
+-- 23: 1-3 bangs 8-18 m away at a spot with a wall between it and the player (line trace blocked).
+local BANGS = { SOUNDS.bang, DOORHIT, SOUNDS.metal }
+local function fx_bang(fixed)
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local p = player()
+    for _ = 1, 12 do
+        local r = rnd(800, 1800)
+        local at = around(cam, math.random(0, 359), r, rnd(0, 50))
+        local hit = {}
+        local ok, blk = pcall(function()
+            return ksl():LineTraceSingle(p, cam, at, 0, false, {}, 0, hit, true, { R = 0, G = 0, B = 0, A = 0 }, { R = 0, G = 0, B = 0, A = 0 }, 0)
+        end)
+        if ok and blk and hit.Location and dist(cam, hit.Location) >= 200 then
+            local snd = BANGS[math.random(#BANGS)]
+            local n = fixed and 2 or math.random(1, 3)
+            local t = 0
+            for _ = 1, n do after(t + 0.05, function() play_at(snd, at, 1.4, fixed) end); t = t + rnd(0.35, 0.7) end
+            return true, string.format("%d bang(s) %.0f m away behind a wall (wall at %.1f m)", n, r / 100, dist(cam, hit.Location) / 100)
+        end
+    end
+    return false, "no spot 8-18 m away with a wall in between"
+end
+
 -------------------------------------------------------------------------------- the game's hallucinations
 -- ticker_lightsanity_C is the game's sanity system. Its figures / ghost (npc_insanity_*) appear, whisper, move and
 -- dissolve on their own (they never hurt). The game spawns them with BeginDeferredActorSpawnFromClass(self, Class,
@@ -867,6 +1115,11 @@ local EFFECTS = {
     lights_out = { cost = 4, cd = 180, run = function() return fx_lights_out() end },
     trip    = { cost = 8, cd = 600, run = function(_, fx) return fx_trip(fx) end },
     flashlight_flicker = { cost = 2, cd = 45, run = function() return fx_flashlight() end },
+    tip     = { cost = 2, cd = 40,  run = function() return fx_tip() end },
+    moved   = { cost = 2, cd = 90,  run = function() return fx_moved() end },
+    bang    = { cost = 1, cd = 30,  run = function(_, fx) return fx_bang(fx) end },
+    cupboard  = { cost = 2, cd = 30,  run = function(_, fx) return fx_cupboards(false, fx) end },
+    cupboards = { cost = 5, cd = 120, run = function(_, fx) return fx_cupboards(true, fx) end },
 }
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
@@ -929,6 +1182,7 @@ local function restore_all(why)
     power_restore(why)
     flash_restore(why)
     trip_end(why)
+    cup_restore(why)
 end
 
 local function panic()
@@ -975,6 +1229,11 @@ local TESTS = {
     { id = "lights_out",     label = "lights out",          fx = "lights_out", num = 18 },
     { id = "trip",           label = "trip",                fx = "trip", num = 19 },
     { id = "flashlight_flicker", label = "flashlight flicker", fx = "flashlight_flicker", num = 20 },
+    { id = "tip",            label = "falling item",        fx = "tip", num = 21 },
+    { id = "moved",          label = "moved item",          fx = "moved", num = 22 },
+    { id = "bang",           label = "bang",                fx = "bang", num = 23 },
+    { id = "cupboard",       label = "cupboard",            fx = "cupboard", num = 24 },
+    { id = "cupboards",      label = "cupboards",           fx = "cupboards", num = 25 },
 }
 
 local function run_test(id)
@@ -1051,7 +1310,7 @@ local function row_text(m)
     elseif m.test then
         if m.test.fx == "random" then return "Test: random scare" end
         local num = m.test.num or (m.n >= 8 and m.n - 3)
-        return (hide and num) and ("Test scare " .. num) or ("Test: " .. m.test.label)
+        return (hide and num and hidden_no(num)) and ("Test scare " .. num) or ("Test: " .. m.test.label)
     end
     return m.label
 end
