@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.2.0"
+local VERSION = "haunt 1.4.0"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -46,6 +46,8 @@ local DEFS = {
     { key = "flicker_off_max", label = "Blackout longest (s)",     kind = "num", def = 10, min = 1, max = 30, step = 1 },
     { key = "flicker_blinks", label = "Most blinks in a row",      kind = "num", def = 6,  min = 1, max = 12, step = 1 },
     { key = "flicker_radius", label = "Flicker reach (m)",         kind = "num", def = 25, min = 5, max = 80, step = 5 },
+    { key = "figure_near",   label = "Scares 5-6 nearest (m)",     kind = "num", def = 8,  min = 3, max = 40, step = 1 },
+    { key = "figure_far",    label = "Scares 5-6 farthest (m)",    kind = "num", def = 22, min = 4, max = 60, step = 1 },
     { key = "power_min",     label = "Power cut shortest (s)",     kind = "num", def = 5,  min = 2, max = 60, step = 1, hidden = "Scare 11 shortest (s)" },
     { key = "remote_volume", label = "Discord sounds volume",      kind = "num", def = 0.8, min = 0, max = 2, step = 0.1 },
     { key = "mute_discord",  label = "Mute Discord during soundboard", kind = "tog", def = 1 },
@@ -500,7 +502,37 @@ local FIGURE = "/Game/objects/npc/npc_insanity_genericFigure.npc_insanity_generi
 local KEL = "/Game/objects/npc/npc_insanity_genericKel.npc_insanity_genericKel_C"
 local GHOST = "/Game/objects/npc/npc_insanity_ghost.npc_insanity_ghost_C"
 
-local function spawn_npc(path, near_m, far_m, ang_fixed)
+-- Follows a spawned figure / ghost every 0.5 s for up to 60 s. Figure: when it dissolves (seen up close), the game's
+-- jump sting without sanity loss. Ghost: fades (disappear()) after the player looked at it for about 1.5 s.
+local function watch_npc(a, ghost, quiet)
+    local t, looked = 0, 0
+    local function tick()
+        if not valid(a) then return end
+        t = t + 0.5
+        if ghost then
+            if a.disappeared then return end
+            local cam, yaw = camera()
+            if cam then
+                local l = loc(a)
+                local d = dist(cam, l)
+                local off = math.abs(((math.deg(math.atan(l.Y - cam.Y, l.X - cam.X)) - yaw + 540) % 360) - 180)
+                if d < 2000 and off < 35 then looked = looked + 0.5 end
+            end
+            if looked >= 1.5 or t >= 60 then pcall(function() a:disappear() end); log("ghost faded (" .. (t >= 60 and "time" or "seen") .. ")"); return end
+        else
+            if a.dissolved then
+                if not quiet then local ls = sanity(); if ls then pcall(function() ls:scare(0) end) end end
+                log("figure dissolved after " .. t .. " s")
+                return
+            end
+            if t >= 60 then pcall(function() a:dissolve() end); log("figure dissolved (time)"); return end
+        end
+        after(0.5, tick)
+    end
+    after(0.5, tick)
+end
+
+local function spawn_npc(path, near_m, far_m, ang_fixed, quiet)
     local ls = sanity()
     if ls and not ls.rule_entities then return false, "the game's 'entities' rule is off in this save" end
     local cls = asset(path)
@@ -509,27 +541,57 @@ local function spawn_npc(path, near_m, far_m, ang_fixed)
     local p = player()
     if not cam or not p then return false, "no camera" end
     local feet = loc(p)
-    local ang = ang_fixed and (yaw + ang_fixed) or math.random(0, 359)
-    local r = rnd(near_m, far_m) * 100
-    local at = around({ X = cam.X, Y = cam.Y, Z = feet.Z + 20 }, ang, r, 0)
+    local ang, r, at, seen_spot
+    -- Random spot (any angle, random distance in range). Up to 12 tries for one the player could see from here
+    -- (clear line from the eyes to the figure's head height), so it isn't hidden behind a wall.
+    for try = 1, (ang_fixed and 1 or 12) do
+        ang = ang_fixed and (yaw + ang_fixed) or math.random(0, 359)
+        r = rnd(near_m, far_m) * 100
+        at = around({ X = cam.X, Y = cam.Y, Z = feet.Z + 20 }, ang, r, 0)
+        local ok, blk = pcall(function()
+            return ksl():LineTraceSingle(p, cam, { X = at.X, Y = at.Y, Z = feet.Z + 150 }, 0, false, {}, 0, {}, true,
+                { R = 0, G = 0, B = 0, A = 0 }, { R = 0, G = 0, B = 0, A = 0 }, 0)
+        end)
+        seen_spot = ok and not blk
+        if seen_spot then break end
+    end
     local face = math.deg(math.atan(cam.Y - at.Y, cam.X - at.X))
     local half = math.rad(face) / 2
     local tr = { Rotation = { X = 0, Y = 0, Z = math.sin(half), W = math.cos(half) }, Translation = at, Scale3D = { X = 1, Y = 1, Z = 1 } }
     local a = gps():BeginDeferredActorSpawnFromClass(p, cls, tr, 2, nil)
+    if valid(a) and path ~= GHOST then
+        -- npc_insanity_genericFigure.timer_dissolve (every 0.5 s) dissolves the figure at once while the game's
+        -- insanity eventTier < disappearBelowTier (2): a sane player never saw it (proved 2026-12-02). 0 = stays until
+        -- seen within dissolveDistance (10 m) or it walks up to the player. No camera yank (spawnPlayerFocusOnDissolve,
+        -- bad in VR) and no sanity loss on dissolve (scarePlayerOnDissolve): Haunt plays its own sting instead.
+        pcall(function() a.disappearBelowTier = 0; a.spawnPlayerFocusOnDissolve = false; a.scarePlayerOnDissolve = false end)
+    end
     if valid(a) then gps():FinishSpawningActor(a, tr) end
+    if valid(a) and path == GHOST then
+        -- npc_insanity_ghost.timer_disappear (1 s) makes it vanish at once while eventTier < 2 (hard-coded); stop that
+        -- timer and fade it the game's way (disappear()) once the player has looked at it for a moment.
+        pcall(function() ksl():K2_ClearTimer(a, "timer_disappear") end)
+    end
+    if valid(a) then watch_npc(a, path == GHOST, quiet) end
     if not valid(a) then
         if ls and path ~= GHOST then ls:trySpawnFigure(1.0, cls); return true, "figure placed by the game's own spawner (far)" end
         if ls then ls:trySpawnGhost(1.0); return true, "ghost placed by the game's own spawner (far)" end
         return false, "spawn failed"
     end
-    return true, string.format("%s at %.0f m, %.0f deg from view", path:match("([%w_]+)_C$") or "npc", r / 100, ((ang - yaw + 540) % 360) - 180)
+    return true, string.format("%s at %.0f m, %.0f deg from view%s", path:match("([%w_]+)_C$") or "npc", r / 100, ((ang - yaw + 540) % 360) - 180,
+        seen_spot and ", in sight" or ", behind cover")
 end
 
+local function npc_range()
+    return math.min(S.figure_near, S.figure_far), math.max(S.figure_near, S.figure_far)
+end
 local function fx_figure(fixed)
-    return spawn_npc((not fixed and math.random() < 0.35) and KEL or FIGURE, fixed and 10 or 8, fixed and 10 or 25, fixed and 0 or nil)
+    local lo, hi = npc_range()
+    return spawn_npc((not fixed and math.random() < 0.35) and KEL or FIGURE, fixed and 12 or lo, fixed and 12 or hi, fixed and 0 or nil)
 end
 local function fx_ghost(fixed)
-    return spawn_npc(GHOST, fixed and 8 or 6, fixed and 8 or 20, fixed and 30 or nil)
+    local lo, hi = npc_range()
+    return spawn_npc(GHOST, fixed and 8 or lo, fixed and 8 or hi, fixed and 30 or nil)
 end
 
 -- Jump sting: the game's scare(Sub) = sanity -= Sub, scare2_Cue 2D, screen pulse. Sub 0 = no sanity lost.
@@ -616,7 +678,7 @@ local function fx_hunt(fixed)
     stalk(math.floor(T / 2.2), 25, 2.5, T - 4, nil)
     after(t + 2.4, function()   -- just before the lights come back
         if not hunt_busy then return end
-        spawn_npc(math.random() < 0.5 and FIGURE or KEL, 3, 4.5, 0)
+        spawn_npc(math.random() < 0.5 and FIGURE or KEL, 3, 4.5, 0, true)
     end)
     after(t + 2.6, function()
         if not hunt_busy then return end

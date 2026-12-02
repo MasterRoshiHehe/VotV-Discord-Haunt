@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0
+- Scares 5 and 6 no longer vanish the moment they appear (the game removes them at once for a calm player; Haunt now
+  keeps them until you see them). Random spot you can see from where you stand, distance range in the menu.
+
 ## 1.3.0
 - HauntBot is now a window instead of a command prompt: token (Paste / Save / open Developer Portal), Start / Stop,
   "Add the bot to my server", game status and fear budget, mute toggle, surprise log, PANIC.
