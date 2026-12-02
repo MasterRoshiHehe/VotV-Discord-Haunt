@@ -5,6 +5,9 @@
 - HauntBot: `/spook` and `/scare` remember the player each friend picked last; `player:` can be left out after the
   first time.
 - Scare 43 "Asmongold": a few roaches show up around you (1 point).
+- HauntBot: typing in `/spook` or `/scare` matches each word on its own, best match first.
+- Coming from 1.7.1? Everything in 1.7.2 to 1.8.3 (custom emails, `/spook`, new scares, slower budget) is in this
+  release too; see CHANGELOG.md. Update both the game mod and HauntBot.
 
 ## 1.8.3
 - Three small ATV scares (39-41), surprises (spoilers in docs/SCARES.md). Cheap, long cooldowns, on/off and test
