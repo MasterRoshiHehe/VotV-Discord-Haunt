@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.1.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    const string Version = "1.7.0";
+    const string Version = "1.7.1";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -365,7 +365,6 @@ static class HauntBot
             else if (k == "hide_names") HideNames = v != "0";
             else if (k == "check_updates") CheckUpdates = v == "1";
             else if (k == "player") PlayerName = v;
-            else if (k == "players") Players = v;
         }
         Log("Settings from " + ConfigFile + ": role=" + roleName + ", cooldown=" + cooldown + " s per friend, longest delay " + maxDelay + " s, " + perFriend + " waiting scares per friend, token " + (token == "" ? "missing" : "set"));
     }
@@ -377,7 +376,7 @@ static class HauntBot
             "token=" + token + "\r\nrole=" + roleName + "\r\ncooldown=" + cooldown + "\r\nsoundboard_cooldown=" + sbCooldown +
             "\r\nhide_names=" + (HideNames ? 1 : 0) +
             "\r\n# check_updates=1: ask github.com for the newest HauntBot version at start (nothing about you is sent)\r\ncheck_updates=" + (CheckUpdates ? 1 : 0) +
-            "\r\n# several players, one bot: player = this PC's player name; players = (host only) everyone's names, comma separated\r\nplayer=" + PlayerName + "\r\nplayers=" + Players +
+            "\r\n# several players, one bot: player = this PC's player name (each PC adds its own name to /scare)\r\nplayer=" + PlayerName +
             "\r\n# max_delay: longest delay friends may give a scare, in seconds (at most 840)\r\nmax_delay=" + maxDelay + "\r\nqueue_per_friend=" + perFriend + "\r\n# voice_channel=<channel id>: only soundboard sounds played in that voice channel (empty = any)\r\nvoice_channel=" + voiceChannel + "\r\n");
     }
 
@@ -447,9 +446,25 @@ static class HauntBot
     // ---------------------------------------------------------------- several players, one bot
     // Every haunted player's HauntBot logs in as the same bot (the host's token). Discord hands each command to every
     // copy; a copy acts only when the command's "player" is its own name or "everyone" (or has no player option).
-    // The host (Players set) registers the commands with that player list; the other copies don't register anything.
+    // Every copy registers the commands: it reads the player names already in the server's /scare and adds its own.
     public static string PlayerName = "";   // this PC's player
-    public static string Players = "";      // host only: every player's name, comma separated
+    static string Players = "";             // names for the command being registered, comma separated
+    static IEnumerable<string> KnownPlayers(string gid)
+    {
+        // shortcut: two PCs starting in the same second can drop one name; that player clicks Save again. Names stay until the bot is re-added.
+        var names = new List<string>();
+        try
+        {
+            var cmds = Json.DeserializeObject(Http("GET", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", null, true)) as object[];
+            foreach (var c in (cmds ?? new object[0]).OfType<Dictionary<string, object>>().Where(c => Str(c, "name") == "scare"))
+                foreach (var o in ((c.ContainsKey("options") ? c["options"] as object[] : null) ?? new object[0]).OfType<Dictionary<string, object>>().Where(o => Str(o, "name") == "player"))
+                    foreach (var ch in ((o.ContainsKey("choices") ? o["choices"] as object[] : null) ?? new object[0]).OfType<Dictionary<string, object>>())
+                        names.Add(Str(ch, "name"));
+        }
+        catch (Exception e) { Log("Could not read the player names already in the server: " + e.Message); }
+        if (PlayerName != "") names.Insert(0, PlayerName);
+        return names;
+    }
     static string[] PlayerList()
     {
         return Players.Split(',').Select(x => x.Trim()).Where(x => x != "" && !x.Equals("everyone", StringComparison.OrdinalIgnoreCase))
@@ -603,8 +618,8 @@ static class HauntBot
 
     static void RegisterCommands(string gid, string gname)
     {
+        Players = string.Join(",", KnownPlayers(gid));
         bool multi = PlayerList().Length > 0;
-        if (!multi && PlayerName != "") { Log("Server '" + gname + "': joined as player '" + PlayerName + "'. The host's HauntBot sets up the commands."); return; }
         var prices = Prices();
         registeredPrices = PriceKey(prices);
         lock (guildNames) guildNames[gid] = gname;
@@ -1541,17 +1556,14 @@ class HauntForm : Form
         L(p2, "Your name:", 10, 120, 70, 20, Dim, F(8.5f, FontStyle.Regular));
         var meBox = new TextBox { Left = 80, Top = 117, Width = 110, Text = HauntBot.PlayerName, BackColor = Color.FromArgb(8, 5, 12), ForeColor = Cyan, BorderStyle = BorderStyle.FixedSingle };
         p2.Controls.Add(meBox);
-        L(p2, "All players (host):", 198, 120, 110, 20, Dim, F(8.5f, FontStyle.Regular));
-        var allBox = new TextBox { Left = 308, Top = 117, Width = 150, Text = HauntBot.Players, BackColor = Color.FromArgb(8, 5, 12), ForeColor = Cyan, BorderStyle = BorderStyle.FixedSingle };
-        p2.Controls.Add(allBox);
+        L(p2, "Only if friends share one bot; else leave empty.", 198, 120, 260, 20, Dim, F(8.5f, FontStyle.Regular));
         B(p2, "Save", 464, 114, 72, Ecto, (s, e) =>
         {
             HauntBot.PlayerName = meBox.Text.Trim().Replace(",", "").Replace(":", "");
-            HauntBot.Players = allBox.Text.Trim();
             meBox.Text = HauntBot.PlayerName;
             try { HauntBot.SaveConfig(); } catch { }
-            HauntBot.Log(HauntBot.PlayerName == "" ? "Player name cleared: one player, as before." :
-                "Player name '" + HauntBot.PlayerName + "' saved." + (HauntBot.Players.Trim() == "" ? " This PC only listens; the host's HauntBot sets up the commands." : " You are the host: the commands are set up for " + HauntBot.Players + " and everyone."));
+            HauntBot.Log(HauntBot.PlayerName == "" ? "Player name cleared." :
+                "Player name '" + HauntBot.PlayerName + "' saved. It is added to the player choices of /scare in your server.");
             if (HauntBot.Running) { HauntBot.Stop(); HauntBot.Start(); }
         });
 

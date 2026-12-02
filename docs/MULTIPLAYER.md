@@ -6,15 +6,17 @@ with Haunt **and** HauntBot on his own PC, because scares reach the game through
 ## Setup
 
 **Host** (the person who made the bot, see DISCORD-SETUP.md):
-1. In HauntBot, step 2: **Your name** = your own name (e.g. `Glarthon`). **All players (host)** = everyone who can
-   be haunted, comma separated, yourself included (e.g. `Glarthon, Bob, Alice`). Press **Save**.
+1. In HauntBot, step 2: **Your name** = your own name (e.g. `Glarthon`). Press **Save**.
 2. Send each player the bot token **privately** (a direct message, not a channel).
 
 **Each other player:**
 1. Install the mod (README) and start HauntBot.
 2. Step 1: paste the token from the host and press Save token. Don't press "Add the bot to my server": it is
    already there.
-3. Step 2: **Your name** = exactly the name the host typed for you. Leave **All players** empty. Press **Save**.
+3. Step 2: **Your name** = your own name. Press **Save**.
+
+Nobody types anyone else's name. Each HauntBot adds its own name to the player choices of `/scare` when it starts
+(or when Save is pressed), keeping the names already there.
 
 ## Using it
 
@@ -23,8 +25,9 @@ with Haunt **and** HauntBot on his own PC, because scares reach the game through
 - `/haunt-panel player:<name or everyone>` posts a button panel for that player (or for everyone).
 - `/voice`, `/haunt-status` and `/haunt-panic` have the same player option (empty = everyone for status and panic).
 - Fear budget, cooldowns, the surprise log, PANIC, soundboard muting and the game's test buttons stay separate per PC.
-- The host doesn't need to be online. Only when the player list changes does the host start HauntBot once, so
-  Discord gets the new names.
+- The host doesn't need to be online.
+- Names stay in the list after a player stops. Picking someone whose HauntBot isn't running gets no answer.
+- If two players start HauntBot in the same second, one name can be missed: that player presses **Save** again.
 
 ## How it works, and the one thing to know
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1
+- HauntBot: with one shared bot, each player now types only his own name. Every HauntBot adds its name to
+  /scare's player choices by itself; the host's "All players" box is gone.
+- Install notes no longer point to Thunderstore (Haunt isn't there yet).
+
 ## 1.7.0
 - Two new scares (26-27), inspired by Paranormal Activity. They stay a surprise (spoilers in docs/SCARES.md).
   Each can be turned off and has a test button. PANIC and turning the mod off undo them.
