@@ -3,6 +3,9 @@
 ## 1.4.0
 - Scares 5 and 6 no longer vanish the moment they appear (the game removes them at once for a calm player; Haunt now
   keeps them until you see them). Random spot you can see from where you stand, distance range in the menu.
+- HauntBot: friends can delay a scare or voice clip (`/scare type:... delay:2m`, up to 10 min); no delay = right away.
+  `/haunt-cancel` cancels your waiting ones, PANIC cancels all. The HauntBot window lists waiting scares
+  (only the count while Surprise is on).
 
 ## 1.3.0
 - HauntBot is now a window instead of a command prompt: token (Paste / Save / open Developer Portal), Start / Stop,
