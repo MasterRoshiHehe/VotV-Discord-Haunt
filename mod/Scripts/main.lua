@@ -190,11 +190,10 @@ local function rnd(a, b) return a + math.random() * (b - a) end
 local function around(c, deg, r, dz) local a = math.rad(deg); return { X = c.X + math.cos(a) * r, Y = c.Y + math.sin(a) * r, Z = c.Z + (dz or 0) } end
 local ROT0 = { Pitch = 0, Yaw = 0, Roll = 0 }
 
--- Run fn after sec seconds on the game thread; errors are logged, never thrown.
+-- Run fn after sec seconds on the game thread; errors are logged, never thrown. Game-thread timers only: Lua running on
+-- UE4SS's async thread at the same time as the game thread corrupted the Lua registry (friend's PANIC, 1.9.1).
 local function after(sec, fn)
-    ExecuteWithDelay(math.max(1, math.floor(sec * 1000)), safe("timer", function()
-        ExecuteInGameThread(safe("timer", fn))
-    end))
+    ExecuteInGameThreadWithDelay(math.max(1, math.floor(sec * 1000)), safe("timer", fn))
 end
 
 -- Why a scare can't happen right now (nil = OK). Commands are dropped, not queued.
@@ -350,7 +349,7 @@ local function run_lights(groups, steps, label)
         local ok, e = pcall(lamps_set, groups, st[1])
         if not ok then log("lights ERROR: " .. tostring(e)); lights_restore("error"); return end
         if st[2] <= 0 then step(); return end
-        ExecuteWithDelay(math.floor(st[2] * 1000), safe("steps", function() ExecuteInGameThread(safe("steps", step)) end))
+        ExecuteInGameThreadWithDelay(math.max(1, math.floor(st[2] * 1000)), safe("steps", step))
     end
     step()
 end
@@ -506,7 +505,7 @@ local function fx_flashlight()
         if not pl or not pl.flashlight then flash_restore("player switched it off"); return end
         pcall(function() pl.light_R:SetVisibility(st[1], false) end)
         if st[2] <= 0 then step(); return end
-        ExecuteWithDelay(math.floor(st[2] * 1000), safe("steps", function() ExecuteInGameThread(safe("steps", step)) end))
+        ExecuteInGameThreadWithDelay(math.max(1, math.floor(st[2] * 1000)), safe("steps", step))
     end
     step()
     return true, string.format("flashlight flicker '%s': %d steps, %.1f s", name, #steps, total)
@@ -1819,12 +1818,7 @@ local function write_pose()
     local f = io.open(POSEF, "w")
     if f then f:write(string.format("%.0f %.0f %.0f %.1f %.2f\n", cam.X, cam.Y, cam.Z, yaw, os.clock())); f:close() end
 end
--- Only hands work to the game thread while a sound plays (was 10 game-thread calls a second, always), and reuses one
--- wrapped function: fewer cross-thread Lua calls for UE4SS 3.0.1 (friend's "Ref was not function" PANIC, cause unproven).
-local pose_game = safe("pose", write_pose)
-LoopAsync(100, safe("pose", function()
-    if os.clock() <= remote_until then ExecuteInGameThread(pose_game) end
-end))
+LoopInGameThreadWithDelay(100, safe("pose", write_pose))   -- game thread only (see after())
 
 -------------------------------------------------------------------------------- ATV (1.8.3, scares 39-41)
 -- Checked in the dump (objects/ATV): ATV_C is a Pawn; isDriven + player = someone rides it; lights = headlights on
@@ -2371,8 +2365,8 @@ end
 local next_random = nil
 local ticks = 0
 local was_enabled = false
-LoopAsync(500, safe("loop", function()
-    ExecuteInGameThread(function()
+LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (see after())
+    do
         local ok, e = pcall(function()
             ticks = ticks + 1
             if ticks % 4 == 0 then load_settings(false); write_status() end
@@ -2398,7 +2392,7 @@ LoopAsync(500, safe("loop", function()
             if menu_open and ticks % 2 == 0 then menu_draw() end
         end)
         if not ok then log("loop ERROR: " .. tostring(e)) end
-    end)
+    end
 end))
 
 math.randomseed(os.time())
