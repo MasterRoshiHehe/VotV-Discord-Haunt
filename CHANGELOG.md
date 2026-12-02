@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.2
+- Sleep skipping: nights slept through in a row give friends back more each time (half, 65 %, then 80 % of the
+  missing points). A night you stay up starts again at half.
+- Quiet debt: after an hour with no scares, the fear budget keeps filling past its maximum (10 + 4 = 14), so friends
+  can chain two big scares. Extra points stay until spent.
+- VR menu: Haunt > Limits > Budget rules (gap between big scares, sleep refill, nights in a row, quiet debt).
+
 ## 1.8.1 (slow-burn balance)
 - Fear budget refills 1 point every 4 min 20 s (was 20 s). Random scares every 12 min on average (was 4).
 - All scares got new prices and longer cooldowns (2 min to 40 min); every scare costing 3+ waits at least 10 min.

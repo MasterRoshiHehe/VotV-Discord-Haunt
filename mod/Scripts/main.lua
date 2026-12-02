@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.8.1"
+local VERSION = "haunt 1.8.2"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -50,6 +50,9 @@ local DEFS = {
     { key = "budget_refill", label = "Seconds per budget point",   kind = "num", def = 260, min = 30, max = 1200, step = 10 },
     { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
     { key = "sleep_refill",  label = "Sleeping through the night refills half", kind = "tog", def = 1 },
+    { key = "sleep_streak",  label = "Nights in a row refill more (50/65/80%)", kind = "tog", def = 1 },
+    { key = "quiet_min",     label = "Quiet debt after (min), 0=off", kind = "num", def = 60, min = 0, max = 240, step = 10 },
+    { key = "quiet_extra",   label = "Quiet debt extra points",    kind = "num", def = 4,  min = 1, max = 20, step = 1 },
     { key = "per_minute",    label = "Max scares per minute",      kind = "num", def = 6,  min = 1, max = 20, step = 1 },
     { key = "spawn_max",     label = "Max items placed at once",   kind = "num", def = 20, min = 1, max = 50, step = 1 },
     { key = "items_gone_min", label = "Items vanish after (min) from", kind = "num", def = 5, min = 1, max = 120, step = 1 },
@@ -1855,14 +1858,28 @@ local recent = {}
 local status = "ready"
 local last_random = nil
 
+-- Quiet debt: after quiet_min minutes with no scare fired, the budget keeps refilling past budget_max up to
+-- budget_max + quiet_extra (friends can chain two big ones). Once a scare fires the cap is budget_max again;
+-- points above it stay until spent.
+local last_scare = os.time()
+local quiet_logged = false
+local function budget_cap()
+    if S.quiet_min > 0 and os.time() - last_scare >= S.quiet_min * 60 then return S.budget_max + S.quiet_extra end
+    return S.budget_max
+end
 local function refill()
     local now = os.time()
     local per = math.max(1, S.budget_refill)
+    local cap = budget_cap()
+    if cap > S.budget_max and not quiet_logged then
+        quiet_logged = true
+        log(string.format("quiet debt: no scare for %d min, budget may now refill to %d", S.quiet_min, cap))
+    end
     while now - last_refill >= per do
         last_refill = last_refill + per
-        if budget < S.budget_max then budget = budget + 1 end
+        if budget < cap then budget = budget + 1 end
     end
-    if budget > S.budget_max then budget = S.budget_max end
+    if budget > S.budget_max + S.quiet_extra then budget = S.budget_max + S.quiet_extra end
 end
 
 -- source: "test" (test button: fixed placement, skips budget, cooldowns and the on/off switches), "random mode",
@@ -1893,6 +1910,7 @@ local function run_effect(name, args, source)
         budget = budget - e.cost
         last_fx[name] = os.time()
         if e.cost >= 6 then last_big = os.time() end
+        last_scare = os.time(); quiet_logged = false
         recent[#recent + 1] = os.time()
     end
     status = msg
@@ -2133,6 +2151,7 @@ RegisterKeyBind(Key.RETURN, on_key(function() if menu_open then menu_press() end
 -- gives back half of the missing fear points (2/10 -> 6/10). gamemode.isSleep, hour = daynightCycle.timeZ.X
 -- (daynightCycle.getNamedDaytime: Hour = timeZ.X, Minute = timeZ.Y, Day = timeZ.Z).
 local sleep_hour = nil
+local sleep_streak, sleep_last_day = 0, nil   -- nights slept through in a row (day = timeZ.Z)
 local function sleep_check()
     local g = gamemode()
     if not g then sleep_hour = nil; return end
@@ -2148,10 +2167,19 @@ local function sleep_check()
     local night = from >= 18 or (from >= 0 and from < 5)
     local day = h and h >= 6 and h < 18
     if S.sleep_refill ~= 0 and night and day then
+        -- Sleep skipping: nights in a row give back more of the missing points: 50%, 65%, then 80%. A night
+        -- (game day) without sleeping through it starts the count again.
+        local d = nil
+        pcall(function() d = g.daynightCycle.timeZ.Z end)
+        if d and sleep_last_day and d == sleep_last_day + 1 then sleep_streak = sleep_streak + 1 else sleep_streak = 1 end
+        sleep_last_day = d
+        local n = S.sleep_streak ~= 0 and sleep_streak or 1
+        local frac = ({ 0.5, 0.65, 0.8 })[math.min(n, 3)]
         local before = budget
-        budget = math.min(S.budget_max, budget + math.floor((S.budget_max - budget) / 2))
+        if budget < S.budget_max then budget = math.min(S.budget_max, budget + math.floor((S.budget_max - budget) * frac)) end
         status = string.format("slept through the night: fear budget %d -> %d", before, budget)
-        log(string.format("woke at hour %d after sleeping from hour %d: slept through the night, fear budget %d -> %d of %d", h, from, before, budget, S.budget_max))
+        log(string.format("woke at hour %d (day %s) after sleeping from hour %d: night %d in a row, %d%% of the missing points back, fear budget %d -> %d of %d",
+            h, tostring(d), from, sleep_streak, math.floor(frac * 100 + 0.5), before, budget, S.budget_max))
     else
         log(string.format("woke at hour %s (slept from %d): no refill (%s)", tostring(h), from, S.sleep_refill == 0 and "sleep refill off" or "not night to day"))
     end
