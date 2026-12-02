@@ -853,7 +853,7 @@ local function fx_cupboards(many, fixed)
     if not cam then return false, "no camera" end
     local list = cupboards_near(cam, 1500)
     if #list == 0 then return false, "no cupboard or locker within 15 m that may move" end
-    for i = #list, 2, -1 do local j = math.random(i); list[i], list[j] = list[j], list[i] end   -- shuffle
+    table.sort(list, function(x, y) return x.d < y.d end)   -- closest first (user: always the closest one)
     if not many then
         local it = list[1]
         local what = cup_act(it, (fixed or math.random() < 0.5) and rnd(1.5, 3.5) or nil)
