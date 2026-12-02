@@ -695,7 +695,11 @@ static class HauntBot
         {
             string q = (Opt(data, "type") ?? "").Trim();
             var all = PricedScares(Prices());
-            var hits = all.Where(x => q == "" || x[1].IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 || x[0].IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            // each typed word counts on its own ("flash off" finds the flashlight one); most words matched first, then cheapest
+            var words = q.Split(new[] { ' ', ',', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
+            var hits = q == "" ? all.ToList() : all
+                .Select((x, i) => new { x, i, n = words.Count(w => x[1].IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0 || x[0].IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0) })
+                .Where(h => h.n > 0).OrderByDescending(h => h.n).ThenBy(h => h.i).Select(h => h.x).ToList();
             if (q == "")
             {
                 // /spook: Random + the 24 cheapest; /scare: the rest (Discord shows at most 25). Typing searches all of them.
