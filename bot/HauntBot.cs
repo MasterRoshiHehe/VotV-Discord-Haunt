@@ -32,13 +32,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.25.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.31.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.25";
+    internal const string Version = "1.9.31";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -141,8 +141,23 @@ static class HauntBot
     static bool IsSpook(string name) { return name != null && name.StartsWith("spook"); }
     // 1.9.17 pool-only spooks (cost 13-18): only through /haunt-pot, a second friend confirms, the mod runs one at a time
     internal static readonly string[] Pooled = { "long_night", "lurker_finale", "lockdown", "storm" };
+    // 1.9.29 teases (mod tease.lua, docs/TEASES.md): tease_<theme> = a harmless sound from one of the base's machines
+    // (sometimes the real scare follows), payoff_<theme> = that real scare (cheaper while the theme is armed),
+    // spook_<theme> = both in one purchase. Own commands /spook-tease, /spook-payoff, /spook-bundle, not /spook1..10:
+    // payoff prices change while a theme is armed, which must not re-register the commands (PriceKey skips them).
+    internal static readonly string[] TeaseThemes = { "servers", "terminal", "clock", "kitchen" };
+    static readonly Dictionary<string, string> TeaseWhat = new Dictionary<string, string> {
+        { "servers", "the server hum dips" }, { "terminal", "clicks at an empty computer" }, { "clock", "a clock ticks where there is none" }, { "kitchen", "a fridge door slams" } };
+    static readonly Dictionary<string, string> PayoffWhat = new Dictionary<string, string> {
+        { "servers", "power cut" }, { "terminal", "power cut" }, { "clock", "a bang" }, { "kitchen", "a tap turns on" } };
+    internal static readonly string[][] Teases = TeaseThemes.SelectMany(t => new[] {
+        new[] { "tease_" + t, "Tease: " + TeaseWhat[t] },
+        new[] { "payoff_" + t, "Payoff (" + t + "): " + PayoffWhat[t] },
+        new[] { "spook_" + t, "Tease + payoff (" + t + "): " + TeaseWhat[t] + ", later " + PayoffWhat[t] } }).ToArray();
+    static bool IsTease(string id) { return id != null && (id.StartsWith("tease_") || id.StartsWith("payoff_") || id.StartsWith("spook_")); }
+    static bool Known(string id) { return Scares.Any(x => x[0] == id) || Teases.Any(x => x[0] == id); }
 
-    static string PriceKey(Dictionary<string, int> p) { return string.Join(",", p.OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value)); }
+    static string PriceKey(Dictionary<string, int> p) { return string.Join(",", p.Where(k => !IsTease(k.Key)).OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value)); }
 
     // Servers whose commands are registered, and the prices they show. Checked once a minute: new prices -> register again.
     static readonly Dictionary<string, string> guildNames = new Dictionary<string, string>();
@@ -765,7 +780,7 @@ static class HauntBot
             if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("day_discord:board-") || kv.Key.StartsWith("streak_discord:board-") ||
                                          kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker" || kv.Key == "pooled" ||
-                                         kv.Key == "bonus" || kv.Key == "today" || kv.Key == "daily_free")) sb.Append(kv.Key + "=" + kv.Value + "\n");
+                                         kv.Key == "bonus" || kv.Key == "today" || kv.Key == "daily_free" || kv.Key == "heat" || kv.Key == "heat_on" || kv.Key == "heat_band" || kv.Key == "caught_on" || kv.Key == "caught_last")) sb.Append(kv.Key + "=" + kv.Value + "\n");
         lock (queue) { int wi = 0; foreach (var w in queue) sb.Append("wait_" + (++wi) + "=" + w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name.Replace("\n", " ") + "\n"); }
         foreach (var l in PotBus()) sb.Append(l + "\n");
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("cd_")))
@@ -836,7 +851,7 @@ static class HauntBot
             Log(from + " pressed PANIC on the player board.");
             return "PANIC: everything stopped and the Haunt mod is off.";
         }
-        if (!Scares.Any(s => s[0] == line.Split(' ')[0])) return "Not a scare I know.";
+        if (!Known(line.Split(' ')[0])) return "Not a scare I know.";
         int rid = Interlocked.Increment(ref requestId);
         WriteInbox("fx " + line + " from=" + BoardKey(from) + " id=" + rid);   // the board user's own fear budget
         string answer = null;
@@ -872,12 +887,12 @@ static class HauntBot
     {
         var p = Prices();
         int c = 0;
-        return Tiers(p).SelectMany(t => t.Value).Where(x => x[0] != "voice" && x[0] != "soundboard")
+        return Tiers(p).SelectMany(t => t.Value).Concat(Teases).Where(x => x[0] != "voice" && x[0] != "soundboard")   // 1.9.29 teases too
             .GroupBy(x => p.TryGetValue(x[0], out c) ? c : -1).OrderBy(g => g.Key)
             .Select(g => new KeyValuePair<int, List<string[]>>(g.Key, g.ToList())).ToList();
     }
     internal static string Pts(int c) { return c < 0 ? "?" : c + (c == 1 ? " pt" : " pts"); }
-    internal static string Label(string scare) { var s = Scares.FirstOrDefault(x => x[0] == scare); return s != null ? s[1] : scare; }
+    internal static string Label(string scare) { var s = Scares.FirstOrDefault(x => x[0] == scare) ?? Teases.FirstOrDefault(x => x[0] == scare); return s != null ? s[1] : scare; }
 
     // ---------------------------------------------------------------- ritual (scare 46, 1.9.6)
     // /haunt-ritual posts a message everyone in the channel sees, with a Join button. Friends with the Haunter role
@@ -1434,6 +1449,14 @@ static class HauntBot
         }
         spooks.Add(new Dictionary<string, object> { { "name", "spook-random" }, { "description", "A random scare that is on (needs the " + roleName + " role)" }, { "type", 1 },
             { "options", Options(multi ? PlayerOption(false, " (empty = the player you picked last time)") : null, DelayOption()) } });
+        // 1.9.29 teases: one command each for tease / payoff / both, the themes as choices (static: no prices in them)
+        foreach (var tc in new[] { new[] { "spook-tease", "tease_", "A harmless sound from the base's machines; sometimes a real scare follows" },
+                                   new[] { "spook-payoff", "payoff_", "The real scare of a theme; cheaper right after its tease (see /haunt-status)" },
+                                   new[] { "spook-bundle", "spook_", "A tease now, its real scare 20-90 s later, one purchase" } })
+            spooks.Add(new Dictionary<string, object> { { "name", tc[0] }, { "description", tc[2] }, { "type", 1 },
+                { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which theme" }, { "type", 3 }, { "required", true },
+                    { "choices", Teases.Where(x => x[0].StartsWith(tc[1])).Select(x => (object)new Dictionary<string, object> { { "name", x[1].Length > 100 ? x[1].Substring(0, 100) : x[1] }, { "value", x[0] } }).ToArray() } },
+                    multi ? PlayerOption(false, " (empty = the player you picked last time)") : null, DelayOption()) } });
         var cmds = spooks.Concat(new object[] {
             new Dictionary<string, object> { { "name", "voice" }, { "description", "Your voice clip plays in the player's game from a random spot (needs the " + roleName + " role)" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "clip" }, { "description", "Audio file (mp3, wav, m4a), first seconds are played" }, { "type", 11 }, { "required", true } }, multi ? PlayerOption(true) : null, DelayOption()) } },
@@ -1461,7 +1484,7 @@ static class HauntBot
             new Dictionary<string, object> { { "name", "haunt-panic" }, { "description", "Stop everything and turn the Haunt mod off (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(false) : null) } },
         }).ToArray();
         Http("PUT", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", Json.Serialize(cmds), true);
-        Log("Server '" + gname + "': commands /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /voice /haunt-email /haunt-cancel /haunt-status /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
+        Log("Server '" + gname + "': commands /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /spook-tease /spook-payoff /spook-bundle /voice /haunt-email /haunt-cancel /haunt-status /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
             (haunterRole.ContainsKey(gid) ? "'" + roleName + "' role found." : "No role named '" + roleName + "' yet: create it and give it to the friends who may scare you (admins always can)."));
     }
 
@@ -1635,7 +1658,7 @@ static class HauntBot
                 if (!ForMe(target)) return;
             }
         }
-        if (scare == null || !Scares.Any(s => s[0] == scare.Split(' ')[0])) { Fail(id, tok, "Unknown scare.", target); return; }
+        if (scare == null || !Known(scare.Split(' ')[0])) { Fail(id, tok, "Unknown scare.", target); return; }
         if (!admin && !HasRole(member, gid)) { Fail(id, tok, "You need the '" + roleName + "' role to scare the player.", target); return; }
         string why;
         int delay = CheckDelay(delayText, uid, out why);
@@ -2169,6 +2192,45 @@ static class HauntBot
         return m.ContainsKey("day_" + poolKey) && m["day_" + poolKey] == m["today"] ? " Your free scare of today is used." : " Your first scare today is free.";
     }
 
+    // 1.9.26 heat meter: friends only (the player never sees it; their own window and /haunt-iam hide it)
+    internal static string HeatText(Dictionary<string, string> m)
+    {
+        if (!m.ContainsKey("heat") || (m.ContainsKey("heat_on") && m["heat_on"] == "0")) return "";
+        string b = m.ContainsKey("heat_band") ? m["heat_band"] : "?";
+        string what = b == "hot" ? "scares hit hardest now (closer, longer, sometimes a second piece)" : b == "uneasy" ? "scares come closer and last longer" : "scares play normally";
+        return " Heat " + m["heat"] + "/100 (" + b + "): " + what + ". It cools down while nobody scares.";
+    }
+
+    // 1.9.29: tease themes armed now (teased in the last few minutes): their payoff is cheaper. Hidden from the player.
+    internal static string TeaseText(Dictionary<string, string> m, long age)
+    {
+        var parts = new List<string>();
+        foreach (var t in TeaseThemes)
+        {
+            string v, c;
+            if (!m.TryGetValue("armed_" + t, out v)) continue;
+            var f = v.Split(' ');
+            int n; long left;
+            if (f.Length < 2 || !int.TryParse(f[0], out n) || !long.TryParse(f[1], out left) || left - age <= 0) continue;
+            m.TryGetValue("cost_payoff_" + t, out c);
+            parts.Add(t + " (" + n + " tease" + (n == 1 ? "" : "s") + ", /spook-payoff " + (c ?? "?") + " pts for " + Span((int)(left - age)) + ")");
+        }
+        return parts.Count == 0 ? "" : " Armed: " + string.Join(", ", parts) + ".";
+    }
+
+    // 1.9.31 caught / safe: the last HUNT / Lockdown / Chase verdict, friends only
+    internal static string CaughtText(Dictionary<string, string> m)
+    {
+        if (!m.ContainsKey("caught_last") || (m.ContainsKey("caught_on") && m["caught_on"] == "0")) return "";
+        var p = m["caught_last"].Split(new[] { ' ' }, 4);
+        if (p.Length < 3) return "";
+        long t; long.TryParse(p[2], out t);
+        long ago = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds - t;
+        string when = ago < 120 ? "just now" : ago < 7200 ? (ago / 60) + " min ago" : (ago / 3600) + " h ago";
+        string name = p[0] == "hunt" ? "HUNT" : p[0] == "lockdown" ? "Lockdown" : p[0] == "chase" ? "The Chase" : p[0];
+        return " Last hunt (" + name + ", " + when + "): " + (p[1] == "caught" ? "CAUGHT" : "SAFE, they got away") + (p.Length > 3 ? " (" + p[3] + ")" : "") + ".";
+    }
+
     internal static string StatusText(string poolKey = null)
     {
         long age;
@@ -2187,13 +2249,13 @@ static class HauntBot
         lock (queue) foreach (var w in queue) wl.Add(w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name);
         bool hideAll = poolKey == null || IsMe(poolKey.Substring(1));
         s += WaitingText(m, age, wl, hideAll);
-        if (!hideAll) s += BonusText(m, poolKey);
+        if (!hideAll) s += BonusText(m, poolKey) + HeatText(m) + CaughtText(m) + TeaseText(m, age);
         // cd_<scare>=<seconds left> when the status was written; minus its age = left now. Soonest first.
         var cds = m.Where(kv => kv.Key.StartsWith("cd_")).Select(kv =>
         {
             long left; long.TryParse(kv.Value, out left);
             string key = kv.Key.Substring(3);
-            var sc = Scares.FirstOrDefault(x => x[0] == key);
+            var sc = Scares.FirstOrDefault(x => x[0] == key) ?? Teases.FirstOrDefault(x => x[0] == key);
             return new { name = sc != null ? sc[1] : key, left = left - age };
         }).Where(c => c.left > 0).OrderBy(c => c.left).ToList();
         if (cds.Count == 0) return s + "\nNothing is on cooldown.";
@@ -3111,6 +3173,8 @@ class HauntForm : Form
         var rw = r.Kv.Where(kv => kv.Key.StartsWith("wait_")).Select(kv => { var p = kv.Value.Split(new[] { ' ' }, 3); long t; long.TryParse(p.Length > 1 ? p[1] : "0", out t); return p[0] + " " + Math.Max(0, t - ago) + " " + (p.Length > 2 ? p[2] : "?"); });
         string wt = HauntBot.WaitingText(rm, ago, rw, false) + HauntBot.BonusText(r.Kv, HauntBot.BoardKey(HauntBot.Me));
         if (wt != "") sb.Append(wt.TrimStart('\n') + "\n");
+        string heat = (HauntBot.HeatText(r.Kv) + HauntBot.CaughtText(r.Kv)).Trim();
+        if (heat != "") sb.Append(heat + "\n");
         foreach (var kv in r.Kv.Where(kv => kv.Key.StartsWith("pot_"))) sb.Append("Open " + HauntBot.UnHex(kv.Value) + "\n  (join from your pot DM: /haunt-notify)\n");
         sb.Append("Last: " + v("last") + "\n");
         var cds = r.Kv.Where(kv => kv.Key.StartsWith("cd_")).Select(kv => { long left; long.TryParse(kv.Value, out left); return new { n = HauntBot.Label(kv.Key.Substring(3)), left = left - ago }; })

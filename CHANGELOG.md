@@ -1,5 +1,72 @@
 # Changelog
 
+## 1.9.31
+- **Caught or safe.** The HUNT, Lockdown and The Chase now hunt you by sight. Get a wall or a closed door between you
+  and it for a few seconds and you are safe: it leaves, the lights come back, nothing else happens. Get caught in the
+  open (it reaches you with a clear view, or you run around in its sight) and you get a blackout, a sting and one small
+  cost you can undo, the same ones as the consequence roll: what you hold drops, the flashlight dies, the room stays
+  dark for a while, or it takes what you held. Never any damage.
+- In the HUNT the footsteps now come from where the hunter really is, and it can't walk through walls.
+- Caught raises the heat meter, getting away lowers it. Friends see the last result in `/haunt-status` and on the Player board.
+- Settings: VR menu: Haunt > Reactive scares > Heat meter > Caught or safe (flat menu F7: the "Caught/safe" rows). Off = the old scares.
+- Update the mod and HauntBot.
+
+## 1.9.30
+- **The house remembers** (part of the consequence roll, so only while that is on; very rare and very small, as asked).
+  While the heat is "uneasy" or hotter, about once in 50 minutes one quiet thing changes for 3-6 minutes: the lights
+  of the room you are in glow a little dimmer (80 %), or a door somewhere out of sight is found open (it closes again
+  later while nobody is near). No scare, no sound. Sleeping, PANIC or turning it off ends it at once.
+- Settings: VR menu Haunt > Reactive scares > Consequence roll > House remembers (flat menu F7: "House:" rows).
+  "Always roll (testing)" also makes it happen every minute, at any heat.
+- Update the mod (HauntBot unchanged).
+
+## 1.9.29
+- **Teases (first 4).** Small, harmless sounds from the base's own machines, so you start listening to the base:
+  the server hum dips for 3 seconds and comes back, keys click at a computer nobody is using, a clock ticks where
+  there is no clock, a fridge door slams. Most stay just a sound. About 1 in 4 is followed, 20-90 seconds later,
+  by a real scare of the same kind: the power cut (servers, computer), a bang (clock), a tap turning on (fridge).
+  If you go and look, it waits until you walk away.
+- Discord friends: `/spook-tease` (1 point), `/spook-payoff` (the real scare now, 30 % cheaper for 5 minutes after
+  its tease), `/spook-bundle` (tease now, real scare later, one purchase). `/haunt-status` shows which themes are
+  "armed". They are in HauntBot's Player board list too.
+- Settings: VR menu Haunt > Reactive scares > Teases (switches, payoff %, Timing and prices, Test teases);
+  flat menu F7 "Tease:" rows. PANIC or mod off puts the server hum back and cancels everything still to come.
+- Update the mod and HauntBot.
+
+## 1.9.28
+- **It took something** (part of the consequence roll, so only while that is on). After a startle or a big scare the
+  item in your hand, or the last item you held, can vanish: it is moved, never destroyed, to the floor of a dark room
+  (or somewhere behind you, out of sight). Find it and it's yours again. If you don't, it goes back where it was after
+  10 minutes, while you aren't looking. After 3 minutes an email hints where to look.
+- PANIC, turning it off or the mod off puts the item back at once. If you save and quit while an item is taken, it is
+  put back after you load the save. Items in your inventory and the equipped flashlight are never taken.
+- Settings: VR menu: Haunt > Reactive scares > Consequence roll > How long (flat menu F7: "Stakes:" rows).
+- Update the mod (HauntBot unchanged).
+
+## 1.9.27
+- **Consequence roll (opt-in, off by default).** After some scares there is a small chance (15 %, 25 % for big scares,
+  a bit more when the heat is high) that something real comes with it a few seconds later, so no scare is "free":
+  your flashlight dies for 1-2 minutes, the item in your hand is dropped, or the room you are in stays dark for 1-2
+  minutes (the switch does nothing until then). Everything comes back on its own, and at once on PANIC or with the
+  mod or the setting turned off. Nothing is saved into your game.
+- Which scares can do it: the light scares (flicker, flashlight flicker, light switch) can kill the flashlight or keep
+  the room dark; sounds, knocks, bangs, doors, cupboards, figures, the stalker and the other jump scares can kill the
+  flashlight or make you drop what you hold; the HUNT and the other big ones can do any of the three.
+- Friends see it in the scare's reply ("Stakes: flashlight dies."). You never see it coming.
+- Settings: VR menu: Haunt > Consequence roll (flat menu F7: the "Stakes:" rows): chances, which costs, how long, and
+  "always roll" for testing.
+- Update the mod (HauntBot unchanged).
+
+## 1.9.26
+- **Heat meter.** A hidden heat (0-100) for the player. Every scare raises it (a sound a little, a figure more, the HUNT
+  a lot) and it cools down when nobody scares (faster while the player sleeps, not while paused). The hotter it is,
+  the harder the same scare hits: figures and sounds come closer, blackouts, power cuts, the stalker and the HUNT last
+  longer, and when it's hot a scare may bring a small free second piece a few seconds later.
+- Friends see the heat in `/haunt-status` and on HauntBot's *Player board*. The player never sees it.
+- Settings: VR menu: Haunt > Heat meter (flat menu F7: the "Heat:" rows). Two test buttons there: heat +20 and back to 0.
+  Off = every scare plays as before. PANIC sets the heat back to 0.
+- Update the mod and HauntBot.
+
 ## 1.9.25
 - **Reactive scares, first 5.** Five scares now watch what you do and answer it, so you can't learn them by heart:
   the sound scare, the breath, the footsteps that come up behind you, the knocking and the copied footsteps.

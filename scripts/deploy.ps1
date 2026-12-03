@@ -19,6 +19,10 @@ foreach ($r in $roots) {
         Copy-Item (Join-Path $src 'Scripts\interference_mesh.lua') (Join-Path $dst 'Scripts\interference_mesh.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\more.lua') (Join-Path $dst 'Scripts\more.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\reactive.lua') (Join-Path $dst 'Scripts\reactive.lua') -Force
+        Copy-Item (Join-Path $src 'Scripts\tease.lua') (Join-Path $dst 'Scripts\tease.lua') -Force
+        Copy-Item (Join-Path $src 'Scripts\heat.lua') (Join-Path $dst 'Scripts\heat.lua') -Force
+        Copy-Item (Join-Path $src 'Scripts\caught.lua') (Join-Path $dst 'Scripts\caught.lua') -Force
+        Copy-Item (Join-Path $src 'Scripts\stakes.lua') (Join-Path $dst 'Scripts\stakes.lua') -Force
         New-Item -ItemType Directory -Force (Join-Path $dst 'assets') | Out-Null
         Copy-Item (Join-Path $src 'assets\*.png') (Join-Path $dst 'assets') -Force
         Copy-Item (Join-Path $src 'enabled.txt') (Join-Path $dst 'enabled.txt') -Force

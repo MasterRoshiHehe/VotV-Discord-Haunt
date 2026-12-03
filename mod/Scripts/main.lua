@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.25"
+local VERSION = "haunt 1.9.31"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -337,6 +337,8 @@ end
 -- on PANIC and on mod off. Never play a looping cue with play_at: PlaySoundAtLocation can't be stopped
 -- (chase's zombie_idle_Cue has a SoundNodeLooping -> moans stuck in the room, 1.9.1).
 local FXF = {}   -- scare functions used once (by EFFECTS): fields, not main-chunk locals (Lua's 200 limit)
+-- 1.9.26 heat meter (heat.lua): "dist" / "len" factor for the current heat band, 1 without heat.lua or when quiet.
+function FXF.hk(w) local h = FXF.heat; if type(h) == "table" then return h.k(w) end return 1 end
 local SND = { list = {} }
 function SND.spawn(cue, at, vol, tag)
     if type(cue) == "string" then cue = asset(cue) end
@@ -376,7 +378,7 @@ FXF.sound = function(name, dir)
     else
         ang = math.random(0, 359)
         local lo, hi = math.min(S.snd_near, S.snd_far), math.max(S.snd_near, S.snd_far)
-        r = rnd(lo, hi) * 100
+        r = math.max(1, rnd(lo, hi) * FXF.hk("dist")) * 100   -- 1.9.26 heat: closer when uneasy/hot
     end
     local at = around(cam, ang, r, math.random(-60, 40))
     local ok, e = play_at(path, at, 1, d ~= nil)
@@ -479,6 +481,7 @@ local function flicker_steps()
     local mode = S.flicker_mode
     if mode == 0 then mode = math.random(1, 3) end
     local lo, hi = math.min(S.flicker_off_min, S.flicker_off_max), math.max(S.flicker_off_min, S.flicker_off_max)
+    do local hk = FXF.hk("len"); lo, hi = lo * hk, hi * hk end   -- 1.9.26 heat: longer blackouts
     local maxb = math.max(1, S.flicker_blinks)
     local steps, name, spark = {}, "", false
     if mode == 1 then
@@ -544,7 +547,7 @@ FXF.power = function()
     if power_busy ~= nil then return false, "power is already cut" end
     if not g.usesp_light then return false, "base lights are already switched off on the power panel" end
     local lo, hi = math.min(S.power_min, S.power_max), math.max(S.power_min, S.power_max)
-    local t = rnd(lo, hi)
+    local t = rnd(lo, hi) * FXF.hk("len")   -- 1.9.26 heat: longer when uneasy/hot
     local rooms = {}
     for _, lr in ipairs(FindAllOf("trigger_lightRoot_C") or {}) do
         if valid(lr) then rooms[#rooms + 1] = { lr, lr.isActive } end
@@ -1260,15 +1263,16 @@ local function spawn_npc(path, near_m, far_m, ang_fixed, quiet)
 end
 
 local function npc_range()
-    return math.min(S.figure_near, S.figure_far), math.max(S.figure_near, S.figure_far)
+    local k = FXF.hk("dist")   -- 1.9.26 heat: closer when uneasy/hot, never under 3 m
+    return math.max(3, math.min(S.figure_near, S.figure_far) * k), math.max(3, math.max(S.figure_near, S.figure_far) * k)
 end
 FXF.figure = function(fixed)
     local lo, hi = npc_range()
-    return spawn_npc((not fixed and math.random() < 0.35) and KEL or FIGURE, fixed and 12 or lo, fixed and 12 or hi, fixed and 0 or nil)
+    return spawn_npc((not fixed and math.random() < 0.35) and KEL or FIGURE, fixed and math.max(3, 12 * FXF.hk("dist")) or lo, fixed and math.max(3, 12 * FXF.hk("dist")) or hi, fixed and 0 or nil)
 end
 FXF.ghost = function(fixed)
     local lo, hi = npc_range()
-    return spawn_npc(GHOST, fixed and 8 or lo, fixed and 8 or hi, fixed and 30 or nil)
+    return spawn_npc(GHOST, fixed and math.max(3, 8 * FXF.hk("dist")) or lo, fixed and math.max(3, 8 * FXF.hk("dist")) or hi, fixed and 30 or nil)
 end
 
 -- Jump sting: the game's scare(Sub) = sanity -= Sub, scare2_Cue 2D, screen pulse. Sub 0 = no sanity lost.
@@ -1302,9 +1306,10 @@ local function stalk(steps_n, from_m, to_m, total_s, on_done)
 end
 FXF.stalker = function(fixed)
     if stalker_busy then return false, "already stalking" end
-    local n = fixed and 6 or math.random(5, 8)
-    local t = fixed and 7 or rnd(6, 11)
-    stalk(n, fixed and 15 or rnd(12, 22), fixed and 1.2 or rnd(0.8, 1.6), t,
+    local hl, hd = FXF.hk("len"), FXF.hk("dist")   -- 1.9.26 heat: longer, more steps, ends closer
+    local n = math.floor((fixed and 6 or math.random(5, 8)) * hl + 0.5)
+    local t = (fixed and 7 or rnd(6, 11)) * hl
+    stalk(n, fixed and 15 or rnd(12, 22), math.max(0.5, (fixed and 1.2 or rnd(0.8, 1.6)) * hd), t,
         function() if math.random() < 0.5 or fixed then after(rnd(0.8, 2), function() fx_breath(fixed) end) end end)
     return true, string.format("stalker: %d steps over %.0f s, ends right behind", n, t)
 end
@@ -1350,7 +1355,7 @@ local function hunt_run(fixed, fake, follow)   -- follow: fake only, runs instea
     if hunt_busy then return false, "a hunt is already running" end
     if lights_busy then return false, "lights are busy" end
     hunt_busy = true
-    local T = fixed and 20 or rnd(18, 28)
+    local T = (fixed and 20 or rnd(18, 28)) * (1 + (FXF.hk("len") - 1) * 0.5)   -- 1.9.26 heat: longer build-up
     local groups = lit_groups(S.flicker_radius)
     local steps, t = {}, 0
     while t < T - 3 do
@@ -1367,10 +1372,17 @@ local function hunt_run(fixed, fake, follow)   -- follow: fake only, runs instea
         after(bt, function() if hunt_busy then play_2d(HEART, v) end end)
         beat = math.max(0.45, beat * 0.93); bt = bt + beat
     end
-    stalk(math.floor(T / 2.2), 25, 2.5, T - 4, nil)
+    -- 1.9.31 caught/safe (caught.lua): the steps come from a hunter that walks in and can be hidden from
+    if fake or not (FXF.caught and FXF.caught.hunt_start(t + 2.4, fixed, function(v, why) FXF.hunt_verdict(v, why) end)) then
+        stalk(math.floor(T / 2.2), 25, 2.5, T - 4, nil)
+    end
     after(t + 2.4, function()   -- just before the lights come back
         if not hunt_busy or fake then return end
-        spawn_npc(math.random() < 0.5 and FIGURE or KEL, 3, 4.5, 0, true)
+        local v, why = nil, nil
+        if FXF.caught then v, why = FXF.caught.hunt_end() end   -- 1.9.31: hidden at the end = no figure, no sting
+        if v == "safe" then hunt_busy = false; FXF.hunt_end_v(v, why); return end
+        if v == "caught" then FXF.hunt_end_v(v, why) end
+        spawn_npc(math.random() < 0.5 and FIGURE or KEL, math.max(2, 3 * FXF.hk("dist")), math.max(2.5, 4.5 * FXF.hk("dist")), 0, true)
     end)
     after(t + 2.6, function()
         if not hunt_busy then return end
@@ -1563,15 +1575,29 @@ fx_chase = function(fixed)
             local d = hdist(cam, l)
             if valid(moan) then pcall(function() moan:K2_SetWorldLocation(l, false, {}, true) end)
             elseif t >= 2 and not moan then moan = SND.spawn(MOAN, l, 1.2, "big") or false end
-            if d <= 230 then
+            local cv, cwhy = nil, nil   -- 1.9.31 caught/safe (caught.lua)
+            if FXF.caught then cv, cwhy = FXF.caught.chase_tick(a, d) end
+            if cv == "safe" then
+                pcall(function() a:dissolve() end)
+                big_actors = {}
+                big_end("it lost the player")
+                FXF.caught.verdict("chase", false, cwhy)
+                return
+            end
+            if cv == "caught" or (d <= 230 and (not FXF.caught or FXF.caught.chase_can_catch(a))) then
                 pcall(function() a:dissolve() end)
                 fx_sting()
                 log(string.format("chase: reached the player (%.1f m) after %.0f s, dissolved", d / 100, t))
                 big_actors = {}
                 big_end("caught up")
+                if FXF.caught and FXF.caught.enabled() then FXF.caught.verdict("chase", true, cwhy or string.format("it reached the player in the open (%.1f m, clear line)", d / 100), { blackout = true, no_sting = true }) end
                 return
             end
-            if t >= T - build then big_end("time"); return end
+            if t >= T - build then
+                big_end("time")
+                if FXF.caught and FXF.caught.enabled() then FXF.caught.verdict("chase", false, "it never reached the player before it gave up") end
+                return
+            end
             big_after(0.1, tick)
         end
         big_after(0.1, tick)
@@ -2197,6 +2223,56 @@ if FXF.react_ok and type(FXF.react) == "table" then
         dist = dist, loc = loc, around = around, blocked = blocked, indoors = indoors, SOUNDS = SOUNDS, SOUND_NAMES = SOUND_NAMES,
         breath = function(fx) return fx_breath(fx) end, jump = MORE and MORE.jump or nil }, DEFS, EFFECTS)
 else print("[Haunt] reactive.lua not loaded: " .. tostring(FXF.react) .. "\n") end
+-- 1.9.26 heat meter (heat.lua, docs/STAKES.md). FXF.heat = the module or nil.
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "heat.lua")
+    if ok and type(m) == "table" then
+        local ok2, e2 = pcall(m.init, { S = S, log = log, after = after, blocked = blocked, EFFECTS = EFFECTS }, DEFS)
+        if ok2 then FXF.heat = m else print("[Haunt] heat.lua init failed: " .. tostring(e2) .. "\n") end
+    else print("[Haunt] heat.lua not loaded: " .. tostring(m) .. "\n") end
+end
+-- 1.9.31 caught / safe (caught.lua, docs/STAKES.md): HUNT, Lockdown, The Chase end caught or safe. FXF.caught = module or nil.
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "caught.lua")
+    if ok and type(m) == "table" then
+        local ok2, e2 = pcall(m.init, { S = S, log = log, after = after, camera = camera, player = player, loc = loc, trace = trace,
+            feet_z = feet_z, play_at = play_at, held = held_addr, lights_out = FXF.lights_out, sting = fx_sting, stakes = function() return FXF.stakes end,
+            heat = function() return FXF.heat end, hunt_busy = function() return hunt_busy end,
+            speed = function() local v = 0; pcall(function() local x = player():GetVelocity(); v = math.sqrt(x.X * x.X + x.Y * x.Y) end); return v end,
+            blackout = function(sec)
+                if lights_busy then return end
+                local g = lit_groups(S.flicker_radius)
+                if #g > 0 then run_lights(g, { { false, sec }, { true, 0 } }, "caught") end
+            end }, DEFS)
+        if ok2 then FXF.caught = m else print("[Haunt] caught.lua init failed: " .. tostring(e2) .. "\n") end
+    else print("[Haunt] caught.lua not loaded: " .. tostring(m) .. "\n") end
+    -- the hunter decided during the HUNT (hidden long enough / caught in the open): the HUNT ends now
+    FXF.hunt_verdict = function(v, why)
+        if not hunt_busy then return end
+        hunt_busy = false
+        local name = big_running() == "lockdown" and "lockdown" or "hunt"
+        lights_restore(name .. " " .. v)
+        if name == "lockdown" then big_end(v) end
+        if FXF.caught then FXF.caught.verdict(name, v == "caught", why, { blackout = v == "caught" }) end
+    end
+    -- decided at the reveal (the HUNT plays its own blackout and sting when caught)
+    FXF.hunt_end_v = function(v, why)
+        local name = big_running() == "lockdown" and "lockdown" or "hunt"
+        if FXF.caught then FXF.caught.verdict(name, v == "caught", why, { no_sting = true }) end
+    end
+end
+-- 1.9.27 stakes (stakes.lua, docs/STAKES.md Revision 2 idea 1): consequence roll after supported scares (opt-in).
+-- Wraps after reactive.lua. FXF field, no new main-chunk locals. Reads the heat meter's value when it is on.
+FXF.stakes_ok, FXF.stakes = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "stakes.lua")
+if FXF.stakes_ok and type(FXF.stakes) == "table" then
+    FXF.stakes.init({ S = S, log = log, after = after, valid = valid, player = player, camera = camera, dist = dist, loc = loc,
+        blocked = blocked, play_2d = play_2d, play_at = play_at, SPARK = SPARK,
+        base = base, trace = trace, feet_z = feet_z, WHISPER = SOUNDS.whisper,   -- 1.9.28 it took something
+        email = function(topic, text) return fx_email(topic, text) end,
+        heat = function() if FXF.heat and S.heat_on ~= 0 then return FXF.heat.value() end end,
+        flash_busy = function() return flash_busy ~= nil end,
+        lights_busy = function() return lights_busy ~= nil or power_busy ~= nil end }, DEFS, EFFECTS)
+else print("[Haunt] stakes.lua not loaded: " .. tostring(FXF.stakes) .. "\n"); FXF.stakes = nil end
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
 -- Fear budget per haunter (1.9.5, user): every friend who sends scares has his own pool (budget_max points, one back
@@ -2226,6 +2302,15 @@ local recent = {}
 local status = "ready"
 local last_random = nil
 if MORE then MORE.ALL = EFFECTS; MORE.last_fx = last_fx end   -- 58 fake-out: the HUNT's cooldown and small scares
+-- 1.9.29 teases (tease.lua, docs/TEASES.md): scares tease_/payoff_/spook_<theme>, own settings and tests. FXF.tease = module or nil.
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "tease.lua")
+    if ok and type(m) == "table" then
+        local ok2, e2 = pcall(m.init, { S = S, log = log, after = after, valid = valid, asset = asset, player = player, camera = camera,
+            dist = dist, loc = loc, around = around, blocked = blocked, play_at = play_at, last_fx = last_fx }, DEFS, EFFECTS)
+        if ok2 then FXF.tease = m else print("[Haunt] tease.lua init failed: " .. tostring(e2) .. "\n") end
+    else print("[Haunt] tease.lua not loaded: " .. tostring(m) .. "\n") end
+end
 
 -------------------------------------------------------------------------------- scares 44-46 (1.9.6, the user's picks)
 -- Kept in EFFECTS only (no new main-chunk locals: Lua's 200 limit). e.stop(why, forget) runs on PANIC / mod off and
@@ -2619,6 +2704,7 @@ local function run_effect(name, args, source, payers)
         last_scare = os.time(); quiet_logged = false
         recent[#recent + 1] = os.time()
     end
+    if FXF.heat then pcall(FXF.heat.on_scare, name, source, e.cost) end   -- 1.9.26 heat meter
     status = msg
     log(source .. ": " .. msg .. string.format(" [budget of %s %d/%d]", key_of(source), P.b, S.budget_max))
     return true, msg
@@ -2639,6 +2725,9 @@ local function restore_all(why)
     big_end(why)
     SND.stop(why)
     for _, e in pairs(EFFECTS) do if rawget(e, "stop") then pcall(e.stop, why) end end   -- 44-46
+    if FXF.heat then pcall(FXF.heat.stop, why) end   -- 1.9.26
+    if FXF.stakes then pcall(FXF.stakes.stop, why) end   -- 1.9.27 consequence costs back
+    if FXF.caught then pcall(FXF.caught.stop, why) end   -- 1.9.31
 end
 
 local stress_gen = 0   -- bumped by PANIC / level change: a running stress test stops
@@ -2729,7 +2818,11 @@ local TESTS = {
     { id = "fake_out", label = "fake-out", fx = "fake_out", num = 58 },
     { id = "long_night", label = "the long night (about 5 min)", fx = "long_night", num = 59 },
     { id = "lurker_finale", label = "lurker finale (first one in 2 s)", fx = "lurker_finale", num = 60 },
+    { id = "heat_up", label = "heat meter +20", fx = "heat" },   -- 1.9.26
+    { id = "heat_reset", label = "heat meter back to 0", fx = "heat" },
 }
+
+if FXF.tease then for _, t in ipairs(FXF.tease.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.29 tease test buttons
 
 -- Stress test (crash audit 1.9.1): test scares back to back, 1 s apart once the one before is done (big scares and
 -- hunts finish first, at most 120 s each). PANIC stops it. Results go to haunt.log as "stress k/n: ...".
@@ -2737,7 +2830,7 @@ function stress(what, times)
     local ids = {}
     for _, t in ipairs(TESTS) do
         local big = t.num and t.num >= 29 and t.num <= 38
-        if t.fx ~= "random" and t.fx ~= "interf_reset" and not DISCORD_ONLY[t.fx]
+        if t.fx ~= "random" and t.fx ~= "interf_reset" and t.fx ~= "heat" and not DISCORD_ONLY[t.fx]
             and (what == "all" or (what == "big" and big) or what == t.id) then ids[#ids + 1] = t end
     end
     local n = math.max(1, math.floor(tonumber(times) or (what == "big" and 2 or 1)))
@@ -2766,6 +2859,7 @@ end
 local function run_test(id)
     for i, t in ipairs(TESTS) do
         if t.id == id then
+            if t.fx == "heat" then status = FXF.heat and FXF.heat.test(t.id) or "heat.lua is missing"; return end   -- 1.9.26
             if t.fx == "interf_reset" then
                 if INTERF then INTERF.reset("reset button") end
                 status = "scare 42 progress reset"
@@ -2862,7 +2956,11 @@ local function write_status()
         if df then for l in df:lines() do if l:find("=") then f:write("day_" .. l .. "\n") end end df:close() end
     end)
     BON.status(f)
+    if FXF.heat then pcall(FXF.heat.status, f) end   -- 1.9.26: friends see the heat
+    if FXF.caught then pcall(FXF.caught.status, f) end   -- 1.9.31: and the last caught/safe verdict
+    if FXF.stakes then pcall(FXF.stakes.status, f) end   -- 1.9.27 stakes=on pct big_pct, stakes_last=time|text
     if MORE then pcall(MORE.status, f) end
+    if FXF.tease then pcall(FXF.tease.status, f) end   -- 1.9.29 tease prices, armed themes
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
         local who = h.payers and "a pot" or h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from:gsub("^discord:", "")
@@ -3049,6 +3147,9 @@ local function forget_world(why)
     cup_gen = cup_gen + 1; cup_loud = {}; turned_on = {}; spawned = {}
     stress_gen = stress_gen + 1
     SCAN = {}
+    if FXF.heat then pcall(FXF.heat.stop, why) end   -- 1.9.26
+    if FXF.stakes then pcall(FXF.stakes.stop, why, true) end   -- 1.9.27 level change: forget
+    if FXF.caught then pcall(FXF.caught.stop, why) end   -- 1.9.31
     log(string.format("level changed (%s): %d pending timer(s) dropped, big scare %s forgotten, nothing in the new level touched", why, n, tostring(b or "none")))
 end
 LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (see after())
@@ -3070,7 +3171,11 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             ticks = ticks + 1
             if ticks % 4 == 0 then load_settings(false); write_status() end
             refill()
+            if FXF.heat then pcall(FXF.heat.tick, blocked) end   -- 1.9.26 heat falls
+            if FXF.caught then pcall(FXF.caught.tick) end   -- 1.9.31 logs its settings when they change
+            if FXF.stakes then pcall(FXF.stakes.tick) end   -- 1.9.28 taken item: found / back / after a load
             if ticks % 4 == 0 then pcall(BON.tick) end
+            if FXF.tease then pcall(FXF.tease.tick) end   -- 1.9.29 pending tease payoffs
             sleep_check()
             -- take the inbox by renaming it first, so a line the companion or VR menu appends meanwhile is never lost
             local work = INBOX .. ".work"

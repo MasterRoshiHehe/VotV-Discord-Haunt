@@ -11,3 +11,6 @@ graphify-out/
 *.bak
 docs/HANDOFF.md
 3rdpartyassets/
+
+# Zikke working files (friend's model, audio, Mixamo downloads): private until the user decides
+zikke/
