@@ -2,6 +2,7 @@
 
 ## 1.9.1 (next patch, not released yet)
 - Scare 42 cooldown 20 minutes (was 1 hour).
+- Scare 36: the flashlight switches itself off while it runs (flat and VR).
 - HauntBot has the Haunter logo as its icon and in its window (fan art, credited in README).
 - /haunt-status lists every scare on cooldown with its time left, soonest first.
 - Cupboard scares pick the closest cupboards/lockers/fridge doors first (were random within 15 m).

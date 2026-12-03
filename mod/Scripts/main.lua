@@ -1690,6 +1690,14 @@ fx_eyes = function(fixed)
     local ok, why = big_start("eyes")
     if not ok then return false, why end
     run_lights(groups, { { false, 45 }, { true, 0 } }, "eyes")
+    -- No flashlight while the eyes watch (user), flat and VR, until the scare ends: the game's own switch-off, as
+    -- mainPlayer's flashlight input does it (.flashlight flipped, then "Flashlight Update": light_R, click, HUD icon).
+    local function no_flashlight()
+        local pl = player()
+        if pl and pl.flashlight then pcall(function() pl.flashlight = false; pl["Flashlight Update"](pl) end) end
+        big_after(0.05, no_flashlight)
+    end
+    no_flashlight()
     local dists = { 8, 5, 3 }
     local k, looked, t = 1, 0, 0
     local a
