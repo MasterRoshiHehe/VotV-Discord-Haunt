@@ -2559,7 +2559,9 @@ class HauntForm : Form
         {
             HauntBot.Remote r;
             lock (HauntBot.Board) HauntBot.Board.TryGetValue(who, out r);
-            text = r == null ? HauntBot.StatusText() : RemoteText(r);
+            // this PC's own entry ("Show me too") comes back from the bus too: never show this player his own pots,
+            // votes or who sent his waiting scares (1.9.7)
+            text = r == null || r.Name.Equals(HauntBot.Me, StringComparison.OrdinalIgnoreCase) || r.Name.Equals(HauntBot.PlayerName, StringComparison.OrdinalIgnoreCase) ? HauntBot.StatusText() : RemoteText(r);
         }
         text = text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
         if (boardInfo.Text != text) boardInfo.Text = text;
