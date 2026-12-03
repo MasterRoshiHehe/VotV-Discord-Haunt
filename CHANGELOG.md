@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.9
+- **Faster refill while paused**: while the game is paused or you are on a screen (terminal, keypad, mini game),
+  friends' scares wait, so every friend's fear points refill twice as fast. Set it in Haunt > Haunt: limits >
+  Haunt: budget rules > Haunt: pots, refill > Refill while paused (x1 to x5; x1 = off). Sleeping keeps its own rule.
+- The pot settings moved to that same new page.
+
 ## 1.9.8
 - **Email sender**: `/haunt-email` has a new `from:` option, so the email looks like it comes from one of the game's
   own senders: Dr_Bao (with his photo), Prof_Lea, Auto, Dr_Max, Dr_Ken, Dr_Ena (with photos), Dr_Ula, Dr_Ler, user

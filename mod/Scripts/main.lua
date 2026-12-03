@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.8"
+local VERSION = "haunt 1.9.9"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -49,6 +49,7 @@ local DEFS = {
     { key = "budget_max",    label = "Fear budget (points)",       kind = "num", def = 10, min = 2, max = 40, step = 1 },
     { key = "budget_refill", label = "Seconds per budget point",   kind = "num", def = 260, min = 30, max = 1200, step = 10 },
     { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
+    { key = "pause_refill",  label = "Refill while paused (x)",    kind = "num", def = 2, min = 1, max = 5, step = 0.5 },
     { key = "sleep_refill",  label = "Sleeping through the night refills half", kind = "tog", def = 1 },
     { key = "sleep_streak",  label = "Nights in a row refill more (50/65/80%)", kind = "tog", def = 1 },
     { key = "quiet_min",     label = "Quiet debt after (min), 0=off", kind = "num", def = 60, min = 0, max = 240, step = 10 },
@@ -2298,9 +2299,28 @@ local function budget_cap()
     if S.quiet_min > 0 and os.time() - last_scare >= S.quiet_min * 60 then return S.budget_max + S.quiet_extra end
     return S.budget_max
 end
-local function refill()
+-- 1.9.9: while the game is paused or the player is on a screen (terminal, keypad, mini game) friends can't scare,
+-- so every pool refills pause_refill times as fast. Not while asleep/dreaming: sleeping has its own refill rule.
+local refill
+do
+local last_t, was, acc = nil, false, 0
+refill = function()
     local now = os.time()
     local per = math.max(1, S.budget_refill)
+    -- the time since the last call counts at the speed of the state it was in (also if no call came while paused)
+    if was and last_t and now > last_t then   -- extra time: every pool's clock moves back by (x - 1) * elapsed
+        acc = acc + (now - last_t) * (S.pause_refill - 1)
+        local extra = math.floor(acc)
+        acc = acc - extra
+        if extra > 0 then for _, p in pairs(POOLS) do p.t = p.t - extra end end
+    end
+    last_t = now
+    local okb, why = pcall(blocked)
+    local paused = okb and (why == "game is paused" or why == "player is using a screen (terminal, keypad, mini game)") and S.pause_refill > 1 or false
+    if paused ~= was then
+        if paused then log(string.format("refill x%.1f while %s", S.pause_refill, why)) else log("refill back to normal speed (x1)") end
+        was = paused
+    end
     local cap = budget_cap()
     if cap > S.budget_max and not quiet_logged then
         quiet_logged = true
@@ -2313,6 +2333,7 @@ local function refill()
         end
         if p.b > S.budget_max + S.quiet_extra then p.b = S.budget_max + S.quiet_extra end
     end
+end
 end
 
 -- source: "test" (test button: fixed placement, skips budget, cooldowns and the on/off switches), "random mode",
