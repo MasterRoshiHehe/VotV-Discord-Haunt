@@ -32,13 +32,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.24.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.25.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.24";
+    internal const string Version = "1.9.25";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 

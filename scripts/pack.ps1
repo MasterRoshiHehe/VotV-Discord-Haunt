@@ -17,6 +17,7 @@ Copy-Item $lua (Join-Path $pkg 'mod\Scripts\main.lua')
 Copy-Item (Join-Path $root 'mod\Scripts\interference.lua') (Join-Path $pkg 'mod\Scripts\interference.lua')
 Copy-Item (Join-Path $root 'mod\Scripts\interference_mesh.lua') (Join-Path $pkg 'mod\Scripts\interference_mesh.lua')
 Copy-Item (Join-Path $root 'mod\Scripts\more.lua') (Join-Path $pkg 'mod\Scripts\more.lua')
+Copy-Item (Join-Path $root 'mod\Scripts\reactive.lua') (Join-Path $pkg 'mod\Scripts\reactive.lua')
 New-Item -ItemType Directory -Force (Join-Path $pkg 'mod\assets') | Out-Null
 Copy-Item (Join-Path $root 'mod\assets\*.png') (Join-Path $pkg 'mod\assets')
 Copy-Item (Join-Path $root 'mod\enabled.txt') (Join-Path $pkg 'mod\enabled.txt')

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.25
+- **Reactive scares, first 5.** Five scares now watch what you do and answer it, so you can't learn them by heart:
+  the sound scare, the breath, the footsteps that come up behind you, the knocking and the copied footsteps.
+  Running, standing still, crouching, hiding behind a closed door, turning the flashlight on, looking at the
+  sound or walking to it can each change what happens next, and not always the same way.
+- Each one has its own switch (VR menu: Haunt > Reactive scares; flat menu F7: "Scare N reacts to you"). Off = the old scare.
+- Also there: how often a scare ignores you on purpose (15 %) and what speed counts as running.
+- Update the mod (HauntBot only changes its version number).
+
 ## 1.9.24
 - Fix: scares 47 to 60 (the doll in the vent, the watcher, the lurker and the rest added since 1.9.14) all failed
   with "Did not happen: error". The mod handed them four of its helpers (line checks, indoors check, spawning

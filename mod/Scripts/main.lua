@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.24"
+local VERSION = "haunt 1.9.25"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -2189,6 +2189,14 @@ local EFFECTS = {
     asmongold = { cost = 1, cd = 600, run = function(_, fx) return FXF.asmongold(fx) end },
 }
 if MORE then for k, v in pairs(MORE.EFFECTS) do EFFECTS[k] = v end end   -- 47-52 (1.9.14)
+-- 1.9.25 reactive scares (reactive.lua, docs/REACTIVE.md, spoilers): wraps scares 1, 8, 9, 13, 49 in place (their switch
+-- off = the old scare). Kept in FXF fields: no new main-chunk locals (Lua's 200 limit).
+FXF.react_ok, FXF.react = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "reactive.lua")
+if FXF.react_ok and type(FXF.react) == "table" then
+    FXF.react.init({ S = S, log = log, after = after, valid = valid, asset = asset, gps = gps, player = player, camera = camera,
+        dist = dist, loc = loc, around = around, blocked = blocked, indoors = indoors, SOUNDS = SOUNDS, SOUND_NAMES = SOUND_NAMES,
+        breath = function(fx) return fx_breath(fx) end, jump = MORE and MORE.jump or nil }, DEFS, EFFECTS)
+else print("[Haunt] reactive.lua not loaded: " .. tostring(FXF.react) .. "\n") end
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
 -- Fear budget per haunter (1.9.5, user): every friend who sends scares has his own pool (budget_max points, one back

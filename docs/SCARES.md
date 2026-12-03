@@ -66,6 +66,8 @@
 | 59 | long_night | 18, pool only | 3600 s | The Long Night, about 4-5 min in three acts with quiet gaps (each piece is the scare's own code; one that can't run becomes a plain sound): act 1 low rumble, knock, copied footsteps; act 2 (about 100 s) red light, shadow in the corner, breath; act 3 (about 200 s) a real HUNT, then about 25 s after it the fake-out. Sleep, PANIC, mod off end it. |
 | 60 | lurker_finale | 16, pool only | 2400 s | Lurker Finale: 3 sure lurker appearances 25-45 s apart, closer each time; then it stands 6 m behind the player and steps closer every 0.8 s with footsteps (4.5, 3, 1.5 m) while they don't look; a breath, then a 4 s blackout (lit rooms within 15 m and the flashlight), a jumpscare sound, and it is gone. Looking at it early starts the blackout at once. |
 
+Reactive (1.9.25): scares 1, 8, 9, 13 and 49 answer what the player does (running, standing still, crouching, closed door, flashlight, looking, walking to it); full table in docs/REACTIVE.md, switches in Haunt > Reactive scares.
+
 Pool-only (1.9.17: 31, 32, 59, 60): only through a fear pot (`/haunt-pot`), a second friend confirms in Discord, one at a time, a shared cooldown after each (menu `pooled_cd`, 20 min). Never random, never in the ritual.
 | - | (mirror idea) | - | - | Skipped: ATV_C has no mirror or scene capture component |
 
