@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.5.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.6.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.5";
+    internal const string Version = "1.9.6";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -72,6 +72,7 @@ static class HauntBot
         new[] { "atv_light", "ATV: headlights cut out (while riding)" }, new[] { "atv_moved", "ATV: parked ATV rolls a bit (far away)" },
         new[] { "atv_engine", "ATV: a second engine behind them (while riding)" },
         new[] { "interference", "BIG: something tall watches them (gets closer each time)" }, new[] { "asmongold", "Asmongold (roaches)" },
+        new[] { "rearrange", "Moved things (shift while they're away)" }, new[] { "quiet", "Dead quiet, then one noise" },
         new[] { "random", "Random scare" },
     };
     // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -82,7 +83,7 @@ static class HauntBot
         { "spawn", 2 }, { "sting", 2 }, { "switch", 2 }, { "throw", 2 }, { "tip", 2 }, { "voice", 2 },
         { "water", 2 }, { "figure", 3 }, { "ghost", 3 }, { "power", 3 }, { "stalker", 3 }, { "doorside", 4 },
         { "lights_out", 4 }, { "cupboards", 5 }, { "false_hunt", 5 }, { "presence", 5 }, { "ceiling", 6 }, { "dont_look", 6 },
-        { "mannequin", 7 }, { "storm", 7 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 1 }, { "hunt", 8 }, { "trip", 8 },
+        { "mannequin", 7 }, { "storm", 7 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 1 }, { "rearrange", 2 }, { "quiet", 2 }, { "hunt", 8 }, { "trip", 8 },
         { "chase", 9 }, { "lockdown", 10 } };
 
     static Dictionary<string, int> Prices()
@@ -646,6 +647,107 @@ static class HauntBot
     internal static string[][] BoardScares() { return Scares.Where(s => s[0] != "voice" && s[0] != "soundboard").ToArray(); }
     internal static string Label(string scare) { var s = Scares.FirstOrDefault(x => x[0] == scare); return s != null ? s[1] : scare; }
 
+    // ---------------------------------------------------------------- ritual (scare 46, 1.9.6)
+    // /haunt-ritual posts a message everyone in the channel sees, with a Join button. Friends with the Haunter role
+    // join within 30 s. Enough of them (ritual_min from the game, default 2): HauntBot sends "fx ritual <n>" and the
+    // mod picks the big scare (4+ = the HUNT). It costs nobody fear points; the mod gives it its own cooldown. Which
+    // scare it was stays a surprise in the channel. Too few: "the ritual failed" and 5 min before the next one.
+    internal class Ritual { public string Rid, Tok; public HashSet<string> Uids = new HashSet<string>(); public List<string> Names = new List<string>(); }
+    static readonly Dictionary<string, Ritual> rituals = new Dictionary<string, Ritual>();
+    static DateTime ritualFailUntil = DateTime.MinValue;
+    const int RitualSeconds = 30;
+
+    static int RitualMin()
+    {
+        long a;
+        var m = ReadStatus(out a);
+        int n;
+        return m.ContainsKey("ritual_min") && int.TryParse(m["ritual_min"], out n) ? Math.Max(2, n) : 2;
+    }
+
+    static string RitualText(Ritual r, int need)
+    {
+        string who;
+        lock (r) who = string.Join(", ", r.Names);
+        return "\U0001F56F️ **A ritual has begun" + (PlayerName != "" ? " for " + PlayerName : "") + ".** Press **Join** within " + RitualSeconds +
+               " s. It needs " + need + " friends.\nJoined (" + r.Uids.Count + "): " + who;
+    }
+
+    static object[] RitualButton(Ritual r)
+    {
+        return new object[] { new Dictionary<string, object> { { "type", 1 }, { "components", new object[] {
+            new Dictionary<string, object> { { "type", 2 }, { "style", 1 }, { "label", "Join the ritual" }, { "custom_id", "ritual:" + r.Rid + ":" + Nm(Me) } } } } } };
+    }
+
+    static void RitualStart(string id, string tok, string uid, string uname)
+    {
+        long age;
+        var st = ReadStatus(out age);
+        if (age > 15) { Reply(id, tok, "The player's game is not running (or the Haunt mod is not loaded) right now.", true); return; }
+        long cdl;
+        if (st.ContainsKey("cd_ritual") && long.TryParse(st["cd_ritual"], out cdl) && cdl > 0) { Reply(id, tok, "The spirits are resting. Next ritual in " + Span((int)cdl) + ".", true); return; }
+        lock (rituals)
+        {
+            if (rituals.Count > 0) { Reply(id, tok, "A ritual is already running. Press Join on it.", true); return; }
+            if (DateTime.UtcNow < ritualFailUntil) { Reply(id, tok, "The last ritual failed. Try again in " + Span((int)Math.Ceiling((ritualFailUntil - DateTime.UtcNow).TotalSeconds)) + ".", true); return; }
+        }
+        var r = new Ritual { Rid = Guid.NewGuid().ToString("N").Substring(0, 8), Tok = tok };
+        r.Uids.Add(uid); r.Names.Add(uname);
+        int need = RitualMin();
+        bool acked = TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> {
+            { "content", RitualText(r, need) }, { "components", RitualButton(r) }, { "allowed_mentions", new Dictionary<string, object> { { "parse", new object[0] } } } } } }));
+        if (!acked) return;   // another copy took it
+        lock (rituals) rituals[r.Rid] = r;
+        Log(uname + " started a ritual.");
+        new Thread(() =>
+        {
+            Thread.Sleep(RitualSeconds * 1000);
+            lock (rituals) rituals.Remove(r.Rid);
+            int n = r.Uids.Count;
+            need = RitualMin();
+            string text;
+            if (n < need)
+            {
+                ritualFailUntil = DateTime.UtcNow.AddMinutes(5);
+                text = "\U0001F56F️ The ritual failed: only " + n + " of " + need + " joined. Next try in 5 min.";
+                Log("The ritual failed (" + n + " of " + need + ").");
+            }
+            else
+            {
+                int rid = Interlocked.Increment(ref requestId);
+                WriteInbox("fx ritual " + n + " from=discord:ritual id=" + rid);
+                string answer = null;
+                for (int i = 0; i < 16 && answer == null; i++) { Thread.Sleep(250); answer = FindResult(rid); }
+                // the channel never learns which scare it was (surprise); a refusal reason is fine to show
+                text = answer == null ? "\U0001F56F️ The ritual is done, but the game did not answer yet."
+                     : answer.StartsWith("Done") ? "\U0001F56F️ The ritual worked (" + n + " joined). Something big is coming."
+                     : answer.StartsWith("Waiting") ? "\U0001F56F️ The ritual worked (" + n + " joined). It strikes as soon as the player is awake and playing."
+                     : "\U0001F56F️ The ritual was heard, but nothing could happen: " + answer.Replace("Did not happen: ", "");
+                Log(HideNames ? "A ritual of " + n + " friends: " + (answer != null && answer.StartsWith("Done") ? "it happened." : "it did not happen.") : "Ritual of " + n + ": " + (answer ?? "no answer"));
+            }
+            try { Http("PATCH", Api + "/webhooks/" + appId + "/" + r.Tok + "/messages/@original", Json.Serialize(new Dictionary<string, object> { { "content", text }, { "components", new object[0] } }), false); }
+            catch (Exception e) { Log("Could not update the ritual message: " + e.Message); }
+        }) { IsBackground = true, Name = "ritual" }.Start();
+    }
+
+    static void RitualJoin(string id, string tok, string cid, Dictionary<string, object> member, string gid, string uid, string uname, bool admin)
+    {
+        string[] p = cid.Split(':');   // ritual:<rid>:<player>
+        if (p.Length < 3 || p[2] != Nm(Me)) return;   // another player's copy
+        Ritual r;
+        lock (rituals) rituals.TryGetValue(p[1], out r);
+        Func<string, bool> say = t => TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "content", t }, { "flags", 64 } } } }));
+        if (r == null) { say("This ritual is over."); return; }
+        if (!admin && !HasRole(member, gid)) { say("You need the '" + roleName + "' role to join."); return; }
+        lock (r)
+        {
+            if (r.Uids.Contains(uid)) { say("You already joined."); return; }
+            r.Uids.Add(uid); r.Names.Add(uname);
+        }
+        TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 7 }, { "data", new Dictionary<string, object> {
+            { "content", RitualText(r, RitualMin()) }, { "components", RitualButton(r) }, { "allowed_mentions", new Dictionary<string, object> { { "parse", new object[0] } } } } } }));
+    }
+
     // ---------------------------------------------------------------- several players, one bot
     // Every haunted player's HauntBot logs in as the same bot (the host's token). Discord hands each command to every
     // copy; a copy acts only when the command's "player" is its own name or "everyone" (or has no player option).
@@ -843,11 +945,12 @@ static class HauntBot
                     multi ? PlayerOption(true) : null, DelayOption()) } },
             new Dictionary<string, object> { { "name", "haunt-cancel" }, { "description", "Cancel your scares that are still waiting" }, { "type", 1 } },
             new Dictionary<string, object> { { "name", "haunt-status" }, { "description", "Is the game running, and how much fear budget is left" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(false) : null) } },
+            new Dictionary<string, object> { { "name", "haunt-ritual" }, { "description", "Start a ritual: friends press Join within 30 s to unlock one big scare (needs the " + roleName + " role)" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-panel" }, { "description", "Post a button panel for scares in this channel (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-panic" }, { "description", "Stop everything and turn the Haunt mod off (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(false) : null) } },
         };
         Http("PUT", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", Json.Serialize(cmds), true);
-        Log("Server '" + gname + "': commands /spook /scare /voice /haunt-email /haunt-cancel /haunt-status /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
+        Log("Server '" + gname + "': commands /spook /scare /voice /haunt-email /haunt-cancel /haunt-status /haunt-ritual /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
             (haunterRole.ContainsKey(gid) ? "'" + roleName + "' role found." : "No role named '" + roleName + "' yet: create it and give it to the friends who may scare you (admins always can)."));
     }
 
@@ -948,6 +1051,12 @@ static class HauntBot
                 return;
             }
             else if (name == "haunt-status") { Reply(id, tok, StatusText("u" + uid), true); return; }
+            else if (name == "haunt-ritual")
+            {
+                if (!admin && !HasRole(member, gid)) { Fail(id, tok, "You need the '" + roleName + "' role to start a ritual.", target); return; }
+                RitualStart(id, tok, uid, uname);
+                return;
+            }
             else if (name == "voice") { OnVoiceClip(id, tok, gid, uid, uname, admin, member, data); return; }
             else if (name == "haunt-panel")
             {
@@ -969,6 +1078,7 @@ static class HauntBot
         else if (type == 3)
         {
             string cid = Str(data, "custom_id") ?? "";
+            if (cid.StartsWith("ritual:")) { RitualJoin(id, tok, cid, member, gid, uid, uname, admin); return; }
             if (cid.StartsWith("fx:"))
             {
                 string[] parts = cid.Substring(3).Split(new[] { ':' }, 2);   // fx:<scare> or fx:<scare>:<player>

@@ -81,3 +81,8 @@ Audit of every sound Haunt plays: all cue/wave assets checked for looping nodes,
 Other sounds: one-shot `play_at`/`play_2d` (end by themselves); ATV second engine (stops itself, now also in
 `SND.list`); interference static (own list, stop + verify); cupboard slam volume (restored); actors' own sounds go
 with the actor (dissolve / destroy in `big_end`).
+
+## Dead quiet sound mix (1.9.6)
+Scare 45 pushes its own SoundMix (made once in /Engine/Transient, rooted so GC never frees it) with volume overrides
+on the ambience classes. Every exit pops it: its own timer, PANIC, mod off and level change (EFFECTS.quiet.stop).
+If the mix cannot be made the scare refuses ("could not make Haunt's sound mix") and nothing is pushed.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.6
+- **Scare 44, moved things**: a few loose items near you shift and turn a little each time you leave and come back.
+- **Scare 45, dead quiet**: the world's ambience goes silent for a few seconds, then one small noise.
+- **Scare 46, ritual** (Discord only): a friend types `/haunt-ritual`, the others press **Join** within 30 s. With
+  enough friends (Haunt > Haunt: scare types > ... > scare types 39-46 > Ritual: friends needed) one big scare comes,
+  costing nobody fear points. Its own cooldown is on the same page.
+- Test buttons for 44-46 in Haunt > Test scares > ... > Test scares 39 to 46.
+
 ## 1.9.5
 - **Fear budget per haunter**: every friend who scares you has his own fear points (same size and refill speed as
   before, set in Haunt > Limits). One friend spending all his points no longer blocks the others. Replies and

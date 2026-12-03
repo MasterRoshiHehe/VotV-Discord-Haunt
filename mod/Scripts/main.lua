@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.5"
+local VERSION = "haunt 1.9.6"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -56,6 +56,8 @@ local DEFS = {
     { key = "per_minute",    label = "Max scares per minute",      kind = "num", def = 6,  min = 1, max = 20, step = 1 },
     { key = "queue_on",      label = "Scares wait while asleep/paused", kind = "tog", def = 1 },
     { key = "queue_max",     label = "Waiting scares at most",     kind = "num", def = 5,  min = 1, max = 20, step = 1 },
+    { key = "ritual_min",    label = "Ritual: friends needed",     kind = "num", def = 2, min = 2, max = 10, step = 1 },
+    { key = "ritual_cd",     label = "Ritual: cooldown (min)",     kind = "num", def = 30, min = 5, max = 240, step = 5 },
     { key = "queue_min",     label = "Waiting scares kept (min)",  kind = "num", def = 10, min = 1, max = 120, step = 1 },
     { key = "spawn_max",     label = "Max items placed at once",   kind = "num", def = 20, min = 1, max = 50, step = 1 },
     { key = "eyes_power_snd", label = "Scare 36 power-off sound", kind = "tog", def = 1 },
@@ -95,10 +97,10 @@ local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "s
                       "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker",
                       "tip", "moved", "bang", "cupboard", "cupboards", "water", "light_on", "doorside",
                       "chase", "false_hunt", "lockdown", "storm", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt",
-                      "atv_light", "atv_moved", "atv_engine", "interference", "asmongold" }
+                      "atv_light", "atv_moved", "atv_engine", "interference", "asmongold", "rearrange", "quiet", "ritual" }
 -- Scares 16-17 come only from Discord: the companion plays the friend's soundboard sound / voice clip at a spot
 -- this mod picks. Never picked by random mode, no test button (they need a sound file from Discord).
-local DISCORD_ONLY = { soundboard = true, voice = true }
+local DISCORD_ONLY = { soundboard = true, voice = true, ritual = true }   -- 46 ritual: HauntBot's Join button
 local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "doors", spawn = "items appear",
     figure = "shadow figure", ghost = "ghost", sting = "jump sting", breath = "breath", stalker = "stalker",
     switch = "light switch", power = "power cut", throw = "thrown item", knock = "knocking", email = "email", hunt = "HUNT",
@@ -107,7 +109,7 @@ local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "door
     cupboard = "cupboard", cupboards = "cupboards", water = "water", light_on = "light on", doorside = "door side",
     chase = "the chase", false_hunt = "false hunt", lockdown = "lockdown", storm = "storm reveal", dont_look = "don't look", mannequin = "mannequin", ceiling = "in the ceiling", eyes = "eyes in the dark", presence = "presence", fog_hunt = "fog hunt",
     atv_light = "ATV 1", atv_moved = "ATV 2", atv_engine = "ATV 3",
-    interference = "interference", asmongold = "Asmongold" }
+    interference = "interference", asmongold = "Asmongold", rearrange = "moved things", quiet = "dead quiet", ritual = "ritual" }
 -- Scare numbers whose names surprise mode hides (16-17 are Discord's own, 24-25 cupboards were the player's idea).
 local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 42) end
 -- Never picked by random mode (big ones); friends and test buttons only.
@@ -2133,6 +2135,149 @@ local recent = {}
 local status = "ready"
 local last_random = nil
 
+-------------------------------------------------------------------------------- scares 44-46 (1.9.6, the user's picks)
+-- Kept in EFFECTS only (no new main-chunk locals: Lua's 200 limit). e.stop(why, forget) runs on PANIC / mod off and
+-- (forget = true) on a level change.
+do
+local C0 = { R = 0, G = 0, B = 0, A = 0 }
+
+-- 44 Rearranged: 1-3 loose items within 6 m are remembered. Each time the player is 9 m+ away from them and none of
+-- them is on screen, each one shifts 5-15 cm (only if nothing is in the way) and turns 15-45 deg. Up to 3 times in
+-- 15 min. Scare 22 moves one item once; this one waits for the player to leave and come back.
+local R = { gen = 0 }
+local function nudge(a)
+    local ok, l = pcall(loc, a)
+    if not ok or a:GetAddress() == held_addr() then return false end
+    local r = a:K2_GetActorRotation()
+    local da, s = math.random() * 2 * math.pi, rnd(5, 15)
+    local to = { X = l.X + math.cos(da) * (s + 20), Y = l.Y + math.sin(da) * (s + 20), Z = l.Z }
+    local blk = true
+    pcall(function() blk = ksl():LineTraceSingle(player(), l, to, 0, false, { a }, 0, {}, true, C0, C0, 0) end)
+    if blk then s = 0 end
+    local turn = (math.random() < 0.5 and -1 or 1) * rnd(15, 45)
+    a:K2_SetActorLocationAndRotation({ X = l.X + math.cos(da) * s, Y = l.Y + math.sin(da) * s, Z = l.Z + 1 },
+        { Pitch = r.Pitch, Yaw = r.Yaw + turn, Roll = r.Roll }, false, {}, true)
+    pcall(function()
+        a.StaticMesh:SetPhysicsLinearVelocity({ X = 0, Y = 0, Z = 0 }, false, FName("None"))
+        a.StaticMesh:SetPhysicsAngularVelocityInDegrees({ X = 0, Y = 0, Z = 0 }, false, FName("None"))
+    end)
+    return true
+end
+EFFECTS.rearrange = { cost = 2, cd = 900, stop = function() R.gen = R.gen + 1 end, run = function(_, fixed)
+    local cam = camera()
+    if not cam then return false, "no camera" end
+    local c = loose_props(cam, 100, 600)
+    if #c == 0 then return false, "no loose item within 6 m" end
+    for i = #c, 2, -1 do local j = math.random(i); c[i], c[j] = c[j], c[i] end
+    local items = {}
+    for i = 1, math.min(#c, fixed and 3 or math.random(1, 3)) do items[i] = c[i][1] end
+    R.gen = R.gen + 1
+    local gen, t0, moves, away = R.gen, os.clock(), 0, false
+    local function tick()
+        if R.gen ~= gen then return end
+        if os.clock() - t0 > 900 or moves >= 3 then log(string.format("rearrange: done (%d time(s) moved)", moves)); return end
+        local cam2 = camera()
+        local sx, sy, sz, n = 0, 0, 0, 0
+        for _, a in ipairs(items) do if valid(a) then local ok, l = pcall(loc, a); if ok then sx, sy, sz, n = sx + l.X, sy + l.Y, sz + l.Z, n + 1 end end end
+        if n == 0 then log("rearrange: the items are gone"); return end
+        if cam2 then
+            local far = dist(cam2, { X = sx / n, Y = sy / n, Z = sz / n }) > 900
+            local seen = false
+            for _, a in ipairs(items) do if valid(a) then pcall(function() if a:WasRecentlyRendered(0.3) then seen = true end end) end end
+            if far and not seen and not away then
+                away = true
+                moves = moves + 1
+                local k = 0
+                for _, a in ipairs(items) do if valid(a) then local ok, did = pcall(nudge, a); if ok and did then k = k + 1 end end end
+                log(string.format("rearrange: the player left (%.0f m away), %d item(s) shifted (%d of 3)", dist(cam2, { X = sx / n, Y = sy / n, Z = sz / n }) / 100, k, moves))
+            elseif not far then away = false end
+        end
+        after(1, tick)
+    end
+    after(1, tick)
+    return true, string.format("%d item(s) here shift a little each time the player leaves (up to 3 times, 15 min)", #items)
+end }
+
+-- 45 Dead quiet: the game's ambience goes silent for 8-15 s, then one small noise, then it fades back. The game plays
+-- its ambience (128 of 135 assets in audio/ambience) through cl_ambient, rain through cl_rain; its volume settings use
+-- SoundClass_SetVolume on those classes (lib). Haunt never touches those: it pushes its own empty SoundMix with a
+-- volume override on the three classes, and pops it again (also on PANIC / mod off / level change). The mix is made
+-- once, rooted (RF_MarkAsRootSet | RF_Transient), so garbage collection can never free it while it is pushed.
+local QCLS = { "/Game/audio/classes/cl_ambient.cl_ambient", "/Game/audio/classes/cl_rain.cl_rain", "/Game/audio/classes/cl_music_amb.cl_music_amb" }
+local Q = { on = false, gen = 0, mix = nil }
+local function quiet_mix()
+    if valid(Q.mix) then return Q.mix end
+    local m = StaticFindObject("/Engine/Transient.HauntQuietMix")
+    if not valid(m) then
+        pcall(function()
+            m = StaticConstructObject(StaticFindObject("/Script/Engine.SoundMix"), StaticFindObject("/Engine/Transient"), FName("HauntQuietMix"), 0xC0)
+        end)
+    end
+    if valid(m) then Q.mix = m end
+    return Q.mix
+end
+local function quiet_off(why, forget)
+    Q.gen = Q.gen + 1
+    if not Q.on then return end
+    Q.on = false
+    local mix = Q.mix
+    if not valid(mix) then return end
+    for _, c in ipairs(QCLS) do pcall(function() gps():ClearSoundMixClassOverride(player(), mix, asset(c), forget and 0 or 2) end) end
+    pcall(function() gps():PopSoundMixModifier(player(), mix) end)
+    log("dead quiet over (" .. tostring(why) .. "): ambience back")
+end
+EFFECTS.quiet = { cost = 2, cd = 900, stop = quiet_off, run = function(_, fixed)
+    if Q.on then return false, "it is already quiet" end
+    local mix = quiet_mix()
+    if not mix then return false, "could not make Haunt's sound mix" end
+    local n = 0
+    for _, c in ipairs(QCLS) do
+        local cl = asset(c)
+        if valid(cl) and pcall(function() gps():SetSoundMixClassOverride(player(), mix, cl, 0.0, 1.0, 1.5, true) end) then n = n + 1 end
+    end
+    if n == 0 then return false, "the game's ambience sound class was not found" end
+    gps():PushSoundMixModifier(player(), mix)
+    Q.on = true
+    local gen, T = Q.gen, fixed and 10 or rnd(8, 15)
+    after(T, function()
+        if Q.gen ~= gen then return end
+        local cam, yaw = camera()
+        if cam then
+            local snd = ({ SOUNDS.snap, SOUNDS.metal, SOUNDS.crackle, DOORHIT })[math.random(4)]
+            play_at(snd, around(cam, yaw + rnd(100, 260), rnd(400, 800), 0), 0.8)
+        end
+        after(2, function() if Q.gen == gen then quiet_off("time") end end)
+    end)
+    return true, string.format("dead quiet for %.0f s (%d sound class(es) silenced), then one small noise", T, n)
+end }
+
+-- 46 Ritual (Discord only): HauntBot posts a Join button; if enough friends join within 30 s it sends "ritual <n>".
+-- No fear points (its own cooldown, ritual_cd min). 4+ joined = the HUNT; else one random big scare (29-38) that is
+-- on and off cooldown. The big-scare gap still applies.
+local RITUAL_BIG = { "chase", "false_hunt", "lockdown", "storm", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt" }
+EFFECTS.ritual = setmetatable({ cost = 0, run = function(args, fixed)
+    local n = tonumber(args and args[1]) or (fixed and 2 or 0)
+    local now = os.time()
+    if not fixed and last_big and now - last_big < S.big_gap then
+        return false, string.format("a big scare ran %d min ago (big scares at most every %d min)", math.floor((now - last_big) / 60), math.floor(S.big_gap / 60))
+    end
+    local pool_ = {}
+    local function ready(x) return S["fx_" .. x] ~= 0 and not (last_fx[x] and now - last_fx[x] < EFFECTS[x].cd) end
+    if n >= 4 and ready("hunt") then pool_ = { "hunt" }
+    else for _, x in ipairs(RITUAL_BIG) do if ready(x) then pool_[#pool_ + 1] = x end end end
+    for i = #pool_, 2, -1 do local j = math.random(i); pool_[i], pool_[j] = pool_[j], pool_[i] end
+    for _, x in ipairs(pool_) do
+        local ok, done, msg = pcall(EFFECTS[x].run, {}, fixed)
+        if ok and done then
+            last_fx[x] = now; last_big = now
+            return true, string.format("ritual of %d: %s", n, msg)
+        end
+        log(string.format("ritual: %s could not run (%s)", x, tostring(ok and msg or done)))
+    end
+    return false, "no big scare can run right now (all off, on cooldown or not possible here)"
+end }, { __index = function(_, k) if k == "cd" then return S.ritual_cd * 60 end end })   -- cooldown from the menu
+end
+
 -- Quiet debt: after quiet_min minutes with no scare fired, the budget keeps refilling past budget_max up to
 -- budget_max + quiet_extra (friends can chain two big ones). Once a scare fires the cap is budget_max again;
 -- points above it stay until spent.
@@ -2217,6 +2362,7 @@ local function restore_all(why)
     on_restore(why)
     big_end(why)
     SND.stop(why)
+    for _, e in pairs(EFFECTS) do if rawget(e, "stop") then pcall(e.stop, why) end end   -- 44-46
 end
 
 local stress_gen = 0   -- bumped by PANIC / level change: a running stress test stops
@@ -2289,6 +2435,9 @@ local TESTS = {
     { id = "interference", label = "interference", fx = "interference", num = 42 },
     { id = "interf_reset", label = "scare 42: reset progress", fx = "interf_reset", num = 42 },
     { id = "asmongold", label = "Asmongold", fx = "asmongold", num = 43 },
+    { id = "rearrange", label = "moved things", fx = "rearrange", num = 44 },
+    { id = "quiet", label = "dead quiet", fx = "quiet", num = 45 },
+    { id = "ritual", label = "ritual (as if 2 joined)", fx = "ritual", num = 46 },
 }
 
 -- Stress test (crash audit 1.9.1): test scares back to back, 1 s apart once the one before is done (big scares and
@@ -2363,6 +2512,7 @@ local function command(line)
         local name = w[2]
         local args = {}
         if name == "sound" and w[3] and SOUNDS[w[3]] then args = { w[3] } end   -- kind only; place stays random
+        if name == "ritual" and tonumber(w[3]) then args = { tonumber(w[3]) } end   -- how many friends joined
         if name == "email" and w[3] then   -- a friend's own email: topic and text come hex-encoded (UTF-8); a typed \n = new line
             local function unhex(h)
                 local t = (h or ""):gsub("[^%x]", ""):gsub("%x%x", function(x) return string.char(tonumber(x, 16)) end)
@@ -2401,6 +2551,7 @@ local function write_status()
         S.enabled, S.allow_discord, fmt(S.volume * S.remote_volume), S.mute_discord, S.voice_seconds, os.time(), (status:gsub("\n", " "))))
     f:write("version=" .. (VERSION:match("[%d%.]+") or "?") .. "\n")   -- HauntBot says when the mod is older than itself
     local okb, why = pcall(blocked)   -- HauntBot's player board (1.9.4): asleep/paused/..., and scares waiting for that
+    f:write("ritual_min=" .. S.ritual_min .. "\n")   -- HauntBot's ritual needs this many friends
     f:write("state=" .. ((okb and why) or (okb and "playing") or "?") .. "\nheld=" .. #HELD.list .. "\n")
     for k, P in pairs(POOLS) do if k ~= "host" then f:write("pool_" .. k .. "=" .. P.b .. "\n") end end   -- each haunter's points
     local now = os.time()
@@ -2577,6 +2728,7 @@ local function forget_world(why)
     timers = {}
     local b = big_end(why, true)
     if INTERF then pcall(INTERF.stop, why) end
+    for _, e in pairs(EFFECTS) do if rawget(e, "stop") then pcall(e.stop, why, true) end end   -- 44-46
     hunt_busy, stalker_busy, remote_until = false, false, 0
     lights_busy, power_busy, flash_busy, trip_busy = nil, nil, nil, false
     cup_gen = cup_gen + 1; cup_loud = {}; turned_on = {}; spawned = {}

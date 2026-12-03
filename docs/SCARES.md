@@ -48,6 +48,9 @@
 | 41 | atv_engine | 1 | 900 s | While riding (>3 m/s), the ATV's own engine loop (audio_car_drive_loop.Sound) plays faintly 40 m behind the ATV and follows it; stops when the ATV slows below 1.5 m/s, the player gets off, or after 25 s |
 | 42 | interference | 9 | 1200 s | Tall figure that gets closer each time it is noticed. All of it in docs/TALL-FIGURE.md (logic: mod/Scripts/interference.lua). Friends and tests only, never random |
 | 43 | asmongold | 1 | 600 s | The user's own: 1-5 roaches on the floor within 10 m, via the game's gamemode.cockroachMaster:addRoach(loc, 0, false) (as singleRoach_C does; capped by the game's maxAmount). Not hidden in surprise mode |
+| 44 | rearrange | 2 | 900 s | 1-3 loose items within 6 m are remembered. Each time the player is 9 m+ from them and none is on screen, each shifts 5-15 cm (only if the trace is clear) and turns 15-45 deg. Up to 3 times in 15 min |
+| 45 | quiet | 2 | 900 s | Haunt's own rooted SoundMix overrides cl_ambient, cl_rain and cl_music_amb to volume 0 (1.5 s fade) for 8-15 s, then one small noise 4-8 m behind, then the mix is popped. Popped on PANIC, mod off and level change |
+| 46 | ritual | 0 | ritual_cd (30 min) | Discord only (/haunt-ritual): friends press Join within 30 s. ritual_min (2) or more: one random big scare (29-38) that is on and off cooldown; 4+ joined: the hunt. No fear points. Which scare stays hidden in the channel |
 | - | (mirror idea) | - | - | Skipped: ATV_C has no mirror or scene capture component |
 
 Fixed in 1.5.0: scare 11 (power cut) left every room switched off after the power came back (the game's own
