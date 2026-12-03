@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.9.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.10.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.9";
+    internal const string Version = "1.9.10";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -1866,6 +1866,9 @@ static class HauntBot
         string mx = m.ContainsKey("budget_max") ? m["budget_max"] : "?";
         // one fear budget per haunter (1.9.5); a friend who never scared yet has a full one
         if (poolKey != null) s += " Your fear budget " + (m.ContainsKey("pool_" + poolKey) ? m["pool_" + poolKey] : mx) + "/" + mx + ".";
+        // 1.9.10: first scare of each real day (the player's PC date) is free
+        if (poolKey != null && m.ContainsKey("daily_free") && m["daily_free"] != "0" && m.ContainsKey("today"))
+            s += m.ContainsKey("day_" + poolKey) && m["day_" + poolKey] == m["today"] ? " Your free scare of today is used." : " Your first scare today is free.";
         else s += " Fear budget (random scares, menu) " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + mx + ".";
         // 1.9.7: who sent the scares that wait; the player himself (window, /haunt-iam) only gets how many
         var wl = new List<string>();

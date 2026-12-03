@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.9"
+local VERSION = "haunt 1.9.10"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -50,6 +50,7 @@ local DEFS = {
     { key = "budget_refill", label = "Seconds per budget point",   kind = "num", def = 260, min = 30, max = 1200, step = 10 },
     { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
     { key = "pause_refill",  label = "Refill while paused (x)",    kind = "num", def = 2, min = 1, max = 5, step = 0.5 },
+    { key = "daily_free",    label = "Daily free scare per friend", kind = "tog", def = 1 },
     { key = "sleep_refill",  label = "Sleeping through the night refills half", kind = "tog", def = 1 },
     { key = "sleep_streak",  label = "Nights in a row refill more (50/65/80%)", kind = "tog", def = 1 },
     { key = "quiet_min",     label = "Quiet debt after (min), 0=off", kind = "num", def = 60, min = 0, max = 240, step = 10 },
@@ -2133,7 +2134,13 @@ local EFFECTS = {
 local POOLS = {}
 local function pool(key)
     local p = POOLS[key]
-    if not p then p = { b = S.budget_max, t = os.time() }; POOLS[key] = p end
+    if not p then
+        p = { b = S.budget_max, t = os.time() }; POOLS[key] = p
+        pcall(function()   -- 1.9.10: was the daily free scare already used (also before a restart)?
+            local f = io.open(base .. "haunt_daily.txt", "r")
+            if f then for l in f:lines() do local k, v = l:match("^(.-)=(%S+)"); if k == key then p.day = v end end f:close() end
+        end)
+    end
     return p
 end
 local function key_of(source)
@@ -2346,6 +2353,9 @@ local function run_effect(name, args, source, payers)
     local why = blocked()
     local test = source == "test"
     local P = pool(key_of(source))
+    -- 1.9.10 daily bonus: a friend's first scare of each real day (this PC's date) costs nothing; rules still apply
+    local today = os.date("%Y-%m-%d")
+    local free = not test and not payers and S.daily_free ~= 0 and e.cost > 0 and source:find("^discord:") and key_of(source) ~= "discord:pot" and P.day ~= today
     if not why and not test then
         local now = os.time()
         if S.enabled == 0 then why = "Haunt mod is off"
@@ -2362,7 +2372,7 @@ local function run_effect(name, args, source, payers)
             for k, n in pairs(payers) do have = have + n; if not why and pool(k).b < n then why = "a friend in the pot no longer has the points he put in" end end
             local need = math.ceil(e.cost * (100 - S.pot_discount) / 100)
             if not why and have < need then why = string.format("the pot has %d points, needs %d", have, need) end
-        elseif not why and P.b < e.cost then why = string.format("your fear budget is too low (%d, needs %d)", P.b, e.cost) end
+        elseif not why and not free and P.b < e.cost then why = string.format("your fear budget is too low (%d, needs %d)", P.b, e.cost) end
     end
     if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
     local t0 = os.clock()
@@ -2379,6 +2389,18 @@ local function run_effect(name, args, source, payers)
         if payers then
             local left = math.ceil(e.cost * (100 - S.pot_discount) / 100)
             for k, n in pairs(payers) do local c = math.min(n, left); pool(k).b = pool(k).b - c; left = left - c end
+        elseif free then
+            P.day = today
+            msg = msg .. " (your free scare of the day: no fear points used)"
+            pcall(function()   -- keep only today's entries
+                local m, out = {}, {}
+                local f = io.open(base .. "haunt_daily.txt", "r")
+                if f then for l in f:lines() do local k, v = l:match("^(.-)=(%S+)"); if k and v == today then m[k] = v end end f:close() end
+                m[key_of(source)] = today
+                for k, v in pairs(m) do out[#out + 1] = k .. "=" .. v end
+                f = io.open(base .. "haunt_daily.txt", "w")
+                if f then f:write(table.concat(out, "\n") .. "\n"); f:close() end
+            end)
         else P.b = P.b - e.cost end
         last_fx[name] = os.time()
         if e.cost >= 6 then last_big = os.time() end
@@ -2601,6 +2623,11 @@ local function write_status()
     local okb, why = pcall(blocked)   -- HauntBot's player board (1.9.4): asleep/paused/..., and scares waiting for that
     f:write("ritual_min=" .. S.ritual_min .. "\n")   -- HauntBot's ritual needs this many friends
     f:write("state=" .. ((okb and why) or (okb and "playing") or "?") .. "\nheld=" .. #HELD.list .. "\n")
+    f:write("today=" .. os.date("%Y-%m-%d") .. "\ndaily_free=" .. S.daily_free .. "\n")
+    pcall(function()
+        local df = io.open(base .. "haunt_daily.txt", "r")
+        if df then for l in df:lines() do if l:find("=") then f:write("day_" .. l .. "\n") end end df:close() end
+    end)
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
         local who = h.payers and "a pot" or h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from:gsub("^discord:", "")

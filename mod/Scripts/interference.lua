@@ -29,6 +29,8 @@ M.DEFS = {
     { key = "interf_sting",     label = "Scare 42 sting when seen close",   kind = "tog", def = 1 },
     { key = "interf_move",      label = "Scare 42 moves once when unseen",  kind = "tog", def = 1 },
     { key = "interf_look",      label = "Scare 42 look", kind = "choice", def = 0, names = { "Model", "Stand-in" } },
+    { key = "interf_snow",      label = "Scare 42 screen static",           kind = "tog", def = 1 },
+    { key = "interf_snow_max",  label = "Scare 42 screen static strength",  kind = "num", def = 1,   min = 0.1, max = 3,   step = 0.1 },
     { key = "interf_reset_h",   label = "Scare 42 auto reset after (h), 0=never", kind = "num", def = 2, min = 0, max = 24, step = 1 },
 }
 
@@ -39,6 +41,10 @@ local FIGURE = "/Game/objects/npc/npc_insanity_genericFigure.npc_insanity_generi
 -- The game's own material for 3D-printed custom models (printedObject_C: CreateMeshSection_LinearColor, then a
 -- dynamic instance of mat_printedObjectPBR with texture params tex / pbr / normal / emissive). We set "tex" only.
 local PRINT_MAT = "/Game/materials/basic/mat_printedObjectPBR.mat_printedObjectPBR"
+-- Screen static (1.9.10): the game's own TV-noise post-process material (ppmat_tvNoise; the reactor's camera view uses
+-- ppmat_tvNoise_Inst), in an unbound PostProcessComponent on the figure, so it is drawn in the scene's post process
+-- (both eyes in VR, no flat card) and is gone with the figure. Its "amount" follows the look level.
+local SNOW_MAT = "/Game/materials/unsorted/ppmat_tvNoise_Inst.ppmat_tvNoise_Inst"
 local STANDIN_SCALE = 1.3
 local C0 = { R = 0, G = 0, B = 0, A = 0 }
 local OUT_OF_VIEW = 75     -- deg off the view direction that count as "not in view" (flat ~45, VR ~55 half FOV)
@@ -327,6 +333,39 @@ local function set_vol(comp, v)
     end)
 end
 
+-- screen static: made on the first look, then only its amount changes; off (bEnabled false) at level 0
+local function snow_make(r)
+    r.snow_tried = true
+    local inst = H.asset(SNOW_MAT)
+    if not inst then log("screen static: material not found"); return end
+    local ok, e = pcall(function()
+        local pp = r.a:AddComponentByClass(StaticFindObject("/Script/Engine.PostProcessComponent"), false, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = 0, Y = 0, Z = 0 }, Scale3D = { X = 1, Y = 1, Z = 1 } }, false)
+        local mid = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary"):CreateDynamicMaterialInstance(H.player(), inst, FName("None"), 0)
+        pp.bUnbound = true
+        pp.Priority = 10
+        pp.BlendWeight = 1
+        pp:AddOrUpdateBlendable(mid, 1)
+        pp.bEnabled = false
+        r.pp, r.mid = pp, mid
+        r.snow_base = mid:K2_GetScalarParameterValue(FName("amount"))
+    end)
+    if not ok or not H.valid(r.pp) then log("screen static: could not be made (" .. tostring(e) .. ")"); r.pp = nil; return end
+    if not r.snow_base or r.snow_base <= 0 then r.snow_base = 1 end
+    log(string.format("screen static ready (game material amount %.2f, strength x%.1f)", r.snow_base, S.interf_snow_max))
+end
+local function snow_set(r, level)
+    if S.interf_snow == 0 or level <= 0 then
+        if H.valid(r.pp) and r.snow_on then pcall(function() r.pp.bEnabled = false end); r.snow_on = false end
+        return
+    end
+    if not r.snow_tried then snow_make(r) end
+    if not H.valid(r.pp) then return end
+    pcall(function()
+        r.mid:SetScalarParameterValue(FName("amount"), r.snow_base * S.interf_snow_max * level)
+        if not r.snow_on then r.pp.bEnabled = true; r.snow_on = true end
+    end)
+end
+
 -------------------------------------------------------------------------------- one appearance
 local function finish(r, why, advance)
     if run ~= r then return end
@@ -334,6 +373,7 @@ local function finish(r, why, advance)
     r.done = true
     r.snd = nil
     stop_all(why)
+    if H.valid(r.pp) then pcall(function() r.pp.bEnabled = false end) end   -- static off before the figure goes
     if H.valid(r.a) then pcall(function() r.a:K2_DestroyActor() end) end
     local msg = string.format("gone after %.1f s (%s): looked %.1f of %.1f s, closest %.1f m, %s",
         r.t, why, r.look, r.limit, r.closest / 100, r.seen and "was seen" or "never seen")
@@ -388,6 +428,13 @@ local function tick(r)
         r.level = math.max(0, r.level - TICK / 2.5)   -- lingers ~2.5 s after looking away
         if r.seen then r.away = r.away + TICK end
     end
+    -- 1.9.10: always turned to the player's head (yaw only; the location is not touched, so he never slides)
+    local fy = face_yaw(feet, cam)
+    if not r.yaw or math.abs(((fy - r.yaw + 540) % 360) - 180) > 0.5 then
+        r.yaw = fy
+        pcall(function() r.a:K2_SetActorRotation({ Pitch = 0, Yaw = fy, Roll = 0 }, false) end)
+    end
+    snow_set(r, r.level)
     local near = 1 - math.min(1, d / (stage_dist(0) * 100))
     set_vol(r.snd, S.volume * (S.interf_vol_start + (S.interf_vol_max - S.interf_vol_start) * r.level) * (1 + 0.5 * near))
     -- once per appearance (stage 3+): seen, then out of view 1 s -> stands somewhere else, a bit closer, out of view
@@ -403,6 +450,7 @@ local function tick(r)
     end
     if r.look >= r.limit then
         set_vol(r.snd, S.volume * S.interf_vol_max * 1.2)
+        snow_set(r, 1.3)   -- peaks with the sound, then the figure (and its static) is gone
         r.dying = true   -- no more ticks; static peaks for a moment, then it is gone
         H.after(0.25, function() finish(r, "looked at long enough", true) end)
         return

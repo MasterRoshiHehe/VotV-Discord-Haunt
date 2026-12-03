@@ -86,3 +86,9 @@ with the actor (dissolve / destroy in `big_end`).
 Scare 45 pushes its own SoundMix (made once in /Engine/Transient, rooted so GC never frees it) with volume overrides
 on the ambience classes. Every exit pops it: its own timer, PANIC, mod off and level change (EFFECTS.quiet.stop).
 If the mix cannot be made the scare refuses ("could not make Haunt's sound mix") and nothing is pushed.
+
+## Scare 42 screen static (1.9.10)
+An unbound PostProcessComponent with a dynamic instance of the game's ppmat_tvNoise_Inst lives on the figure actor.
+finish() (every end: looked long enough, walked up, unseen, watchdog, error, PANIC, mod off, level change) turns it
+off and then destroys the figure with it, so the static can never stay on screen. If it cannot be made, haunt.log
+says "screen static: could not be made" and the scare runs with sound only.

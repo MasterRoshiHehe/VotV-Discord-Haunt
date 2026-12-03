@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.10
+- **Daily free scare**: each friend's first scare of each real day (the player's PC date) costs no fear points.
+  Cooldowns and the other rules still apply. `/haunt-status` says whether yours is still free. On/off in Haunt >
+  Haunt: limits > Haunt: budget rules > Haunt: pots, refill, daily > Daily free scare.
+- Scare 42: always turns to face you while it stands there, and TV snow grows over your view while you look at it
+  (spoilers in docs/SCARES.md). Settings in Haunt > ... > Haunt: scare 42 (more) > Screen static / strength.
+
 ## 1.9.9
 - **Faster refill while paused**: while the game is paused or you are on a screen (terminal, keypad, mini game),
   friends' scares wait, so every friend's fear points refill twice as fast. Set it in Haunt > Haunt: limits >
