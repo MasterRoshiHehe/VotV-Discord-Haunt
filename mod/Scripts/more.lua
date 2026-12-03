@@ -12,6 +12,8 @@
 --  55 shadow_corner / 56 jerky   a figure seen only while the light blinks back on (56: closer each blink)
 --  57 lurker       a 10-15 min session: a far figure that is sometimes there (lurker_now / lurker_end for 1 point)
 --  58 fake_out     the HUNT's build-up, then nothing; a small scare 20-40 s later
+--  59 long_night   (pool only) about 4-5 min in three acts with quiet gaps, a HUNT, then a fake-out
+--  60 lurker_finale (pool only) a short lurker session, then it walks up behind the player and the lights die
 -- Every jumpscare sound here comes from M.jump(): never the same sound twice in a row.
 -- Each scare has a stop(why, forget) that main.lua calls on PANIC, mod off and (forget) a level change.
 
@@ -21,6 +23,7 @@ M.DEFS = {
     { key = "dontmove_punish", label = "Scare 52 punishment", kind = "choice", def = 0, names = { "Scare", "HUNT" } },
     { key = "dontmove_sanity", label = "Scare 52 sanity loss (%)", kind = "num", def = 10, min = 0, max = 50, step = 5 },
     { key = "fakesafe_quiet",  label = "Scare 50 quiet (s)", kind = "num", def = 60, min = 20, max = 180, step = 10 },
+    { key = "pooled_cd",       label = "Pool-only spooks cooldown (min)", kind = "num", def = 20, min = 15, max = 60, step = 5 },
     { key = "reveal_light",    label = "Scares 55-56 light", kind = "choice", def = 0, names = { "Auto", "Room lights", "Flashlight" } },
 }
 
@@ -660,15 +663,20 @@ end
 -- 1.5 s or walking 4 m toward it makes it fade (the game's dissolve). A figure nobody saw is gone at the next roll.
 -- After 3 appearances, on time, sleep, PANIC or mod off the session ends. lurker_now (1 pt) = an appearance now,
 -- lurker_end (1 pt) = end it. Friends see it in /haunt-status (MORE.status).
-local LK = { gen = 0, on = false, a = nil, till = 0, left = 3, force = false }
+local LK = { gen = 0, on = false, a = nil, till = 0, left = 3, force = false, finale = false, dark = nil, fl = nil }
+local lk_finale   -- 60, below
 local function lk_clear(dissolve)
     if H.valid(LK.a) then pcall(function() if dissolve then LK.a:dissolve() else LK.a:K2_DestroyActor() end end) end
     LK.a = nil
 end
 local function lurker_stop(why, forget)
     LK.gen = LK.gen + 1
-    if LK.on and not forget then lk_clear(true); log("lurker session over (" .. tostring(why) .. ")") end
-    LK.on, LK.a, LK.force = false, nil, false
+    if LK.on and not forget then
+        lk_clear(true); log("lurker " .. (LK.finale and "finale" or "session") .. " over (" .. tostring(why) .. ")")
+        if LK.dark and H.lights_busy() == LK.dark then H.lights_restore("lurker finale " .. tostring(why)) end
+        if LK.fl and H.flash_busy() == LK.fl then H.flash_restore("lurker finale " .. tostring(why)) end
+    end
+    LK.on, LK.a, LK.force, LK.finale, LK.dark, LK.fl = false, nil, false, false, nil, nil
 end
 local function lk_place(stage)
     local cam, yaw = H.camera()
@@ -699,8 +707,8 @@ local function lk_roll(gen)
     if now >= LK.till then lurker_stop("time"); return end
     if H.valid(LK.a) and not LK.a.dissolved then lk_clear(false) end
     LK.a = nil
-    if LK.left <= 0 then lurker_stop("3 appearances done"); return end
-    if LK.force or math.random() < 0.4 then
+    if LK.left <= 0 then if LK.finale then lk_finale(gen) else lurker_stop("3 appearances done") end return end
+    if LK.force or LK.finale or math.random() < 0.4 then
         LK.force = false
         local stage = 4 - LK.left
         local at, d = lk_place(stage)
@@ -730,7 +738,7 @@ local function lk_roll(gen)
             end
         end
     end
-    H.after(rnd(30, 90), function() lk_roll(gen) end)
+    H.after(LK.finale and rnd(25, 45) or rnd(30, 90), function() lk_roll(gen) end)
 end
 local function lurker_run(fixed)
     if LK.on then return false, "a lurker session is already running" end
@@ -744,6 +752,7 @@ local function lurker_run(fixed)
 end
 local function lurker_now()
     if not LK.on then return false, "no lurker session is running (start one with lurker)" end
+    if LK.finale then return false, "not during the lurker finale" end
     if H.valid(LK.a) then return false, "it is already out there" end
     LK.force = true
     LK.gen = LK.gen + 1
@@ -753,11 +762,13 @@ local function lurker_now()
 end
 local function lurker_end()
     if not LK.on then return false, "no lurker session is running" end
+    if LK.finale then return false, "the lurker finale can't be ended" end
     lurker_stop("ended by a friend")
     return true, "lurker session ended"
 end
 function M.status(f)
-    if LK.on then f:write(string.format("lurker=%d|%d\n", LK.till, LK.left)) end
+    if LK.on and not LK.finale then f:write(string.format("lurker=%d|%d\n", LK.till, LK.left)) end
+    if M.pool.name then f:write(string.format("pooled=%s|%d|%d\n", M.pool.name, M.pool_running(M.pool.name) and 1 or 0, M.pool.ready)) end
 end
 
 -- 58 Fake-out (docs/IDEAS.md): the HUNT's own build-up (hunt_run fake mode: flicker, heartbeat, steps) and then
@@ -787,6 +798,146 @@ local function fake_out_run(fixed)
     return true, "fake-out: " .. tostring(msg)
 end
 
+-- 59 The Long Night (pool only, docs/POOLED-SPOOKS.md #3; the user: paced, shorter and more intense, about 4-5 min).
+-- Three acts with quiet gaps, each piece is an existing scare's own code: act 1 (0-50 s) a low rumble, a knock,
+-- footsteps that copy theirs; quiet; act 2 (100-165 s) red light, the shadow in the corner, a breath; quiet; act 3
+-- (200 s) a real HUNT, and when it is over, about 25 s later, the fake-out (its build-up, then nothing, then a small
+-- sound). A piece that can't run now (off in the menu, lights busy) becomes a plain sound. Sleep, PANIC, mod off or a
+-- level change end the night; each piece cleans up after itself as it always does.
+local NL = { gen = 0, on = false }
+local function night_stop(why, forget)
+    NL.gen = NL.gen + 1
+    if NL.on and not forget then log("long night over (" .. tostring(why) .. ")") end
+    NL.on = false
+end
+local function nl_piece(n)
+    local e = M.ALL and M.ALL[n]
+    local ok, done, msg = true, false, "off in the menu"
+    if e and S["fx_" .. n] ~= 0 then ok, done, msg = pcall(e.run, {}, false) end
+    if ok and done then return n .. ": " .. tostring(msg) end
+    local ok2, d2, m2 = false, false, "no sound scare"
+    if M.ALL and M.ALL.sound then ok2, d2, m2 = pcall(M.ALL.sound.run, {}, false) end
+    return string.format("%s could not run (%s), a sound instead: %s", n, tostring(ok and msg or done), tostring(ok2 and d2 and m2 or "none"))
+end
+local function night_run(fixed)
+    if NL.on then return false, "already running" end
+    if H.big() then return false, "a big scare is running" end
+    if not H.camera() then return false, "no camera" end
+    NL.on = true
+    NL.gen = NL.gen + 1
+    local gen, k = NL.gen, fixed and 1 or rnd(0.9, 1.15)
+    local function live()
+        if NL.gen ~= gen or not NL.on then return false end
+        local why = H.blocked()
+        if why and why ~= "game is paused" then night_stop(why); return false end
+        return true
+    end
+    local function finale()
+        if not live() then return end
+        local ok, msg = H.hunt_run(false, true, function()
+            if NL.gen ~= gen then return end
+            log("long night: fake-out follow-up: " .. small_scare()); night_stop("done")
+        end)
+        log("long night: act 3, fake-out: " .. tostring(msg))
+        if not ok then night_stop("done") end
+    end
+    local plan = { { 0, "infrasound", 1 }, { 25, "knock", 1 }, { 50, "mimic_steps", 1 }, { 100, "red_light", 2 },
+        { 135, "shadow_corner", 2 }, { 165, "breath", 2 }, { 200, "hunt", 3 } }
+    for _, x in ipairs(plan) do
+        H.after(x[1] * k + 0.5, function()
+            if not live() then return end
+            log(string.format("long night: act %d, %s", x[3], nl_piece(x[2])))
+            if x[2] ~= "hunt" then return end
+            local waited = 0
+            local function wait_hunt()   -- the fake-out comes about 25 s after the HUNT is over
+                if not live() then return end
+                waited = waited + 2
+                if H.big() and waited < 240 then H.after(2, wait_hunt); return end
+                H.after(fixed and 10 or rnd(20, 30), finale)
+            end
+            H.after(2, wait_hunt)
+        end)
+    end
+    return true, string.format("long night: three acts over about %.0f min, ends with a HUNT and a fake-out", (200 * k + 120) / 60)
+end
+
+-- 60 Lurker Finale (pool only, #15): a short lurker session (3 sure appearances 25-45 s apart, closer each time, the
+-- same rules as 57), then it comes: it stands 6 m behind the player and steps closer every 0.8 s with footsteps
+-- (4.5, 3, 1.5 m) while they don't look; a breath at 1.5 m, then a blackout: lit room lights within 15 m and the
+-- flashlight off for 4 s, a jumpscare sound, and it is gone when the light comes back. Turning to look at it early
+-- starts the blackout at once. lurker_now / lurker_end don't work on it.
+lk_finale = function(gen)
+    if LK.gen ~= gen then return end
+    local dists, k, done = { 600, 450, 300, 150 }, 0, false
+    local function blackout(why)
+        if LK.gen ~= gen or done then return end
+        done = true
+        local groups = (not H.lights_busy() and not H.big()) and H.lit_groups(15) or {}
+        if #groups > 0 then H.lights_take(groups); LK.dark = groups; pcall(H.lamps_set, groups, false) end
+        local p = H.player()
+        if p and H.valid(p.light_R) and p.flashlight and not H.flash_busy() then
+            LK.fl = {}; H.flash_take(LK.fl); pcall(function() p.light_R:SetVisibility(false, false) end)
+        end
+        local snd = M.jump(nil, 1.5)
+        lk_clear(false)
+        log(string.format("lurker finale: blackout (%s), %d light group(s), flashlight %s, sound %s", why, #groups, LK.fl and "off" or "untouched", tostring(snd)))
+        H.after(4, function() if LK.gen == gen then lurker_stop("finale done") end end)
+    end
+    local function step()
+        if LK.gen ~= gen or done then return end
+        if H.valid(LK.a) then
+            local ok, ang = pcall(look_angle, H.loc(LK.a))
+            if ok and ang < 35 then blackout("they turned and looked"); return end
+        end
+        k = k + 1
+        local c, y = H.camera()
+        if not c then lurker_stop("no camera"); return end
+        local at
+        for _, off in ipairs({ 0, -20, 20, -40, 40 }) do at = floor_at(c, y + 180 + off, dists[k]); if at then break end end
+        if at then
+            if H.valid(LK.a) then
+                pcall(function() LK.a:K2_SetActorLocationAndRotation(at, { Pitch = 0, Yaw = face_yaw(at, c), Roll = 0 }, false, {}, true) end)
+            else
+                LK.a = H.spawn_facing(FIGURE, at, function(x) H.figure_setup(x, true) end)
+            end
+            H.play_at(H.indoors() and STEP_IN or STEP_OUT, { X = at.X, Y = at.Y, Z = at.Z - 90 }, 1.2, true)
+            log(string.format("lurker finale: it is %.1f m behind them", dists[k] / 100))
+        end
+        if k < #dists then H.after(0.8, step); return end
+        pcall(H.breath, false)
+        H.after(1.5, function() blackout("it reached them") end)
+    end
+    log("lurker finale: the last appearance is done, it comes now")
+    H.after(rnd(4, 8), step)
+end
+local function finale_run(fixed)
+    if LK.on then return false, "a lurker session is running (end it first)" end
+    if H.big() then return false, "a big scare is running" end
+    if not H.camera() then return false, "no camera" end
+    LK.on, LK.finale, LK.left, LK.force = true, true, 3, true
+    LK.till = os.time() + 600   -- safety end
+    LK.gen = LK.gen + 1
+    local gen = LK.gen
+    H.after(fixed and 2 or rnd(10, 20), function() lk_roll(gen) end)
+    return true, "lurker finale: 3 appearances, closer each time, then it comes for them (about 2-3 min)"
+end
+
+-- pool-only rules (1.9.17): bought only through a fear pot (/haunt-pot, HauntBot asks a second friend to confirm),
+-- one at a time, a shared cooldown (menu: pooled_cd) after each. main.lua asks pool_why before and calls pool_started.
+M.POOL = { long_night = true, lurker_finale = true, lockdown = true, storm = true }
+M.pool = { name = nil, ready = 0 }
+function M.pool_why(name, payers)
+    if not payers then return "pool-only: friends buy it together with /haunt-pot" end
+    local left = M.pool.ready - os.time()
+    if left > 0 then return string.format("pool-only spooks cooldown (%d min left)", math.ceil(left / 60)) end
+end
+function M.pool_started(name) M.pool.name = name; M.pool.ready = os.time() + 60 * S.pooled_cd end
+function M.pool_running(n)
+    if n == "long_night" then return NL.on end
+    if n == "lurker_finale" then return LK.on and LK.finale end
+    return H.big() == n
+end
+
 -------------------------------------------------------------------------------- API for main.lua
 M.EFFECTS = {
     watcher       = { cost = 3, cd = 900,  stop = watcher_stop, run = function(_, fx) return watcher_run(fx) end },
@@ -803,8 +954,10 @@ M.EFFECTS = {
     lurker_now    = { cost = 1, cd = 0,    run = function() return lurker_now() end },
     lurker_end    = { cost = 1, cd = 0,    run = function() return lurker_end() end },
     fake_out      = { cost = 4, cd = 1800, run = function(_, fx) return fake_out_run(fx) end },
+    long_night    = { cost = 18, cd = 3600, stop = night_stop, run = function(_, fx) return night_run(fx) end },
+    lurker_finale = { cost = 16, cd = 2400, run = function(_, fx) return finale_run(fx) end },
 }
-function M.busy() return H.valid(W.a) or H.valid(D.a) or F.on or FS.on or DM.on or IS.c ~= nil or RL.saved ~= nil or RV.kind ~= nil or LK.on end
+function M.busy() return H.valid(W.a) or H.valid(D.a) or F.on or FS.on or DM.on or IS.c ~= nil or RL.saved ~= nil or RV.kind ~= nil or LK.on or NL.on end
 function M.init(helpers)
     H = helpers
     S = H.S

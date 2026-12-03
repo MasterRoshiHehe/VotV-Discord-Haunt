@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.16.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.17.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.16";
+    internal const string Version = "1.9.17";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -65,7 +65,7 @@ static class HauntBot
         new[] { "water", "Turn on a tap or the shower" }, new[] { "light_on", "Switch on a light in a dark room" },
         new[] { "doorside", "Leave something behind a closed door" },
         new[] { "chase", "BIG: it comes for them (chase)" }, new[] { "false_hunt", "BIG: false hunt, then loud knocks" },
-        new[] { "lockdown", "BIG: doors jam, alarms, HUNT" }, new[] { "storm", "BIG: lightning reveal (storm only)" },
+        new[] { "lockdown", "POOL: Lockdown: doors jam, alarms, HUNT" }, new[] { "storm", "POOL: Storm reveal (only in a storm)" },
         new[] { "dont_look", "BIG: it stands behind them, don't look" }, new[] { "mannequin", "BIG: mannequin moves when unseen" },
         new[] { "ceiling", "BIG: something in the ceiling (indoors only)" }, new[] { "eyes", "BIG: eyes in the dark" },
         new[] { "presence", "BIG: invisible presence follows them" }, new[] { "fog_hunt", "BIG: fog hunt (fog only)" },
@@ -80,6 +80,7 @@ static class HauntBot
         new[] { "shadow_corner", "Shadow in the corner (seen only in flickers)" }, new[] { "jerky", "Jerky figure: closer each blink" },
         new[] { "lurker", "Lurker: a far figure comes and goes (10-15 min)" }, new[] { "lurker_now", "Lurker: show it now (lurker running)" },
         new[] { "lurker_end", "Lurker: end it now" }, new[] { "fake_out", "Fake-out: a HUNT build-up, then nothing" },
+        new[] { "long_night", "POOL: The Long Night (about 5 min, ends with a HUNT)" }, new[] { "lurker_finale", "POOL: Lurker Finale (it comes for them)" },
         new[] { "random", "Random scare" },
     };
     // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -93,8 +94,8 @@ static class HauntBot
         { "spawn", 2 }, { "sting", 2 }, { "switch", 2 }, { "throw", 2 }, { "tip", 2 }, { "voice", 2 },
         { "water", 2 }, { "figure", 3 }, { "ghost", 3 }, { "power", 3 }, { "stalker", 3 }, { "doorside", 4 },
         { "lights_out", 4 }, { "cupboards", 5 }, { "false_hunt", 5 }, { "presence", 5 }, { "ceiling", 6 }, { "dont_look", 6 },
-        { "mannequin", 7 }, { "storm", 7 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 1 }, { "rearrange", 2 }, { "quiet", 2 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 2 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 5 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
-        { "chase", 9 }, { "lockdown", 10 } };
+        { "mannequin", 7 }, { "storm", 13 }, { "long_night", 18 }, { "lurker_finale", 16 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 1 }, { "rearrange", 2 }, { "quiet", 2 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 2 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 5 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
+        { "chase", 9 }, { "lockdown", 15 } };
 
     static Dictionary<string, int> Prices()
     {
@@ -125,7 +126,7 @@ static class HauntBot
     static List<KeyValuePair<string, List<string[]>>> Tiers(Dictionary<string, int> p)
     {
         var res = new List<KeyValuePair<string, List<string[]>>>();
-        var groups = Scares.Where(s => s[0] != "random")
+        var groups = Scares.Where(s => s[0] != "random" && !Pooled.Contains(s[0]))
             .GroupBy(s => { int c; return p.TryGetValue(s[0], out c) ? c : -1; }).OrderBy(g => g.Key);
         foreach (var g in groups)
         {
@@ -137,6 +138,8 @@ static class HauntBot
         return res;
     }
     static bool IsSpook(string name) { return name != null && name.StartsWith("spook"); }
+    // 1.9.17 pool-only spooks (cost 13-18): only through /haunt-pot, a second friend confirms, the mod runs one at a time
+    internal static readonly string[] Pooled = { "long_night", "lurker_finale", "lockdown", "storm" };
 
     static string PriceKey(Dictionary<string, int> p) { return string.Join(",", p.OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value)); }
 
@@ -656,7 +659,7 @@ static class HauntBot
         var sb = new StringBuilder("HB1 st " + Me + "\ngame=" + (age <= 15 ? "1" : "0") + "\n");
         foreach (var k in new[] { "enabled", "allow_discord", "budget", "budget_max", "state", "held", "version", "last" })
             if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
-        foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker")) sb.Append(kv.Key + "=" + kv.Value + "\n");
+        foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker" || kv.Key == "pooled")) sb.Append(kv.Key + "=" + kv.Value + "\n");
         lock (queue) { int wi = 0; foreach (var w in queue) sb.Append("wait_" + (++wi) + "=" + w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name.Replace("\n", " ") + "\n"); }
         foreach (var l in PotBus()) sb.Append(l + "\n");
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("cd_")))
@@ -871,7 +874,7 @@ static class HauntBot
     // and his own board never shows them (other PCs' boards get them hex-encoded through #haunt-bus).
     internal class Pot
     {
-        public string Id, Tok, Final; public bool Vote, Done; public string[] Opts; public DateTime Ends;
+        public string Id, Tok, Final, Starter; public bool Vote, Done, Confirmed; public string[] Opts; public DateTime Ends;
         public Dictionary<string, int>[] In; public readonly Dictionary<string, string> Names = new Dictionary<string, string>();
         public readonly List<string[]> Dms = new List<string[]>();   // { channel id, message id }
     }
@@ -923,8 +926,13 @@ static class HauntBot
         string head = p.Final ?? ((p.Vote ? "\U0001F5F3️ **Fear vote** for " + Me + ": put your points on one scare. When time is up, the one with the most points that reached its price happens."
                                           : "\U0001FA99 **Fear pot** for " + Me + ": chip in fear points. It happens as soon as the price is reached.") +
                                   " Closes <t:" + Unix(p.Ends) + ":R>. Nobody pays unless it happens.");
-        return head + PotLines(p, st, true);
+        string pool = "";
+        if (p.Final == null && !p.Vote && Pooled.Contains(p.Opts[0]))
+            pool = PotReady(p, st) ? "\n**Price reached.** A second friend (not the one who opened this pot) presses **Confirm** to send it."
+                                   : "\nPool-only spook: when the price is reached, a second friend has to confirm it.";
+        return head + PotLines(p, st, true) + pool;
     }
+    static bool PotReady(Pot p, Dictionary<string, string> st) { int sum; lock (p) sum = p.In[0].Values.Sum(); return sum >= PotPrice(p.Opts[0], st); }
 
     static Dictionary<string, object> Btn(int style, string label, string cid)
     {
@@ -937,6 +945,8 @@ static class HauntBot
         var b = new List<object>();
         for (int i = 0; i < p.Opts.Length; i++) b.Add(Btn(1, "+1 point" + (p.Vote ? " on " + Label(p.Opts[i]) : ""), "pot:" + p.Id + ":" + i + ":" + Nm(Me)));
         b.Add(Btn(2, "Take my points back", "pot:" + p.Id + ":x:" + Nm(Me)));
+        long a;
+        if (!p.Vote && Pooled.Contains(p.Opts[0]) && PotReady(p, ReadStatus(out a))) b.Add(Btn(3, "Confirm", "pot:" + p.Id + ":c:" + Nm(Me)));
         return new object[] { new Dictionary<string, object> { { "type", 1 }, { "components", b.ToArray() } } };
     }
 
@@ -956,9 +966,10 @@ static class HauntBot
         opts = opts.Where(o => !string.IsNullOrEmpty(o)).Distinct().ToArray();
         foreach (var o in opts)
             if (!Scares.Any(s => s[0] == o) || NoPot.Contains(o)) { Reply(id, tok, "This scare can't go in a pot: " + o, true); return; }
+        if (vote && opts.Any(o => Pooled.Contains(o))) { Reply(id, tok, "Pool-only spooks go in /haunt-pot, not in a vote.", true); return; }
         if (opts.Length == 0 || (vote && opts.Length < 2)) { Reply(id, tok, vote ? "A vote needs 2 or 3 different scares." : "Pick a scare.", true); return; }
         lock (pots) if (pots.Count >= 3) { Reply(id, tok, "3 pots are already open for this player. Join those first.", true); return; }
-        var p = new Pot { Id = Guid.NewGuid().ToString("N").Substring(0, 8), Tok = tok, Vote = vote, Opts = opts,
+        var p = new Pot { Id = Guid.NewGuid().ToString("N").Substring(0, 8), Tok = tok, Vote = vote, Opts = opts, Starter = uid,
                           Ends = DateTime.UtcNow.AddMinutes(Math.Max(1, Num(st, "pot_min", 3))), In = opts.Select(_ => new Dictionary<string, int>()).ToArray() };
         if (!TryCallback(id, tok, PotBody(p, 4, true))) return;   // another copy took it
         lock (pots) pots[p.Id] = p;
@@ -1008,6 +1019,15 @@ static class HauntBot
         long a;
         var st = ReadStatus(out a);
         int max = Num(st, "budget_max", 10), have = Num(st, "pool_" + key, max), used = PledgedBy(key);
+        if (c[2] == "c")   // pool-only spook: a second friend sends it
+        {
+            if (p.Vote || !Pooled.Contains(p.Opts[0]) || !PotReady(p, st)) { say("The price isn't reached yet."); return; }
+            if (uid == p.Starter) { say("A second friend has to confirm (not the one who opened the pot)."); return; }
+            lock (p) { if (p.Confirmed) return; p.Confirmed = true; }
+            TryCallback(id, tok, PotBody(p, 7, false));
+            new Thread(() => PotClose(p, 0)) { IsBackground = true }.Start();
+            return;
+        }
         lock (p)
         {
             if (c[2] == "x") foreach (var m in p.In) m.Remove(key);
@@ -1027,7 +1047,7 @@ static class HauntBot
         TryCallback(id, tok, PotBody(p, 7, false));
         int sum;
         lock (p) sum = p.In[0].Values.Sum();
-        if (!p.Vote && sum >= PotPrice(p.Opts[0], st)) new Thread(() => PotClose(p, 0)) { IsBackground = true }.Start();
+        if (!p.Vote && sum >= PotPrice(p.Opts[0], st) && !Pooled.Contains(p.Opts[0])) new Thread(() => PotClose(p, 0)) { IsBackground = true }.Start();
         else new Thread(() => PotRefresh(p)) { IsBackground = true }.Start();
     }
 
@@ -1056,6 +1076,7 @@ static class HauntBot
                     if (s >= PotPrice(p.Opts[i], st) && (best < 0 || s > p.In[best].Values.Sum())) best = i;
                 }
             pick = best;
+            if (pick == 0 && !p.Vote && Pooled.Contains(p.Opts[0]) && !p.Confirmed) { p.Final = "The pot closed: no second friend confirmed it. Nobody paid."; PotRefresh(p); return; }
         }
         string what = p.Vote ? "vote" : "pot";
         if (pick < 0) p.Final = "The " + what + " closed: nothing reached its price. Nobody paid.";
@@ -1377,7 +1398,8 @@ static class HauntBot
             bool potCmd = cmd == "haunt-pot" || cmd == "haunt-vote";
             string q = (Focused(data) ?? Opt(data, "type") ?? "").Trim();
             var all = PricedScares(Prices());
-            if (potCmd) all = all.Where(x => !NoPot.Contains(x[0])).ToList();
+            if (potCmd) all = all.Where(x => !NoPot.Contains(x[0]) && (cmd == "haunt-pot" || !Pooled.Contains(x[0]))).ToList();
+            else all = all.Where(x => !Pooled.Contains(x[0])).ToList();
             // each typed word counts on its own ("flash off" finds the flashlight one); most words matched first, then cheapest
             var words = q.Split(new[] { ' ', ',', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
             var hits = q == "" ? all.ToList() : all
@@ -1991,6 +2013,13 @@ static class HauntBot
             var f = m["lurker"].Split('|');
             long till; long.TryParse(f[0], out till);
             if (f.Length == 2 && till > now) sb.Append("\nLurker: running, " + Span((int)(till - now)) + " left, " + f[1] + " appearance(s) left (/spook1 Lurker: show it now / end it now).");
+        }
+        if (m.ContainsKey("pooled"))
+        {
+            var f = m["pooled"].Split('|');
+            long ready; long.TryParse(f.Length > 2 ? f[2] : "0", out ready);
+            if (f.Length == 3 && f[1] == "1") sb.Append("\nPool-only spook running now: " + Label(f[0]) + ".");
+            else if (f.Length == 3 && ready > now) sb.Append("\nPool-only spooks (/haunt-pot): the next one is possible in " + Span((int)(ready - now)) + ".");
         }
         if (m.ContainsKey("mission_last"))
         {

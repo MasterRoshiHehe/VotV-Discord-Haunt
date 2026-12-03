@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.9.17
+- **Pool-only spooks.** Four big ones that friends can only buy together with `/haunt-pot`: two new ones (59 and
+  60, what they are: docs/SCARES.md, spoilers) and the old scares 31 and 32, now 15 and 13 points. When the pot
+  reaches the price, a second friend (not the one who opened it) has to press **Confirm**. Only one runs at a time,
+  then none of them for 20 min (Haunt > Scare types > ... > Scare types 53-60 > Pool-only cooldown).
+  They have no `/spook` command, can't go in a vote, and random mode and the ritual never pick them.
+- Friends see in `/haunt-status` when one is running and when the next one is possible.
+- On/off for 59 and 60 in Haunt > Scare types > ... > Scare types 53-60; test buttons in Haunt > Test scares > ... >
+  Test scares 53 to 60.
+- Update both the mod and HauntBot.
+
 ## 1.9.16
 - **Six more scare types, 53 to 58** (what they are: docs/SCARES.md, spoilers). On/off in Haunt > Scare types > ... >
   Scare types 47-52, scare 42 settings > Scare types 53-58; test buttons in Haunt > Test scares > ... > Test scares

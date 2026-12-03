@@ -51,6 +51,8 @@ game. Friends need nothing but Discord.
 - `/haunt-pot type:<scare>`: open a fear pot. Friends press **+1 point** to chip in their own fear points; the
   scare happens as soon as the price is reached. `/haunt-vote first: second: [third:]`: friends put points on one
   scare; when time is up the one with the most points that reached its price happens. Nobody pays unless it happens.
+  **Pool-only spooks** (marked POOL, 13-18 points) are bought only with `/haunt-pot`: when the price is reached a
+  second friend (not the one who opened the pot) presses **Confirm**. One at a time, then a cooldown.
 - `/haunt-notify on:True`: get a DM when a friend opens a pot or vote (with the buttons to join). Also DMs each new mission (a challenge that pays extra points). `on:False` stops it.
 - `/haunt-iam [player:]`: tell the bot which player you are. **Every player who is also in the server should do this
   once**: you then never get pot DMs about your own game, can't join pots for yourself, and `/haunt-status` doesn't

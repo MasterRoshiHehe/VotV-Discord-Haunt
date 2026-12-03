@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.16"
+local VERSION = "haunt 1.9.17"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -125,7 +125,7 @@ local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "s
                       "chase", "false_hunt", "lockdown", "storm", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt",
                       "atv_light", "atv_moved", "atv_engine", "interference", "asmongold", "rearrange", "quiet", "ritual",
                       "watcher", "vent_doll", "mimic_steps", "fake_safe", "lights_toward", "dont_move",
-                      "infrasound", "red_light", "shadow_corner", "jerky", "lurker", "fake_out" }
+                      "infrasound", "red_light", "shadow_corner", "jerky", "lurker", "fake_out", "long_night", "lurker_finale" }
 -- Scares 16-17 come only from Discord: the companion plays the friend's soundboard sound / voice clip at a spot
 -- this mod picks. Never picked by random mode, no test button (they need a sound file from Discord).
 local DISCORD_ONLY = { soundboard = true, voice = true, ritual = true }   -- 46 ritual: HauntBot's Join button
@@ -141,11 +141,11 @@ local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "door
     watcher = "watcher", vent_doll = "vent doll", mimic_steps = "copied steps", fake_safe = "fake safe",
     lights_toward = "lights toward you", dont_move = "don't move",
     infrasound = "infrasound", red_light = "red light", shadow_corner = "shadow in the corner", jerky = "jerky figure",
-    lurker = "lurker", fake_out = "fake-out" }
+    lurker = "lurker", fake_out = "fake-out", long_night = "the long night", lurker_finale = "lurker finale" }
 -- Scare numbers whose names surprise mode hides (16-17 are Discord's own, 24-25 cupboards were the player's idea).
-local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 42) or (i >= 47 and i <= 58) end
+local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 42) or (i >= 47 and i <= 60) end
 -- Never picked by random mode (big ones); friends and test buttons only.
-local NOT_RANDOM = { hunt = true, trip = true, chase = true, false_hunt = true, lockdown = true, storm = true, dont_look = true, mannequin = true, ceiling = true, eyes = true, presence = true, fog_hunt = true, interference = true, lurker = true, fake_out = true }
+local NOT_RANDOM = { hunt = true, trip = true, chase = true, false_hunt = true, lockdown = true, storm = true, dont_look = true, mannequin = true, ceiling = true, eyes = true, presence = true, fog_hunt = true, interference = true, lurker = true, fake_out = true, long_night = true, lurker_finale = true }
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
 end
@@ -2155,8 +2155,8 @@ local EFFECTS = {
     -- 29-38 (1.8.0): big scares, provisional prices (user: expensive, long cooldowns)
     chase = { cost = 9, cd = 2400, run = function(_, fx) return fx_chase(fx) end },
     false_hunt = { cost = 5, cd = 1200, run = function(_, fx) return FXF.false_hunt(fx) end },
-    lockdown = { cost = 10, cd = 2400, run = function(_, fx) return fx_lockdown(fx) end },
-    storm = { cost = 7, cd = 1800, run = function(_, fx) return fx_storm(fx) end },
+    lockdown = { cost = 15, cd = 2400, run = function(_, fx) return fx_lockdown(fx) end },
+    storm = { cost = 13, cd = 1800, run = function(_, fx) return fx_storm(fx) end },
     dont_look = { cost = 6, cd = 1200, run = function(_, fx) return fx_dont_look(fx) end },
     mannequin = { cost = 7, cd = 1800, run = function(_, fx) return fx_mannequin(fx) end },
     ceiling = { cost = 6, cd = 1200, run = function(_, fx) return fx_ceiling(fx) end },
@@ -2324,7 +2324,7 @@ end }
 -- 46 Ritual (Discord only): HauntBot posts a Join button; if enough friends join within 30 s it sends "ritual <n>".
 -- No fear points (its own cooldown, ritual_cd min). 4+ joined = the HUNT; else one random big scare (29-38) that is
 -- on and off cooldown. The big-scare gap still applies.
-local RITUAL_BIG = { "chase", "false_hunt", "lockdown", "storm", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt" }
+local RITUAL_BIG = { "chase", "false_hunt", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt" }
 EFFECTS.ritual = setmetatable({ cost = 0, run = function(args, fixed)
     local n = tonumber(args and args[1]) or (fixed and 2 or 0)
     local now = os.time()
@@ -2541,7 +2541,8 @@ local function run_effect(name, args, source, payers)
         if S.enabled == 0 then why = "Haunt mod is off"
         elseif source:find("^discord") and S.allow_discord == 0 then why = "Discord friends are not allowed right now"
         elseif S["fx_" .. name] == 0 then why = name .. " scares are turned off"
-        elseif last_fx[name] and now - last_fx[name] < e.cd then why = string.format("%s cooldown (%d s left)", name, e.cd - (now - last_fx[name])) end
+        elseif last_fx[name] and now - last_fx[name] < e.cd then why = string.format("%s cooldown (%d s left)", name, e.cd - (now - last_fx[name]))
+        elseif MORE and MORE.POOL[name] then why = MORE.pool_why(name, payers) end   -- 1.9.17 pool-only spooks
         local keep = {}
         for _, t in ipairs(recent) do if now - t < 60 then keep[#keep + 1] = t end end
         recent = keep
@@ -2589,6 +2590,7 @@ local function run_effect(name, args, source, payers)
             if source:find("^discord:") and e.cost > 0 then msg = msg .. BON.paid(key_of(source), e.cost) end
         end
         last_fx[name] = os.time()
+        if MORE and MORE.POOL[name] then MORE.pool_started(name) end
         if e.cost >= 6 then last_big = os.time() end
         last_scare = os.time(); quiet_logged = false
         recent[#recent + 1] = os.time()
@@ -2701,6 +2703,8 @@ local TESTS = {
     { id = "jerky", label = "jerky figure", fx = "jerky", num = 56 },
     { id = "lurker", label = "lurker (first one in 2 s)", fx = "lurker", num = 57 },
     { id = "fake_out", label = "fake-out", fx = "fake_out", num = 58 },
+    { id = "long_night", label = "the long night (about 5 min)", fx = "long_night", num = 59 },
+    { id = "lurker_finale", label = "lurker finale (first one in 2 s)", fx = "lurker_finale", num = 60 },
 }
 
 -- Stress test (crash audit 1.9.1): test scares back to back, 1 s apart once the one before is done (big scares and
