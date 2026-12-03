@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.10"
+local VERSION = "haunt 1.9.11"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -243,7 +243,8 @@ local function blocked()
     if p.dead then return "player is dead" end
     if g.isSleep then return "player is asleep" end
     if g.dreaming then return "player is dreaming" end
-    if valid(p.activeInterface) then return "player is using a screen (terminal, keypad, mini game)" end
+    -- 1.9.11 (user): terminals, keypads, the computer, ATM, safe and other mini games no longer block or hold scares;
+    -- only the game's own pause does (Esc menu and the server mini game call SetGamePaused(true)).
     return nil
 end
 
@@ -300,6 +301,7 @@ end
 -- Sounds that keep playing (looping cues, followers) are listed here and stopped + destroyed when their scare ends,
 -- on PANIC and on mod off. Never play a looping cue with play_at: PlaySoundAtLocation can't be stopped
 -- (chase's zombie_idle_Cue has a SoundNodeLooping -> moans stuck in the room, 1.9.1).
+local FXF = {}   -- scare functions used once (by EFFECTS): fields, not main-chunk locals (Lua's 200 limit)
 local SND = { list = {} }
 function SND.spawn(cue, at, vol, tag)
     if type(cue) == "string" then cue = asset(cue) end
@@ -325,7 +327,7 @@ function SND.stop(why, tag)
 end
 
 -- name: sound kind (nil = random). dir: test direction (nil = random angle all round, random distance).
-local function fx_sound(name, dir)
+FXF.sound = function(name, dir)
     name = name or SOUND_NAMES[math.random(#SOUND_NAMES)]
     local path = SOUNDS[name]
     if not path then return false, "unknown sound '" .. tostring(name) .. "'" end
@@ -458,7 +460,7 @@ local function flicker_steps()
     return steps, name, spark, total
 end
 
-local function fx_flicker()
+FXF.flicker = function()
     if lights_busy then return false, "lights are already busy" end
     local groups, total_roots, near = lit_groups(S.flicker_radius)
     if #groups == 0 then return false, string.format("no lit light group within %d m (%d in level, nearest %.0f m)", S.flicker_radius, total_roots, near / 100) end
@@ -472,7 +474,7 @@ end
 
 -- Light switch: the nearest lit group within 12 m gets the same call its wall switch makes
 -- (lightswitch -> trigger.runTrigger(self, 0) -> lightRoot toggles isActive + updLig). Stays off until switched back.
-local function fx_switch()
+FXF.switch = function()
     local groups = lit_groups(12)
     local cam = camera()
     if #groups == 0 or not cam then return false, "no lit room within 12 m" end
@@ -501,7 +503,7 @@ local function power_restore(why)
     log(string.format("power back (%s): light channel %s, %d of %d room(s) switched back on as they were", why,
         tostring(was.light), n, #was.rooms))
 end
-local function fx_power()
+FXF.power = function()
     local g = gamemode()
     if not g then return false, "no gamemode" end
     if power_busy ~= nil then return false, "power is already cut" end
@@ -521,7 +523,7 @@ end
 -- Lights out: every wall switch (lightswitch_C) within lightsout_radius whose room is lit gets the game's own
 -- lightswitch.use() (click sound, switch mesh flips, objects[0].runTrigger(self, 0) toggles the room). Like a real
 -- flip: stays off until the player switches it back. One switch per room (two-way switches share a lightRoot).
-local function fx_lights_out()
+FXF.lights_out = function()
     local cam = camera()
     if not cam then return false, "no camera" end
     local r = S.lightsout_radius * 100
@@ -588,7 +590,7 @@ local function trip_end(why)
     local cam = camera()
     log("trip: up again (" .. why .. ")" .. (cam and string.format(", camera at %.0f %.0f %.0f", cam.X, cam.Y, cam.Z) or ""))
 end
-local function fx_trip(fixed)
+FXF.trip = function(fixed)
     local p = player()
     if trip_busy or p.isRagdoll then return false, "player is already lying down" end
     if not p.canRagdoll then return false, "the game does not allow falling over right now" end
@@ -643,7 +645,7 @@ local function fx_door()
 end
 
 -- Knocking or the doorbell at a door (any door_C within 30 m, it only plays sounds there).
-local function fx_knock(fixed)
+FXF.knock = function(fixed)
     local cam = camera()
     if not cam then return false, "no camera" end
     local best, bd = nil, 3001
@@ -708,7 +710,7 @@ local function stand_item(item, to, face_at)
     end
     return n > 0, ok and blk
 end
-local function fx_spawn(fixed)
+FXF.spawn = function(fixed)
     local alive = {}
     for _, a in ipairs(spawned) do if valid(a) then alive[#alive + 1] = a end end
     spawned = alive
@@ -742,7 +744,7 @@ end
 -- The side is plain geometry: door_C's root sits in the middle of the doorway; of its forward/right axes, the one the
 -- player is furthest along is the doorway's normal, and the item goes 1.5 m along it on the other side. It must be
 -- hidden (the line from the eyes is blocked) and the spot must be free (trace from the doorway). Vanishes like scare 4.
-local function fx_doorside()
+FXF.doorside = function()
     local alive = {}
     for _, a in ipairs(spawned) do if valid(a) then alive[#alive + 1] = a end end
     spawned = alive
@@ -786,7 +788,7 @@ local function fx_doorside()
 end
 
 -- Thrown item: a loose physics prop 1.5-6 m away gets a push sideways and up (never at the player).
-local function fx_throw()
+FXF.throw = function()
     local cam = camera()
     if not cam then return false, "no camera" end
     local cands = {}
@@ -984,7 +986,7 @@ local function loose_props(cam, min_cm, max_cm)
 end
 
 -- 21: an item resting 0.6-2.3 m above the floor, 1.5-7 m away, gets a gentle push toward the player's side.
-local function fx_tip()
+FXF.tip = function()
     local cam = camera()
     if not cam then return false, "no camera" end
     local fz = feet_z()
@@ -1002,7 +1004,7 @@ local function fx_tip()
 end
 
 -- 22: an item behind the player that isn't on screen is turned (and slid a little if nothing is in the way).
-local function fx_moved()
+FXF.moved = function()
     local cam, yaw = camera()
     if not cam then return false, "no camera" end
     local c = {}
@@ -1038,7 +1040,7 @@ end
 
 -- 23: 1-3 bangs 8-18 m away at a spot with a wall between it and the player (line trace blocked).
 local BANGS = { SOUNDS.bang, DOORHIT, SOUNDS.metal }
-local function fx_bang(fixed)
+FXF.bang = function(fixed)
     local cam = camera()
     if not cam then return false, "no camera" end
     local p = player()
@@ -1079,7 +1081,7 @@ local WATER = {
       set = function(a, v) a.running_cold = v; a:updWater() end },
     { cls = "faucet_C", is_on = function(a) return a.active end, set = function(a, v) a.active = v; a:upd() end },
 }
-local function fx_water()
+FXF.water = function()
     local cam = camera()
     if not cam then return false, "no camera" end
     local c, seen = {}, 0
@@ -1105,7 +1107,7 @@ end
 
 -- 27: a dark room's wall switch 8-25 m away gets the game's own lightswitch.use() (click, switch flips, the room's
 -- lightRoot toggles on), i.e. scare 18 the other way round. Only rooms with power. Stays on like a real flip.
-local function fx_light_on()
+FXF.light_on = function()
     local cam = camera()
     if not cam then return false, "no camera" end
     local c, seen = {}, {}
@@ -1221,11 +1223,11 @@ end
 local function npc_range()
     return math.min(S.figure_near, S.figure_far), math.max(S.figure_near, S.figure_far)
 end
-local function fx_figure(fixed)
+FXF.figure = function(fixed)
     local lo, hi = npc_range()
     return spawn_npc((not fixed and math.random() < 0.35) and KEL or FIGURE, fixed and 12 or lo, fixed and 12 or hi, fixed and 0 or nil)
 end
-local function fx_ghost(fixed)
+FXF.ghost = function(fixed)
     local lo, hi = npc_range()
     return spawn_npc(GHOST, fixed and 8 or lo, fixed and 8 or hi, fixed and 30 or nil)
 end
@@ -1259,7 +1261,7 @@ local function stalk(steps_n, from_m, to_m, total_s, on_done)
     end
     return true
 end
-local function fx_stalker(fixed)
+FXF.stalker = function(fixed)
     if stalker_busy then return false, "already stalking" end
     local n = fixed and 6 or math.random(5, 8)
     local t = fixed and 7 or rnd(6, 11)
@@ -1346,7 +1348,7 @@ local function hunt_run(fixed, fake)
     return true, string.format("%s started: %.0f s, %d light group(s)", fake and "false hunt" or "HUNT", t + 2.6, #groups), t + 2.6
 end
 local function fx_hunt(fixed) local ok, m = hunt_run(fixed, false); return ok, m end
-local function fx_false_hunt(fixed) local ok, m = hunt_run(fixed, true); return ok, m end
+FXF.false_hunt = function(fixed) local ok, m = hunt_run(fixed, true); return ok, m end
 
 -------------------------------------------------------------------------------- big scares 29-38 (1.8.0, docs/HUNT-RESEARCH.md, spoilers)
 -- One big scare at a time (`big`). Everything they spawn, jam or switch is listed and put back by big_end()
@@ -2035,7 +2037,7 @@ end   -- ATV block
 -- 1-5 roaches within 10 m, made the game's own way: singleRoach_C's BeginPlay calls
 -- gamemode.cockroachMaster.addRoach(location, (0,0,0), false), which traces 1 m down for a non-physics floor and
 -- adds one roach (only while count < maxAmount). Spots are found on the floor in the player's room (eye line clear).
-local function fx_asmongold(fixed)
+FXF.asmongold = function(fixed)
     local cam = camera()
     local p, g = player(), gamemode()
     if not cam then return false, "no camera" end
@@ -2075,37 +2077,37 @@ end
 -------------------------------------------------------------------------------- scare table
 -- cost = fear budget points, cd = seconds before the same scare can run again (not for tests).
 local EFFECTS = {
-    sound   = { cost = 1, cd = 120,   run = function(a, fx) return fx_sound(a[1], fx and a[2] or nil) end },
-    flicker = { cost = 2, cd = 300,  run = function() return fx_flicker() end },
+    sound   = { cost = 1, cd = 120,   run = function(a, fx) return FXF.sound(a[1], fx and a[2] or nil) end },
+    flicker = { cost = 2, cd = 300,  run = function() return FXF.flicker() end },
     door    = { cost = 2, cd = 300,  run = function() return fx_door() end },
-    spawn   = { cost = 2, cd = 300,  run = function(_, fx) return fx_spawn(fx) end },
-    figure  = { cost = 3, cd = 600,  run = function(_, fx) return fx_figure(fx) end },
-    ghost   = { cost = 3, cd = 600,  run = function(_, fx) return fx_ghost(fx) end },
+    spawn   = { cost = 2, cd = 300,  run = function(_, fx) return FXF.spawn(fx) end },
+    figure  = { cost = 3, cd = 600,  run = function(_, fx) return FXF.figure(fx) end },
+    ghost   = { cost = 3, cd = 600,  run = function(_, fx) return FXF.ghost(fx) end },
     sting   = { cost = 2, cd = 600,  run = function() return fx_sting() end },
     breath  = { cost = 1, cd = 300,  run = function(_, fx) return fx_breath(fx) end },
-    stalker = { cost = 3, cd = 600,  run = function(_, fx) return fx_stalker(fx) end },
-    switch  = { cost = 2, cd = 600,  run = function() return fx_switch() end },
-    power   = { cost = 3, cd = 900, run = function() return fx_power() end },
-    throw   = { cost = 2, cd = 600,  run = function() return fx_throw() end },
-    knock   = { cost = 1, cd = 300,  run = function(_, fx) return fx_knock(fx) end },
+    stalker = { cost = 3, cd = 600,  run = function(_, fx) return FXF.stalker(fx) end },
+    switch  = { cost = 2, cd = 600,  run = function() return FXF.switch() end },
+    power   = { cost = 3, cd = 900, run = function() return FXF.power() end },
+    throw   = { cost = 2, cd = 600,  run = function() return FXF.throw() end },
+    knock   = { cost = 1, cd = 300,  run = function(_, fx) return FXF.knock(fx) end },
     email   = { cost = 1, cd = 600, run = function(a) return fx_email(a[1], a[2], a[3]) end },
     hunt    = { cost = 8, cd = 1800, run = function(_, fx) return fx_hunt(fx) end },
     soundboard = { cost = 1, cd = 30, run = function() return fx_remote("soundboard") end },
     voice   = { cost = 2, cd = 120,  run = function() return fx_remote("voice") end },
-    lights_out = { cost = 4, cd = 900, run = function() return fx_lights_out() end },
-    trip    = { cost = 8, cd = 1800, run = function(_, fx) return fx_trip(fx) end },
+    lights_out = { cost = 4, cd = 900, run = function() return FXF.lights_out() end },
+    trip    = { cost = 8, cd = 1800, run = function(_, fx) return FXF.trip(fx) end },
     flashlight_flicker = { cost = 2, cd = 300, run = function() return fx_flashlight() end },
-    tip     = { cost = 2, cd = 600,  run = function() return fx_tip() end },
-    moved   = { cost = 2, cd = 600,  run = function() return fx_moved() end },
-    bang    = { cost = 1, cd = 300,  run = function(_, fx) return fx_bang(fx) end },
+    tip     = { cost = 2, cd = 600,  run = function() return FXF.tip() end },
+    moved   = { cost = 2, cd = 600,  run = function() return FXF.moved() end },
+    bang    = { cost = 1, cd = 300,  run = function(_, fx) return FXF.bang(fx) end },
     cupboard  = { cost = 2, cd = 300,  run = function(_, fx) return fx_cupboards(false, fx) end },
     cupboards = { cost = 5, cd = 900, run = function(_, fx) return fx_cupboards(true, fx) end },
-    water   = { cost = 2, cd = 900,  run = function() return fx_water() end },
-    light_on = { cost = 2, cd = 900, run = function() return fx_light_on() end },
-    doorside = { cost = 4, cd = 900, run = function() return fx_doorside() end },
+    water   = { cost = 2, cd = 900,  run = function() return FXF.water() end },
+    light_on = { cost = 2, cd = 900, run = function() return FXF.light_on() end },
+    doorside = { cost = 4, cd = 900, run = function() return FXF.doorside() end },
     -- 29-38 (1.8.0): big scares, provisional prices (user: expensive, long cooldowns)
     chase = { cost = 9, cd = 2400, run = function(_, fx) return fx_chase(fx) end },
-    false_hunt = { cost = 5, cd = 1200, run = function(_, fx) return fx_false_hunt(fx) end },
+    false_hunt = { cost = 5, cd = 1200, run = function(_, fx) return FXF.false_hunt(fx) end },
     lockdown = { cost = 10, cd = 2400, run = function(_, fx) return fx_lockdown(fx) end },
     storm = { cost = 7, cd = 1800, run = function(_, fx) return fx_storm(fx) end },
     dont_look = { cost = 6, cd = 1200, run = function(_, fx) return fx_dont_look(fx) end },
@@ -2123,7 +2125,7 @@ local EFFECTS = {
         if not INTERF then return false, "interference.lua missing" end
         return INTERF.run(fx) end },
     -- 43 (1.9.0): the user's own, 1 point (provisional cooldown; the budget thread may retune)
-    asmongold = { cost = 1, cd = 600, run = function(_, fx) return fx_asmongold(fx) end },
+    asmongold = { cost = 1, cd = 600, run = function(_, fx) return FXF.asmongold(fx) end },
 }
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
@@ -2306,7 +2308,7 @@ local function budget_cap()
     if S.quiet_min > 0 and os.time() - last_scare >= S.quiet_min * 60 then return S.budget_max + S.quiet_extra end
     return S.budget_max
 end
--- 1.9.9: while the game is paused or the player is on a screen (terminal, keypad, mini game) friends can't scare,
+-- 1.9.9: while the game is paused (Esc menu, server mini game; 1.9.11: not other screens) friends can't scare,
 -- so every pool refills pause_refill times as fast. Not while asleep/dreaming: sleeping has its own refill rule.
 local refill
 do
@@ -2323,7 +2325,7 @@ refill = function()
     end
     last_t = now
     local okb, why = pcall(blocked)
-    local paused = okb and (why == "game is paused" or why == "player is using a screen (terminal, keypad, mini game)") and S.pause_refill > 1 or false
+    local paused = okb and why == "game is paused" and S.pause_refill > 1 or false
     if paused ~= was then
         if paused then log(string.format("refill x%.1f while %s", S.pause_refill, why)) else log("refill back to normal speed (x1)") end
         was = paused
@@ -2558,7 +2560,7 @@ end
 local results = {}   -- last 20 "result=id ok message" / "place=id X Y Z" lines for the companion (ok 2 = waiting)
 -- Friends' scares that came while the player slept, paused or used a screen (blocked() reasons); played by the loop.
 local HELD = { list = {}, next_at = 0, WHY = { ["game is paused"] = true, ["player is asleep"] = true,
-    ["player is dreaming"] = true, ["player is using a screen (terminal, keypad, mini game)"] = true } }
+    ["player is dreaming"] = true } }
 local function command(line)
     local w = {}
     for x in line:gmatch("%S+") do w[#w + 1] = x end

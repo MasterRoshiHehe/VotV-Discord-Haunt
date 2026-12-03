@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.11
+- **Only the real pause counts**: scares now wait (and fear points refill faster) only while the game is really
+  paused: the Esc menu and the server mini game. Terminals, keypads, the computer, ATM, safe and other mini games
+  no longer hold scares back, so friends can scare you while you use them. Sleeping keeps its own rule.
+
 ## 1.9.10
 - **Daily free scare**: each friend's first scare of each real day (the player's PC date) costs no fear points.
   Cooldowns and the other rules still apply. `/haunt-status` says whether yours is still free. On/off in Haunt >
