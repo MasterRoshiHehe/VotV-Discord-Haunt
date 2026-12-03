@@ -32,13 +32,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.20.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.21.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.20";
+    internal const string Version = "1.9.21";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -2463,6 +2463,56 @@ static class DiscordMute
 
 // The HauntBot window: dark and purple, three steps top to bottom (token, connect, game), a log, and PANIC.
 // Logo: haunter.png next to the exe if it is there (fan art, see README credits); otherwise two glowing eyes.
+// Windows' own Explorer folder picker (IFileOpenDialog with FOS_PICKFOLDERS): address bar, paste a path, Select Folder.
+static class FolderPicker
+{
+    [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class FileOpenDialogCo { }
+    [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IFileOpenDialog
+    {
+        [PreserveSig] int Show(IntPtr parent);
+        void SetFileTypes(); void SetFileTypeIndex(); void GetFileTypeIndex(); void Advise(); void Unadvise();
+        void SetOptions(uint fos); void GetOptions(out uint fos);
+        void SetDefaultFolder(IShellItem si); void SetFolder(IShellItem si);
+        void GetFolder(); void GetCurrentSelection(); void SetFileName(); void GetFileName();
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+        void SetOkButtonLabel(); void SetFileNameLabel();
+        void GetResult(out IShellItem si);
+    }
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItem
+    {
+        void BindToHandler(); void GetParent();
+        void GetDisplayName(uint sigdn, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHCreateItemFromParsingName(string path, IntPtr bc, [MarshalAs(UnmanagedType.LPStruct)] Guid iid, out IShellItem si);
+
+    // the picked folder's path, or null when cancelled
+    public static string Show(IntPtr owner, string title)
+    {
+        var d = (IFileOpenDialog)new FileOpenDialogCo();
+        try
+        {
+            d.SetOptions(0x20 | 0x40);   // FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM
+            d.SetTitle(title);
+            try
+            {
+                string start = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "r2modmanPlus-local");
+                IShellItem si;
+                if (Directory.Exists(start)) { SHCreateItemFromParsingName(start, IntPtr.Zero, typeof(IShellItem).GUID, out si); d.SetFolder(si); }
+            }
+            catch { }
+            if (d.Show(owner) != 0) return null;
+            IShellItem res; string path;
+            d.GetResult(out res);
+            res.GetDisplayName(0x80058000, out path);   // SIGDN_FILESYSPATH
+            return path;
+        }
+        finally { Marshal.ReleaseComObject(d); }
+    }
+}
+
 class HauntForm : Form
 {
     static readonly Color Bg = Color.FromArgb(12, 8, 18), Card = Color.FromArgb(24, 16, 34), Line = Color.FromArgb(70, 40, 100);
@@ -2793,12 +2843,13 @@ class HauntForm : Form
             if (r == DialogResult.Yes) dir = auto;
         }
         if (dir == null)
-            using (var fb = new FolderBrowserDialog { Description = "Pick your Voices of the Void profile folder in your mod manager (r2modman: Settings > Browse profile folder), or the Haunt mod folder itself." })
-            {
-                if (fb.ShowDialog(this) != DialogResult.OK) return;
-                dir = HauntBot.Newest(HauntBot.FindModDirs(fb.SelectedPath));
-                if (dir == null) { MessageBox.Show(this, "No Haunt mod found in that folder. Pick the profile folder that has the shimloader folder in it.", "Haunt mod folder"); return; }
-            }
+        {
+            // 1.9.21 (user): the normal Explorer window, with the address bar to paste a path into
+            string pick = FolderPicker.Show(Handle, "Pick your VotV profile folder (r2modman: Settings > Browse profile folder) or the Haunt mod folder");
+            if (pick == null) return;
+            dir = HauntBot.Newest(HauntBot.FindModDirs(pick));
+            if (dir == null) { MessageBox.Show(this, "No Haunt mod found in " + pick + ".\r\n\r\nPick the profile folder that has the shimloader folder in it.", "Haunt mod folder"); return; }
+        }
         HauntBot.ModDir = dir;
         try { HauntBot.SaveConfig(); } catch { }
         HauntBot.Log("Haunt mod folder: " + dir + " (version " + HauntBot.ModVersion(dir) + "). Update now updates it too, after you say Yes.");

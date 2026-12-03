@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.21
+- HauntBot's *Mod folder...* now opens the normal Windows Explorer window, so you can paste a path into its address
+  bar (it starts in r2modman's folder). Pick the profile folder and press *Select Folder*.
+- Update HauntBot (the mod only changes its version number).
+
 ## 1.9.20
 - **HauntBot tells you loudly when it is out of date.** It checks GitHub at start and every 6 hours ("Check for
   updates", now on by default; untick it to stop). If HauntBot or your Haunt mod is older than the newest release,
