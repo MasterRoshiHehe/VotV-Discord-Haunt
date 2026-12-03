@@ -154,6 +154,16 @@ end
 
 -------------------------------------------------------------------------------- game objects
 local function valid(o) return o ~= nil and type(o) == "userdata" and o.IsValid ~= nil and o:IsValid() end
+do  -- hitch hunt (1.9.1): every engine-wide object scan over 4 ms is logged with its time and count (also interference.lua)
+    local engine_find_all = FindAllOf
+    FindAllOf = function(cls)
+        local t0 = os.clock()
+        local r = engine_find_all(cls)
+        local ms = (os.clock() - t0) * 1000
+        if ms > 4 then log(string.format("slow scan: %s, %d objects, %.0f ms", tostring(cls), r and #r or 0, ms)) end
+        return r
+    end
+end
 local CDO = {}
 local function cdo(path) if not valid(CDO[path]) then CDO[path] = StaticFindObject(path) end return CDO[path] end
 local function gps() return cdo("/Script/Engine.Default__GameplayStatics") end
@@ -169,13 +179,22 @@ local function asset(full)   -- "/Game/x/y.y"
     return nil
 end
 
-local function player() local p = FindFirstOf("mainPlayer_C"); if valid(p) then return p end end
-local function gamemode() local g = FindFirstOf("mainGamemode_C"); if valid(g) then return g end end
-local function sanity() local t = FindFirstOf("ticker_lightsanity_C"); if valid(t) then return t end end
+-- FindFirstOf walks the engine's whole object list; these are asked for many times a second, so keep each one while
+-- it is still valid (a level change destroys it, then it is looked up again). 1.9.1, haunt-start hitches.
+local ONE = {}
+local function first(cls)
+    local o = ONE[cls]
+    if valid(o) then return o end
+    o = FindFirstOf(cls)
+    if valid(o) then ONE[cls] = o; return o end
+end
+local function player() return first("mainPlayer_C") end
+local function gamemode() return first("mainGamemode_C") end
+local function sanity() return first("ticker_lightsanity_C") end
 
 -- Head/camera position and yaw: the PlayerCameraManager (the same point the game's own aim ray starts from).
 local function camera()
-    local pc = FindFirstOf("PlayerController")
+    local pc = first("PlayerController")
     if not valid(pc) then return nil end
     local cm = pc.PlayerCameraManager
     if not valid(cm) then return nil end
@@ -2090,7 +2109,10 @@ local function run_effect(name, args, source)
         if not why and budget < e.cost then why = string.format("fear budget too low (%d, needs %d)", budget, e.cost) end
     end
     if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
+    local t0 = os.clock()
     local ok, done, msg = pcall(e.run, args or {}, test)
+    local ms = (os.clock() - t0) * 1000
+    if ms > 8 then log(string.format("slow start: %s took %.0f ms in one frame (the player may notice a stutter)", name, ms)) end
     if not ok then
         status = name .. " failed (see haunt.log)"; log("ERROR in " .. name .. ": " .. tostring(done))
         if big_running() == name then pcall(big_end, "error") end
