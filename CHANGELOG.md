@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.9.1 (next patch, not released yet)
+## 1.9.1
 - Scare 36: when the lights go out you hear the base's own power-off sound. VR menu: Haunt > Flicker, items >
   Scare 36 power-off sound.
 - Scare 29: its moan no longer stays stuck in the room after it ends. The moan now walks with it and stops when it
