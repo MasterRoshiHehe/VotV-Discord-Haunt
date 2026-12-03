@@ -58,6 +58,7 @@ local DEFS = {
     { key = "queue_max",     label = "Waiting scares at most",     kind = "num", def = 5,  min = 1, max = 20, step = 1 },
     { key = "queue_min",     label = "Waiting scares kept (min)",  kind = "num", def = 10, min = 1, max = 120, step = 1 },
     { key = "spawn_max",     label = "Max items placed at once",   kind = "num", def = 20, min = 1, max = 50, step = 1 },
+    { key = "eyes_power_snd", label = "Scare 36 power-off sound", kind = "tog", def = 1 },
     { key = "items_gone_min", label = "Items vanish after (min) from", kind = "num", def = 5, min = 1, max = 120, step = 1 },
     { key = "items_gone_max", label = "Items vanish after (min) to, 0=stay", kind = "num", def = 60, min = 0, max = 240, step = 5 },
     { key = "flicker_mode",  label = "Flicker style",              kind = "choice", def = 0, names = { "Random", "Blinks", "Blackout", "Dying light" } },
@@ -1752,6 +1753,8 @@ fx_eyes = function(fixed)
     local ok, why = big_start("eyes")
     if not ok then return false, why end
     run_lights(groups, { { false, 45 }, { true, 0 } }, "eyes")
+    -- generator.break() plays stationTurnoff 2D at volume 1 when the base power fails; one-shot wave, ends by itself
+    if S.eyes_power_snd ~= 0 then play_2d(FX .. "stationTurnoff.stationTurnoff", 1) end
     local dists = { 8, 5, 3 }
     local k, looked, t = 1, 0, 0
     local a, lost = nil, 0
