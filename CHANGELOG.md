@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.23
+- HauntBot's *Player board* now shows the same lines as `/haunt-status` in Discord: whether your first scare of
+  today is free, your streak, the teamwork bonus and the PANIC refund (the same text, from the same code).
+  It needs HauntBot 1.9.23 on the other player's PC too (their HauntBot sends those values).
+- Update HauntBot (the mod only changes its version number).
+
 ## 1.9.22
 - HauntBot's *Player board* scare list is sorted by price like `/spook1` to `/spook10`: pick a price (1 point,
   2 points ... with how many scares each), then the scare, which shows its price. Typing in the *Search...* box

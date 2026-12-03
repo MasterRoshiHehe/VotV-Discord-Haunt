@@ -32,13 +32,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.22.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.23.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.22";
+    internal const string Version = "1.9.23";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -763,7 +763,9 @@ static class HauntBot
         var sb = new StringBuilder("HB1 st " + Me + "\ngame=" + (age <= 15 ? "1" : "0") + "\n");
         foreach (var k in new[] { "enabled", "allow_discord", "budget", "budget_max", "state", "held", "version", "last" })
             if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
-        foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker" || kv.Key == "pooled")) sb.Append(kv.Key + "=" + kv.Value + "\n");
+        foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("day_discord:board-") || kv.Key.StartsWith("streak_discord:board-") ||
+                                         kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker" || kv.Key == "pooled" ||
+                                         kv.Key == "bonus" || kv.Key == "today" || kv.Key == "daily_free")) sb.Append(kv.Key + "=" + kv.Value + "\n");
         lock (queue) { int wi = 0; foreach (var w in queue) sb.Append("wait_" + (++wi) + "=" + w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name.Replace("\n", " ") + "\n"); }
         foreach (var l in PotBus()) sb.Append(l + "\n");
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("cd_")))
@@ -2160,6 +2162,13 @@ static class HauntBot
         return sb.ToString();
     }
 
+    // 1.9.10 daily free scare, for /haunt-status and the Player board (1.9.23)
+    internal static string FreeText(Dictionary<string, string> m, string poolKey)
+    {
+        if (!m.ContainsKey("daily_free") || m["daily_free"] == "0" || !m.ContainsKey("today")) return "";
+        return m.ContainsKey("day_" + poolKey) && m["day_" + poolKey] == m["today"] ? " Your free scare of today is used." : " Your first scare today is free.";
+    }
+
     internal static string StatusText(string poolKey = null)
     {
         long age;
@@ -2171,8 +2180,7 @@ static class HauntBot
         // one fear budget per haunter (1.9.5); a friend who never scared yet has a full one
         if (poolKey != null) s += " Your fear budget " + (m.ContainsKey("pool_" + poolKey) ? m["pool_" + poolKey] : mx) + "/" + mx + ".";
         // 1.9.10: first scare of each real day (the player's PC date) is free
-        if (poolKey != null && m.ContainsKey("daily_free") && m["daily_free"] != "0" && m.ContainsKey("today"))
-            s += m.ContainsKey("day_" + poolKey) && m["day_" + poolKey] == m["today"] ? " Your free scare of today is used." : " Your first scare today is free.";
+        if (poolKey != null) s += FreeText(m, poolKey);
         if (poolKey == null) s += " Fear budget (random scares, menu) " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + mx + ".";
         // 1.9.7: who sent the scares that wait; the player himself (window, /haunt-iam) only gets how many
         var wl = new List<string>();
@@ -3097,9 +3105,11 @@ class HauntForm : Form
         sb.Append("Right now: " + v("state") + "\n");
         string mine = "pool_" + HauntBot.BoardKey(HauntBot.Me);
         sb.Append("Your fear budget here: " + (r.Kv.ContainsKey(mine) ? r.Kv[mine] : v("budget_max")) + "/" + v("budget_max") + "\n");
+        string free = HauntBot.FreeText(r.Kv, HauntBot.BoardKey(HauntBot.Me)).Trim();
+        if (free != "") sb.Append(free + "\n");
         var rm = r.Kv.Where(kv => kv.Key.StartsWith("held_") || kv.Key == "queue_min").ToDictionary(kv => kv.Key, kv => kv.Value);
         var rw = r.Kv.Where(kv => kv.Key.StartsWith("wait_")).Select(kv => { var p = kv.Value.Split(new[] { ' ' }, 3); long t; long.TryParse(p.Length > 1 ? p[1] : "0", out t); return p[0] + " " + Math.Max(0, t - ago) + " " + (p.Length > 2 ? p[2] : "?"); });
-        string wt = HauntBot.WaitingText(rm, ago, rw, false) + HauntBot.BonusText(r.Kv, null);
+        string wt = HauntBot.WaitingText(rm, ago, rw, false) + HauntBot.BonusText(r.Kv, HauntBot.BoardKey(HauntBot.Me));
         if (wt != "") sb.Append(wt.TrimStart('\n') + "\n");
         foreach (var kv in r.Kv.Where(kv => kv.Key.StartsWith("pot_"))) sb.Append("Open " + HauntBot.UnHex(kv.Value) + "\n  (join from your pot DM: /haunt-notify)\n");
         sb.Append("Last: " + v("last") + "\n");
