@@ -51,6 +51,12 @@
 | 44 | rearrange | 2 | 900 s | 1-3 loose items within 6 m are remembered. Each time the player is 9 m+ from them and none is on screen, each shifts 5-15 cm (only if the trace is clear) and turns 15-45 deg. Up to 3 times in 15 min |
 | 45 | quiet | 2 | 900 s | Haunt's own rooted SoundMix overrides cl_ambient, cl_rain and cl_music_amb to volume 0 (1.5 s fade) for 8-15 s, then one small noise 4-8 m behind, then the mix is popped. Popped on PANIC, mod off and level change |
 | 46 | ritual | 0 | ritual_cd (30 min) | Discord only (/haunt-ritual): friends press Join within 30 s. ritual_min (2) or more: one random big scare (29-38) that is on and off cooldown; 4+ joined: the hunt. No fear points. Which scare stays hidden in the channel |
+| 47 | watcher | 3 | 900 s | Night (20:00-5:00, game time) and indoors only (tests: any time). The game's shadow figure stands on the ground 1.5 m beyond a base window (baseWindow_C) 2-15 m away that the player can see, facing in. It dissolves the game's way when seen within 10 m; gone after 120 s. |
+| 48 | vent_doll | 3 | 900 s | A wooden doll's head (runtime model, mod/assets/doll_wood.png; the game's keldoll if that fails) pokes out of the nearest vent prop 0.6-5 m above the eyes, else out of the ceiling 2.5-5 m away beside/behind the player (indoors), facing them. Looking straight at it (8 deg, clear line) plays a jumpscare; looking away after that removes it. Gone unseen after 5 min. |
+| 49 | mimic_steps | 2 | 600 s | 40-75 s: every 75 cm the player walks, one footstep 3 m behind them 0.2 s later (foot_def indoors, foot_grass outdoors). Standing still = silence. |
+| 50 | fake_safe | 3 | 900 s | A jumpscare 2.5 m behind-ish (plus a light flicker if a lit room is near), then fakesafe_quiet s (60, +-20 %) of nothing, then a breath at the head. |
+| 51 | lights_toward | 5 | 1200 s | Up to 8 lit light groups within 40 m go out one at a time, farthest first, with the game's leverOff sound at each (1-1.8 s apart), 4-7 s of dark, then all back as their switches say. Needs 2+ lit rooms. |
+| 52 | dont_move | 4 | 1200 s | A heartbeat for 15-25 s, getting faster. After 1.5 s, if the body moves faster than 60 cm/s (head turning does not count) the punishment comes (dontmove_punish): Scare = a jumpscare behind the head, lights within 15 m out for 5 s, sanity -dontmove_sanity % (10); HUNT = the hunt (Scare if it can't start). Standing still: it just fades. |
 | - | (mirror idea) | - | - | Skipped: ATV_C has no mirror or scene capture component |
 
 Fixed in 1.5.0: scare 11 (power cut) left every room switched off after the power came back (the game's own
@@ -135,3 +141,5 @@ Checked against the dumps:
 | Chandelier swinging / falling | `ceilingLamp_hanging` has no physics | No |
 | Sheets pulled off / footprints in powder | scares never run while sleeping; no footprint decal class | No |
 | Pots and pans flying | already scare 12 (throw) | Done |
+
+Jumpscare sounds of scares 48, 50 and 52 come from the game's scare stings (scare-01..07, scare2-01..03, scare3) and are never the same twice in a row.

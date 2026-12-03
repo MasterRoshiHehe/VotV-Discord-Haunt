@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.14
+- **Six new scare types, 47 to 52** (what they are: docs/SCARES.md, spoilers). On/off and their settings in Haunt >
+  Scare types > More scare types > ... > Haunt: scare types 39-46 > Scare types 47-52, scare 42 settings. Test buttons
+  in Haunt > Test scares > ... > Test scares 47 to 52.
+- Jumpscare sounds in the new scares never play the same sound twice in a row.
+- Scare 42's settings moved one page deeper (into that same new page).
+- Update both the mod and HauntBot (the bot lists the new scares and their prices).
+
 ## 1.9.13
 - **HauntBot: Start with the game** (on by default, checkbox in HauntBot's window): HauntBot adds itself to Windows
   startup (visible in Task Manager > Startup apps), waits hidden in the tray, connects to Discord when Voices of the
