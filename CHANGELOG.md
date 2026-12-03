@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.9.7
+- **Fear pots**: `/haunt-pot` opens a pot for one scare. Friends press **+1 point** to chip in their own fear points,
+  and the scare happens as soon as the price is reached. `/haunt-vote` lets friends put points on one of 2 or 3
+  scares. When time is up, the scare with the most points that reached its price happens. Nobody pays unless it
+  happens, and only the friends on the winning scare pay.
+- **Kept secret from the player being haunted**: the starter's message is only visible to them. Other friends get a
+  DM, but only if they typed `/haunt-notify on:True`. Each player types `/haunt-iam` once, so they never get a DM
+  about their own game and can't put points in their own pots. Nothing goes into the player's HauntBot window or
+  their own Player board.
+- New settings in Haunt > Haunt: limits > Haunt: budget rules: **Pots: teamwork discount** (default 0 %) and
+  **Pots: open for** (default 3 min).
+- `/haunt-status` and the Player board now list the scares that are waiting (a delay, or the player is asleep or
+  paused), with who sent each one and how long it has waited. The player themself only sees how many are waiting.
+- Clearer Player board hint about the `haunt-bus` channel.
+
 ## 1.9.6
 - **Scare 44, moved things**: a few loose items near you shift and turn a little each time you leave and come back.
 - **Scare 45, dead quiet**: the world's ambience goes silent for a few seconds, then one small noise.

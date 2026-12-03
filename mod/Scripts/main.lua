@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.6"
+local VERSION = "haunt 1.9.7"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -58,6 +58,8 @@ local DEFS = {
     { key = "queue_max",     label = "Waiting scares at most",     kind = "num", def = 5,  min = 1, max = 20, step = 1 },
     { key = "ritual_min",    label = "Ritual: friends needed",     kind = "num", def = 2, min = 2, max = 10, step = 1 },
     { key = "ritual_cd",     label = "Ritual: cooldown (min)",     kind = "num", def = 30, min = 5, max = 240, step = 5 },
+    { key = "pot_discount",  label = "Pots: teamwork discount (%)", kind = "num", def = 0, min = 0, max = 50, step = 5 },
+    { key = "pot_min",       label = "Pots: open for (min)",       kind = "num", def = 3, min = 1, max = 10, step = 1 },
     { key = "queue_min",     label = "Waiting scares kept (min)",  kind = "num", def = 10, min = 1, max = 120, step = 1 },
     { key = "spawn_max",     label = "Max items placed at once",   kind = "num", def = 20, min = 1, max = 50, step = 1 },
     { key = "eyes_power_snd", label = "Scare 36 power-off sound", kind = "tog", def = 1 },
@@ -2306,7 +2308,9 @@ end
 
 -- source: "test" (test button: fixed placement, skips budget, cooldowns and the on/off switches), "random mode",
 -- "inbox", or "discord:<name>".
-local function run_effect(name, args, source)
+-- payers (1.9.7, HauntBot's pots): { [pool key] = points } several friends put in; they pay the price (minus the
+-- teamwork discount) together, instead of the sender's own pool.
+local function run_effect(name, args, source, payers)
     local e = EFFECTS[name]
     if not e then log("ignored unknown scare '" .. tostring(name) .. "' from " .. source); return false, "unknown scare" end
     local why = blocked()
@@ -2323,7 +2327,12 @@ local function run_effect(name, args, source)
         recent = keep
         if not why and #recent >= S.per_minute then why = string.format("already %d scares this minute (max %d)", #recent, S.per_minute) end
         if not why and e.cost >= 6 and last_big and now - last_big < S.big_gap then why = string.format("a big scare ran %d min ago (big scares at most every %d min)", math.floor((now - last_big) / 60), math.floor(S.big_gap / 60)) end
-        if not why and P.b < e.cost then why = string.format("your fear budget is too low (%d, needs %d)", P.b, e.cost) end
+        if payers then
+            local have = 0
+            for k, n in pairs(payers) do have = have + n; if not why and pool(k).b < n then why = "a friend in the pot no longer has the points he put in" end end
+            local need = math.ceil(e.cost * (100 - S.pot_discount) / 100)
+            if not why and have < need then why = string.format("the pot has %d points, needs %d", have, need) end
+        elseif not why and P.b < e.cost then why = string.format("your fear budget is too low (%d, needs %d)", P.b, e.cost) end
     end
     if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
     local t0 = os.clock()
@@ -2337,7 +2346,10 @@ local function run_effect(name, args, source)
     end
     if not done then status = name .. ": " .. msg; log("could not do " .. name .. " (" .. source .. "): " .. msg); return false, msg end
     if not test then
-        P.b = P.b - e.cost
+        if payers then
+            local left = math.ceil(e.cost * (100 - S.pot_discount) / 100)
+            for k, n in pairs(payers) do local c = math.min(n, left); pool(k).b = pool(k).b - c; left = left - c end
+        else P.b = P.b - e.cost end
         last_fx[name] = os.time()
         if e.cost >= 6 then last_big = os.time() end
         last_scare = os.time(); quiet_logged = false
@@ -2499,9 +2511,15 @@ local function command(line)
     local w = {}
     for x in line:gmatch("%S+") do w[#w + 1] = x end
     if #w == 0 or w[1]:sub(1, 1) == "#" then return end
-    local from, rid = "inbox", nil
+    local from, rid, payers = "inbox", nil, nil
     for i = #w, 1, -1 do
         local f = w[i]:match("^from=(.+)$"); if f then from = f; table.remove(w, i) end
+        local pt = w[i] and w[i]:match("^pot=(.+)$")
+        if pt then
+            payers = {}
+            for k, n in pt:gmatch("([^,~]+)~(%d+)") do payers[k] = (payers[k] or 0) + tonumber(n) end   -- key~points (board keys contain ":")
+            table.remove(w, i)
+        end
         local r = w[i] and w[i]:match("^id=(%d+)$"); if r then rid = r; table.remove(w, i) end
     end
     if w[1] == "test" then run_test(w[2])
@@ -2526,12 +2544,12 @@ local function command(line)
         local why = blocked()
         local wait = S.queue_on ~= 0 and from:find("^discord") and HELD.WHY[why] and name ~= "soundboard" and name ~= "voice"
         if wait and #HELD.list < S.queue_max then
-            HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, t = os.time() }
+            HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, t = os.time(), payers = payers }
             ok, code = true, 2
             msg = string.format("waiting: %s, it plays when that is over (%d waiting, kept %d min, fear budget is checked then)", why, #HELD.list, S.queue_min)
             log("queued " .. name .. " from " .. from .. ": " .. why .. " (" .. #HELD.list .. " waiting)")
         elseif wait then ok, msg = false, why .. ", and already " .. #HELD.list .. " scares are waiting (max " .. S.queue_max .. ")"
-        elseif name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from) end
+        elseif name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from, payers) end
         if rid and ok and last_place and (name == "soundboard" or name == "voice") then
             results[#results + 1] = string.format("place=%s %.0f %.0f %.0f", rid, last_place.X, last_place.Y, last_place.Z)
         end
@@ -2553,6 +2571,11 @@ local function write_status()
     local okb, why = pcall(blocked)   -- HauntBot's player board (1.9.4): asleep/paused/..., and scares waiting for that
     f:write("ritual_min=" .. S.ritual_min .. "\n")   -- HauntBot's ritual needs this many friends
     f:write("state=" .. ((okb and why) or (okb and "playing") or "?") .. "\nheld=" .. #HELD.list .. "\n")
+    f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
+    for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
+        local who = h.payers and "a pot" or h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from:gsub("^discord:", "")
+        f:write(string.format("held_%d=%s %d %s\n", i, h.name, os.time() - h.t, (who:gsub("[\r\n]", " "))))
+    end
     for k, P in pairs(POOLS) do if k ~= "host" then f:write("pool_" .. k .. "=" .. P.b .. "\n") end end   -- each haunter's points
     local now = os.time()
     for _, n in ipairs(SCARE_ORDER) do
@@ -2772,7 +2795,7 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
                     log(string.format("dropped waiting %s from %s: it waited %d min (keep for %d min)", h.name, h.from, math.floor(age / 60), S.queue_min))
                 else
                     local ok, msg
-                    if h.name == "random" then ok, msg = random_scare(h.from) else ok, msg = run_effect(h.name, h.args, h.from) end
+                    if h.name == "random" then ok, msg = random_scare(h.from) else ok, msg = run_effect(h.name, h.args, h.from, h.payers) end
                     log(string.format("waited %d s, then %s: %s", age, ok and "played" or "not played", tostring(msg)))
                     HELD.next_at = os.time() + math.random(5, 10)
                 end

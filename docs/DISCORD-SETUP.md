@@ -43,6 +43,13 @@ game. Friends need nothing but Discord.
   of right away. The fear budget is checked when it happens. Up to 3 waiting scares per friend; `/haunt-cancel`
   cancels yours; PANIC cancels all. Change the limits with `max_delay=` (seconds, at most 840) and
   `queue_per_friend=` in `haunt_discord.txt`.
+- `/haunt-pot type:<scare>`: open a fear pot. Friends press **+1 point** to chip in their own fear points; the
+  scare happens as soon as the price is reached. `/haunt-vote first: second: [third:]`: friends put points on one
+  scare; when time is up the one with the most points that reached its price happens. Nobody pays unless it happens.
+- `/haunt-notify on:True`: get a DM when a friend opens a pot or vote (with the buttons to join). `on:False` stops it.
+- `/haunt-iam [player:]`: tell the bot which player you are. **Every player who is also in the server should do this
+  once**: you then never get pot DMs about your own game, can't join pots for yourself, and `/haunt-status` doesn't
+  tell you who sent your waiting scares.
 - `/haunt-ritual`: start a ritual. Everyone with the Haunter role can press **Join** within 30 s; enough friends
   unlock one big scare (which one stays a surprise). No fear points; it has its own cooldown.
 - `/haunt-status`: is the game running, how much of **your** fear budget is left. Every friend has his own

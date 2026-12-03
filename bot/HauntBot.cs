@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.6.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.7.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.6";
+    internal const string Version = "1.9.7";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -545,7 +545,9 @@ static class HauntBot
         var sb = new StringBuilder("HB1 st " + Me + "\ngame=" + (age <= 15 ? "1" : "0") + "\n");
         foreach (var k in new[] { "enabled", "allow_discord", "budget", "budget_max", "state", "held", "version", "last" })
             if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
-        foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-"))) sb.Append(kv.Key + "=" + kv.Value + "\n");
+        foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("held_") || kv.Key == "queue_min")) sb.Append(kv.Key + "=" + kv.Value + "\n");
+        lock (queue) { int wi = 0; foreach (var w in queue) sb.Append("wait_" + (++wi) + "=" + w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name.Replace("\n", " ") + "\n"); }
+        foreach (var l in PotBus()) sb.Append(l + "\n");
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("cd_")))
         {
             long left;
@@ -748,6 +750,241 @@ static class HauntBot
             { "content", RitualText(r, RitualMin()) }, { "components", RitualButton(r) }, { "allowed_mentions", new Dictionary<string, object> { { "parse", new object[0] } } } } } }));
     }
 
+    // ---------------------------------------------------------------- fear pots (1.9.7)
+    // /haunt-pot: friends chip in fear points for one scare; it happens as soon as the price is reached.
+    // /haunt-vote: 2-3 scares; friends put points on one; when time is up the one with the most points that reached
+    // its price happens, paid only by the friends on it. Price = the scare's cost minus the teamwork discount, open
+    // for pot_min minutes (both in Haunt > Limits > Budget rules). Nothing is paid unless the scare happens.
+    // Kept from the haunted player: the starter's message is only visible to the starter, alerts go by DM to friends
+    // who typed /haunt-notify and never to whoever /haunt-iam linked to this player, nothing goes into the window log,
+    // and his own board never shows them (other PCs' boards get them hex-encoded through #haunt-bus).
+    internal class Pot
+    {
+        public string Id, Tok, Final; public bool Vote, Done; public string[] Opts; public DateTime Ends;
+        public Dictionary<string, int>[] In; public readonly Dictionary<string, string> Names = new Dictionary<string, string>();
+        public readonly List<string[]> Dms = new List<string[]>();   // { channel id, message id }
+    }
+    static readonly Dictionary<string, Pot> pots = new Dictionary<string, Pot>();
+    static readonly string NotifyFile = Path.Combine(Dir, "hauntbot_notify.txt"), IamFile = Path.Combine(Dir, "hauntbot_iam.txt");
+    internal static readonly string[] NoPot = { "random", "voice", "soundboard", "email" };
+
+    // <uid>=<value> files; every copy keeps its own (each one sees every command)
+    static Dictionary<string, string> KvFile(string file, string key, string set)
+    {
+        lock (fileLock)
+        {
+            var m = new Dictionary<string, string>();
+            try { foreach (var l in File.ReadAllLines(file)) { int k = l.IndexOf('='); if (k > 0) m[l.Substring(0, k)] = l.Substring(k + 1); } } catch { }
+            if (key != null)
+            {
+                if (set == null) m.Remove(key); else m[key] = set;
+                try { File.WriteAllLines(file, m.Select(kv => kv.Key + "=" + kv.Value).ToArray()); } catch { }
+            }
+            return m;
+        }
+    }
+    // is this Discord user the player of this PC (/haunt-iam)?
+    static bool IsMe(string uid) { string p; return uid != null && KvFile(IamFile, null, null).TryGetValue(uid, out p) && p.Equals(Me, StringComparison.OrdinalIgnoreCase); }
+    static long Unix(DateTime t) { return (long)(t - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds; }
+    static int Num(Dictionary<string, string> st, string k, int def) { int n; return st.ContainsKey(k) && int.TryParse(st[k], out n) ? n : def; }
+
+    static int PotPrice(string scare, Dictionary<string, string> st)
+    {
+        int c;
+        Prices().TryGetValue(scare, out c);
+        return (int)Math.Ceiling(c * (100 - Num(st, "pot_discount", 0)) / 100.0);
+    }
+
+    static string PotLines(Pot p, Dictionary<string, string> st, bool names)
+    {
+        var sb = new StringBuilder();
+        lock (p)
+            for (int i = 0; i < p.Opts.Length; i++)
+                sb.Append("\n" + (names ? "**" + Label(p.Opts[i]) + "**" : Label(p.Opts[i])) + ": " + p.In[i].Values.Sum() + "/" + PotPrice(p.Opts[i], st) + " points" +
+                          (names && p.In[i].Count > 0 ? " (" + string.Join(", ", p.In[i].Select(kv => p.Names[kv.Key] + " " + kv.Value)) + ")" : ""));
+        return sb.ToString();
+    }
+
+    static string PotText(Pot p)
+    {
+        long a;
+        var st = ReadStatus(out a);
+        string head = p.Final ?? ((p.Vote ? "\U0001F5F3️ **Fear vote** for " + Me + ": put your points on one scare. When time is up, the one with the most points that reached its price happens."
+                                          : "\U0001FA99 **Fear pot** for " + Me + ": chip in fear points. It happens as soon as the price is reached.") +
+                                  " Closes <t:" + Unix(p.Ends) + ":R>. Nobody pays unless it happens.");
+        return head + PotLines(p, st, true);
+    }
+
+    static Dictionary<string, object> Btn(int style, string label, string cid)
+    {
+        return new Dictionary<string, object> { { "type", 2 }, { "style", style }, { "label", label.Length > 78 ? label.Substring(0, 78) : label }, { "custom_id", cid } };
+    }
+
+    static object[] PotButtons(Pot p)
+    {
+        if (p.Done) return new object[0];
+        var b = new List<object>();
+        for (int i = 0; i < p.Opts.Length; i++) b.Add(Btn(1, "+1 point" + (p.Vote ? " on " + Label(p.Opts[i]) : ""), "pot:" + p.Id + ":" + i + ":" + Nm(Me)));
+        b.Add(Btn(2, "Take my points back", "pot:" + p.Id + ":x:" + Nm(Me)));
+        return new object[] { new Dictionary<string, object> { { "type", 1 }, { "components", b.ToArray() } } };
+    }
+
+    static string PotBody(Pot p, int type, bool hidden)
+    {
+        var data = new Dictionary<string, object> { { "content", PotText(p) }, { "components", PotButtons(p) }, { "allowed_mentions", new Dictionary<string, object> { { "parse", new object[0] } } } };
+        if (hidden) data["flags"] = 64;
+        return type == 0 ? Json.Serialize(data) : Json.Serialize(new Dictionary<string, object> { { "type", type }, { "data", data } });
+    }
+
+    static void PotStart(string id, string tok, string uid, string uname, string[] opts, bool vote)
+    {
+        long age;
+        var st = ReadStatus(out age);
+        if (age > 15) { Reply(id, tok, "The player's game is not running (or the Haunt mod is not loaded) right now.", true); return; }
+        if (IsMe(uid)) { Reply(id, tok, "That's your own game. Pots are for the friends who haunt you.", true); return; }
+        opts = opts.Where(o => !string.IsNullOrEmpty(o)).Distinct().ToArray();
+        foreach (var o in opts)
+            if (!Scares.Any(s => s[0] == o) || NoPot.Contains(o)) { Reply(id, tok, "This scare can't go in a pot: " + o, true); return; }
+        if (opts.Length == 0 || (vote && opts.Length < 2)) { Reply(id, tok, vote ? "A vote needs 2 or 3 different scares." : "Pick a scare.", true); return; }
+        lock (pots) if (pots.Count >= 3) { Reply(id, tok, "3 pots are already open for this player. Join those first.", true); return; }
+        var p = new Pot { Id = Guid.NewGuid().ToString("N").Substring(0, 8), Tok = tok, Vote = vote, Opts = opts,
+                          Ends = DateTime.UtcNow.AddMinutes(Math.Max(1, Num(st, "pot_min", 3))), In = opts.Select(_ => new Dictionary<string, int>()).ToArray() };
+        if (!TryCallback(id, tok, PotBody(p, 4, true))) return;   // another copy took it
+        lock (pots) pots[p.Id] = p;
+        new Thread(() =>
+        {
+            // DM everyone who asked for alerts, except the starter (he has his own message) and the haunted player
+            foreach (var u in KvFile(NotifyFile, null, null).Keys)
+            {
+                if (u == uid || IsMe(u)) continue;
+                try
+                {
+                    string ch = Str(Json.DeserializeObject(Http("POST", Api + "/users/@me/channels", Json.Serialize(new Dictionary<string, object> { { "recipient_id", u } }), true)) as Dictionary<string, object>, "id");
+                    string msg = Str(Json.DeserializeObject(Http("POST", Api + "/channels/" + ch + "/messages", PotBody(p, 0, false), true)) as Dictionary<string, object>, "id");
+                    lock (p) p.Dms.Add(new[] { ch, msg });
+                }
+                catch { }   // DMs closed: that friend just doesn't get it
+            }
+            while (!p.Done && DateTime.UtcNow < p.Ends) Thread.Sleep(1000);
+            PotClose(p, -1);
+        }) { IsBackground = true, Name = "pot" }.Start();
+    }
+
+    static int PledgedBy(string key)
+    {
+        int n = 0;
+        List<Pot> all;
+        lock (pots) all = pots.Values.ToList();   // never hold pots and a pot together (lock order)
+        foreach (var p in all) lock (p) foreach (var m in p.In) { int v; if (m.TryGetValue(key, out v)) n += v; }
+        return n;
+    }
+
+    static void PotButton(string id, string tok, string cid, Dictionary<string, object> d, string gid)
+    {
+        string[] c = cid.Split(':');   // pot:<id>:<option or x>:<player>
+        if (c.Length < 4 || c[3] != Nm(Me)) return;   // another player's copy
+        var member = d.ContainsKey("member") ? d["member"] as Dictionary<string, object> : null;
+        var user = (member != null ? member["user"] : d.ContainsKey("user") ? d["user"] : null) as Dictionary<string, object>;
+        string uid = Str(user, "id"), uname = Str(user, "global_name") ?? Str(user, "username") ?? "friend";
+        Func<string, bool> say = t => TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "content", t }, { "flags", 64 } } } }));
+        Pot p;
+        lock (pots) pots.TryGetValue(c[1], out p);
+        if (p == null || p.Done) { say("This pot is closed."); return; }
+        if (IsMe(uid)) { say("That's your own game."); return; }
+        bool allowed = member != null ? IsAdmin(member) || HasRole(member, gid) : KvFile(NotifyFile, null, null).ContainsKey(uid);   // in a DM: checked at /haunt-notify
+        if (!allowed) { say("You need the '" + roleName + "' role."); return; }
+        string key = "u" + uid;
+        long a;
+        var st = ReadStatus(out a);
+        int max = Num(st, "budget_max", 10), have = Num(st, "pool_" + key, max), used = PledgedBy(key);
+        lock (p)
+        {
+            if (c[2] == "x") foreach (var m in p.In) m.Remove(key);
+            else
+            {
+                int i;
+                if (!int.TryParse(c[2], out i) || i < 0 || i >= p.Opts.Length) return;
+                for (int j = 0; j < p.In.Length; j++)
+                    if (j != i && p.In[j].ContainsKey(key)) { say("Your points are on another scare. Take them back first."); return; }
+                if (used + 1 > have) { say("You have no fear points left to put in (" + have + "/" + max + ", the rest is in pots)."); return; }
+                int v;
+                p.In[i].TryGetValue(key, out v);
+                p.In[i][key] = v + 1;
+                p.Names[key] = uname;
+            }
+        }
+        TryCallback(id, tok, PotBody(p, 7, false));
+        int sum;
+        lock (p) sum = p.In[0].Values.Sum();
+        if (!p.Vote && sum >= PotPrice(p.Opts[0], st)) new Thread(() => PotClose(p, 0)) { IsBackground = true }.Start();
+        else new Thread(() => PotRefresh(p)) { IsBackground = true }.Start();
+    }
+
+    static void PotRefresh(Pot p)
+    {
+        string body = PotBody(p, 0, false);
+        List<string[]> dms;
+        lock (p) dms = p.Dms.ToList();
+        foreach (var m in dms) try { Http("PATCH", Api + "/channels/" + m[0] + "/messages/" + m[1], body, true); } catch { }
+        try { Http("PATCH", Api + "/webhooks/" + appId + "/" + p.Tok + "/messages/@original", body, false); } catch { }
+    }
+
+    static void PotClose(Pot p, int pick)
+    {
+        lock (p) { if (p.Done) return; p.Done = true; }
+        lock (pots) pots.Remove(p.Id);
+        long a;
+        var st = ReadStatus(out a);
+        if (pick < 0)   // time is up: the most points among those that reached their price
+        {
+            int best = -1;
+            lock (p)
+                for (int i = 0; i < p.Opts.Length; i++)
+                {
+                    int s = p.In[i].Values.Sum();
+                    if (s >= PotPrice(p.Opts[i], st) && (best < 0 || s > p.In[best].Values.Sum())) best = i;
+                }
+            pick = best;
+        }
+        string what = p.Vote ? "vote" : "pot";
+        if (pick < 0) p.Final = "The " + what + " closed: nothing reached its price. Nobody paid.";
+        else
+        {
+            string pay, who;
+            lock (p)
+            {
+                pay = string.Join(",", p.In[pick].Select(kv => kv.Key + "~" + kv.Value));
+                who = string.Join(", ", p.In[pick].Keys.Select(k => p.Names[k]));
+            }
+            int rid = Interlocked.Increment(ref requestId);
+            WriteInbox("fx " + p.Opts[pick] + " pot=" + pay + " from=discord:pot id=" + rid);
+            string ans = null;
+            for (int i = 0; i < 16 && ans == null; i++) { Thread.Sleep(250); ans = FindResult(rid); }
+            if (ans != null) { int cut = ans.IndexOf(" Your fear budget now"); if (cut > 0) ans = ans.Substring(0, cut); }   // that's the pot's, not anyone's
+            string l = "**" + Label(p.Opts[pick]) + "**";
+            p.Final = ans == null ? "The " + what + " sent " + l + ", but the game did not answer yet."
+                    : ans.StartsWith("Done") ? "✅ The " + what + " worked: " + l + " happened, paid by " + who + "."
+                    : ans.StartsWith("Waiting") ? "The " + what + " worked: " + l + " happens as soon as the player is back (asleep or paused now). Points are used then."
+                    : "The " + what + " picked " + l + ", but nothing happened (" + ans.Replace("Did not happen: ", "").TrimEnd('.') + "). Nobody paid.";
+        }
+        PotRefresh(p);
+    }
+
+    // for #haunt-bus: open pots, hex so a glance at the channel shows nothing readable
+    static IEnumerable<string> PotBus()
+    {
+        long a;
+        var st = ReadStatus(out a);
+        List<Pot> open;
+        lock (pots) open = pots.Values.Where(p => !p.Done).ToList();
+        return open.Select(p => "pot_" + p.Id + "=" + Hex((p.Vote ? "Fear vote" : "Fear pot") + ", closes in " + Span((int)Math.Max(0, (p.Ends - DateTime.UtcNow).TotalSeconds)) + ":" + PotLines(p, st, false)));
+    }
+    internal static string UnHex(string h)
+    {
+        try { var b = new byte[h.Length / 2]; for (int i = 0; i < b.Length; i++) b[i] = Convert.ToByte(h.Substring(i * 2, 2), 16); return Encoding.UTF8.GetString(b); }
+        catch { return ""; }
+    }
+
     // ---------------------------------------------------------------- several players, one bot
     // Every haunted player's HauntBot logs in as the same bot (the host's token). Discord hands each command to every
     // copy; a copy acts only when the command's "player" is its own name or "everyone" (or has no player option).
@@ -945,12 +1182,23 @@ static class HauntBot
                     multi ? PlayerOption(true) : null, DelayOption()) } },
             new Dictionary<string, object> { { "name", "haunt-cancel" }, { "description", "Cancel your scares that are still waiting" }, { "type", 1 } },
             new Dictionary<string, object> { { "name", "haunt-status" }, { "description", "Is the game running, and how much fear budget is left" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(false) : null) } },
+            new Dictionary<string, object> { { "name", "haunt-pot" }, { "description", "Open a fear pot: friends chip in their fear points for one bigger scare (needs the " + roleName + " role)" }, { "type", 1 },
+                { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare (type to search)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } }, multi ? PlayerOption(true) : null) } },
+            new Dictionary<string, object> { { "name", "haunt-vote" }, { "description", "Open a fear vote: friends put fear points on one of 2-3 scares (needs the " + roleName + " role)" }, { "type", 1 },
+                { "options", Options(new Dictionary<string, object> { { "name", "first" }, { "description", "Scare 1 (type to search)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } },
+                    new Dictionary<string, object> { { "name", "second" }, { "description", "Scare 2" }, { "type", 3 }, { "required", true }, { "autocomplete", true } },
+                    multi ? PlayerOption(true) : null,
+                    new Dictionary<string, object> { { "name", "third" }, { "description", "Scare 3 (optional)" }, { "type", 3 }, { "required", false }, { "autocomplete", true } }) } },
+            new Dictionary<string, object> { { "name", "haunt-notify" }, { "description", "Get a DM when friends open a fear pot or vote (never about your own game)" }, { "type", 1 },
+                { "options", Options(new Dictionary<string, object> { { "name", "on" }, { "description", "True = send me DMs, False = stop" }, { "type", 5 }, { "required", true } }) } },
+            new Dictionary<string, object> { { "name", "haunt-iam" }, { "description", "Tell HauntBot which player you are, so pots about your own game stay hidden from you" }, { "type", 1 },
+                { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-ritual" }, { "description", "Start a ritual: friends press Join within 30 s to unlock one big scare (needs the " + roleName + " role)" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-panel" }, { "description", "Post a button panel for scares in this channel (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-panic" }, { "description", "Stop everything and turn the Haunt mod off (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(false) : null) } },
         };
         Http("PUT", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", Json.Serialize(cmds), true);
-        Log("Server '" + gname + "': commands /spook /scare /voice /haunt-email /haunt-cancel /haunt-status /haunt-ritual /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
+        Log("Server '" + gname + "': commands /spook /scare /voice /haunt-email /haunt-cancel /haunt-status /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
             (haunterRole.ContainsKey(gid) ? "'" + roleName + "' role found." : "No role named '" + roleName + "' yet: create it and give it to the friends who may scare you (admins always can)."));
     }
 
@@ -958,6 +1206,15 @@ static class HauntBot
     {
         return new Dictionary<string, object> { { "name", "delay" }, { "description", "Wait before it happens: 30s, 2m or 1m30s, up to " + Math.Max(1, maxDelay / 60) + " min. Empty = right now" },
             { "type", 3 }, { "required", false } };
+    }
+
+    static string Focused(Dictionary<string, object> data)
+    {
+        var opts = data != null && data.ContainsKey("options") ? data["options"] as object[] : null;
+        if (opts == null) return null;
+        foreach (Dictionary<string, object> o in opts.OfType<Dictionary<string, object>>())
+            if (o.ContainsKey("focused") && o["focused"] is bool && (bool)o["focused"]) return Str(o, "value");
+        return null;
     }
 
     static string Opt(Dictionary<string, object> data, string name)
@@ -990,8 +1247,11 @@ static class HauntBot
         var data = d["data"] as Dictionary<string, object>;
         if (type == 4)   // autocomplete for /scare type: up to 25 matches of what the friend typed, cheapest first
         {
-            string q = (Opt(data, "type") ?? "").Trim();
+            string cmd = Str(data, "name");
+            bool potCmd = cmd == "haunt-pot" || cmd == "haunt-vote";
+            string q = (Focused(data) ?? Opt(data, "type") ?? "").Trim();
             var all = PricedScares(Prices());
+            if (potCmd) all = all.Where(x => !NoPot.Contains(x[0])).ToList();
             // each typed word counts on its own ("flash off" finds the flashlight one); most words matched first, then cheapest
             var words = q.Split(new[] { ' ', ',', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
             var hits = q == "" ? all.ToList() : all
@@ -1001,13 +1261,15 @@ static class HauntBot
             {
                 // /spook: Random + the 24 cheapest; /scare: the rest (Discord shows at most 25). Typing searches all of them.
                 hits.RemoveAll(x => x[0] == "random");
-                if (Str(data, "name") == "scare") hits = hits.Skip(24).ToList();
+                if (potCmd) hits = hits.Skip(Math.Max(0, hits.Count - 25)).ToList();   // pots: the 25 dearest
+                else if (Str(data, "name") == "scare") hits = hits.Skip(24).ToList();
                 else { hits = hits.Take(24).ToList(); hits.Insert(0, all.First(x => x[0] == "random")); }
             }
             var choices = hits.Take(25).Select(x => (object)new Dictionary<string, object> { { "name", x[1] }, { "value", x[0] } }).ToArray();
             TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 8 }, { "data", new Dictionary<string, object> { { "choices", choices } } } }));
             return;
         }
+        if (type == 3 && (Str(data, "custom_id") ?? "").StartsWith("pot:")) { PotButton(id, tok, Str(data, "custom_id"), d, gid); return; }
         var member = d.ContainsKey("member") ? d["member"] as Dictionary<string, object> : null;
         if (member == null) { Reply(id, tok, "Use HauntBot in the server, not in direct messages.", true); return; }
         var user = member["user"] as Dictionary<string, object>;
@@ -1030,6 +1292,24 @@ static class HauntBot
                     if (target == null) { TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "flags", 64 }, { "content", "Pick a player with player: this first time. After that I remember who you picked." } } } })); return; }
                 }
             }
+            if (name == "haunt-notify")
+            {
+                if (!admin && !HasRole(member, gid)) { TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "flags", 64 }, { "content", "You need the '" + roleName + "' role." } } } })); return; }
+                bool on = string.Equals(Opt(data, "on"), "true", StringComparison.OrdinalIgnoreCase);
+                KvFile(NotifyFile, uid, on ? "1" : null);
+                TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "flags", 64 }, { "content",
+                    on ? "You'll get a DM when friends open a fear pot or vote. Never about your own game, once you used /haunt-iam. /haunt-notify on:False stops it." : "No more pot DMs." } } } }));
+                return;
+            }
+            if (name == "haunt-iam")
+            {
+                string who = target ?? (PlayerList().Length > 0 ? null : Me);
+                if (who == null || who.Equals("everyone", StringComparison.OrdinalIgnoreCase)) { TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "flags", 64 }, { "content", "Pick your own name in player:." } } } })); return; }
+                KvFile(IamFile, uid, who);
+                TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "flags", 64 }, { "content",
+                    "Got it: you are " + who + ". You'll never get pot alerts about your own game, can't put points in pots for yourself, and /haunt-status won't tell you who sent the scares that are waiting." } } } }));
+                return;
+            }
             if (name != "haunt-panel" && name != "haunt-cancel" && !ForMe(target)) return;   // another player's command
             if (name == "scare" || name == "spook")
             {
@@ -1051,6 +1331,12 @@ static class HauntBot
                 return;
             }
             else if (name == "haunt-status") { Reply(id, tok, StatusText("u" + uid), true); return; }
+            else if (name == "haunt-pot" || name == "haunt-vote")
+            {
+                if (!admin && !HasRole(member, gid)) { Fail(id, tok, "You need the '" + roleName + "' role.", target); return; }
+                PotStart(id, tok, uid, uname, name == "haunt-pot" ? new[] { Opt(data, "type") } : new[] { Opt(data, "first"), Opt(data, "second"), Opt(data, "third") }, name == "haunt-vote");
+                return;
+            }
             else if (name == "haunt-ritual")
             {
                 if (!admin && !HasRole(member, gid)) { Fail(id, tok, "You need the '" + roleName + "' role to start a ritual.", target); return; }
@@ -1543,6 +1829,28 @@ static class HauntBot
         return (ok ? "Done: " : "Did not happen: ") + msg + "." + budget;
     }
 
+    // wait: "<scare> <seconds until> <name>" (this bot's delayed scares); the game's held_<n>=<scare> <seconds waited> <name>
+    internal static string WaitingText(Dictionary<string, string> m, long age, IEnumerable<string> wait, bool hide)
+    {
+        var l = new List<string>();
+        foreach (var w in wait)
+        {
+            var p = w.Split(new[] { ' ' }, 3);
+            long t; long.TryParse(p.Length > 1 ? p[1] : "0", out t);
+            l.Add("- " + Label(p[0]) + ": from " + (p.Length > 2 ? p[2] : "?") + ", in " + Span((int)t) + " (delay)");
+        }
+        int keep = Num(m, "queue_min", 10) * 60;
+        foreach (var kv in m.Where(kv => kv.Key.StartsWith("held_")).OrderBy(kv => { int n; int.TryParse(kv.Key.Substring(5), out n); return n; }))
+        {
+            var p = kv.Value.Split(new[] { ' ' }, 3);
+            long t; long.TryParse(p.Length > 1 ? p[1] : "0", out t);
+            t += age;
+            l.Add("- " + Label(p[0]) + ": from " + (p.Length > 2 ? p[2] : "?") + ", waiting " + Span((int)t) + " for the player to wake up or unpause (dropped in " + Span((int)Math.Max(0, keep - t)) + ")");
+        }
+        if (l.Count == 0) return "";
+        return hide ? "\n" + l.Count + " scare" + (l.Count == 1 ? " is" : "s are") + " waiting." : "\nWaiting:\n" + string.Join("\n", l);
+    }
+
     internal static string StatusText(string poolKey = null)
     {
         long age;
@@ -1554,6 +1862,10 @@ static class HauntBot
         // one fear budget per haunter (1.9.5); a friend who never scared yet has a full one
         if (poolKey != null) s += " Your fear budget " + (m.ContainsKey("pool_" + poolKey) ? m["pool_" + poolKey] : mx) + "/" + mx + ".";
         else s += " Fear budget (random scares, menu) " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + mx + ".";
+        // 1.9.7: who sent the scares that wait; the player himself (window, /haunt-iam) only gets how many
+        var wl = new List<string>();
+        lock (queue) foreach (var w in queue) wl.Add(w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name);
+        s += WaitingText(m, age, wl, poolKey == null || IsMe(poolKey.Substring(1)));
         // cd_<scare>=<seconds left> when the status was written; minus its age = left now. Soonest first.
         var cds = m.Where(kv => kv.Key.StartsWith("cd_")).Select(kv =>
         {
@@ -2241,7 +2553,7 @@ class HauntForm : Form
         string text;
         if (who == null)
             text = HauntBot.BusReady ? "No other player has HauntBot running yet. Players show up here as soon as their HauntBot (1.9.4 or newer) is connected."
-                : "Only this PC is known. To see your friends here: in Discord make a private text channel named " + HauntBot.BusName + ", add the bot to it (View Channel, Send Messages, Read Message History), then press Stop and Start in step 2. Every player's HauntBot then shows up here.";
+                : "Only this PC is known. This list shows every player whose HauntBot runs with the same bot token (the host's). Once per server, the server owner makes a private text channel named " + HauntBot.BusName + " and adds the bot to it (View Channel, Send Messages, Read Message History). Then each player presses Stop and Start in step 2. Friends who only scare from Discord don't need HauntBot or this channel.";
         else if (who == "everyone") text = "Scares and emails go to every player in the list at once. Each one's game answers below.";
         else
         {
@@ -2265,7 +2577,11 @@ class HauntForm : Form
         sb.Append("Right now: " + v("state") + "\n");
         string mine = "pool_" + HauntBot.BoardKey(HauntBot.Me);
         sb.Append("Your fear budget here: " + (r.Kv.ContainsKey(mine) ? r.Kv[mine] : v("budget_max")) + "/" + v("budget_max") + "\n");
-        if (v("held") != "?" && v("held") != "0") sb.Append("Scares waiting until that is over: " + v("held") + "\n");
+        var rm = r.Kv.Where(kv => kv.Key.StartsWith("held_") || kv.Key == "queue_min").ToDictionary(kv => kv.Key, kv => kv.Value);
+        var rw = r.Kv.Where(kv => kv.Key.StartsWith("wait_")).Select(kv => { var p = kv.Value.Split(new[] { ' ' }, 3); long t; long.TryParse(p.Length > 1 ? p[1] : "0", out t); return p[0] + " " + Math.Max(0, t - ago) + " " + (p.Length > 2 ? p[2] : "?"); });
+        string wt = HauntBot.WaitingText(rm, ago, rw, false);
+        if (wt != "") sb.Append(wt.TrimStart('\n') + "\n");
+        foreach (var kv in r.Kv.Where(kv => kv.Key.StartsWith("pot_"))) sb.Append("Open " + HauntBot.UnHex(kv.Value) + "\n  (join from your pot DM: /haunt-notify)\n");
         sb.Append("Last: " + v("last") + "\n");
         var cds = r.Kv.Where(kv => kv.Key.StartsWith("cd_")).Select(kv => { long left; long.TryParse(kv.Value, out left); return new { n = HauntBot.Label(kv.Key.Substring(3)), left = left - ago }; })
             .Where(c => c.left > 0).OrderBy(c => c.left).ToList();

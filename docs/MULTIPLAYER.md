@@ -39,6 +39,14 @@ Message History. Then each player presses Stop and Start in step 2. Each HauntBo
 game's state and updates it every 10 s; scares from the board are short messages that the right HauntBot runs (the
 same way as a friend's /scare: budget, cooldowns and waiting while asleep apply) and that are deleted after 30 s.
 
+## Fear pots and votes (1.9.7)
+
+Kept secret from the player being haunted. Pot messages go only to the friend who started it (a message only
+they see) and by DM to friends who typed `/haunt-notify on:True`. Every player types `/haunt-iam player:<own name>`
+once, so they are never told about pots for their own game. The pot lives in the haunted player's HauntBot (it
+writes nothing about it in its window). Other players' Player boards show open pots, which travel hex-encoded
+through `haunt-bus`, so a glance at that channel shows nothing readable.
+
 ## How it works, and the one thing to know
 
 Every HauntBot logs in as the same bot. Discord sends each command to every running copy. A copy only acts when the
