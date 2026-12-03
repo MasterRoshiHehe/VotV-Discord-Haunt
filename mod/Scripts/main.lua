@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.3"
+local VERSION = "haunt 1.9.4"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -2362,6 +2362,8 @@ local function write_status()
     f:write(string.format("budget=%d\nbudget_max=%d\nenabled=%d\nallow_discord=%d\nvolume=%s\nmute_discord=%d\nvoice_seconds=%d\ntime=%d\nlast=%s\n", budget, S.budget_max,
         S.enabled, S.allow_discord, fmt(S.volume * S.remote_volume), S.mute_discord, S.voice_seconds, os.time(), (status:gsub("\n", " "))))
     f:write("version=" .. (VERSION:match("[%d%.]+") or "?") .. "\n")   -- HauntBot says when the mod is older than itself
+    local okb, why = pcall(blocked)   -- HauntBot's player board (1.9.4): asleep/paused/..., and scares waiting for that
+    f:write("state=" .. ((okb and why) or (okb and "playing") or "?") .. "\nheld=" .. #HELD.list .. "\n")
     local now = os.time()
     for _, n in ipairs(SCARE_ORDER) do
         f:write("cost_" .. n .. "=" .. EFFECTS[n].cost .. "\n")   -- HauntBot shows these prices

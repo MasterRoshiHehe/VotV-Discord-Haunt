@@ -30,6 +30,15 @@ Nobody types anyone else's name. Each HauntBot adds its own name to the player c
 - Names stay in the list after a player stops. Picking someone whose HauntBot isn't running gets no answer.
 - If two players start HauntBot in the same second, one name can be missed: that player presses **Save** again.
 
+## Player board (HauntBot 1.9.4)
+
+The **Player board** button turns the HauntBot window into a live list of every player on the bot, with buttons for
+scares, in-game emails and PANIC. One-time setup by the server owner: make a **private** text channel named
+`haunt-bus` (Server > Create Channel > Private), and add the bot to it with View Channel, Send Messages and Read
+Message History. Then each player presses Stop and Start in step 2. Each HauntBot keeps one message there with its
+game's state and updates it every 10 s; scares from the board are short messages that the right HauntBot runs (the
+same way as a friend's /scare: budget, cooldowns and waiting while asleep apply) and that are deleted after 30 s.
+
 ## How it works, and the one thing to know
 
 Every HauntBot logs in as the same bot. Discord sends each command to every running copy. A copy only acts when the

@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.3.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.4.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.3";
+    internal const string Version = "1.9.4";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -460,6 +460,190 @@ static class HauntBot
         catch { return false; }
     }
 
+    // ---------------------------------------------------------------- player board (1.9.4)
+    // Every HauntBot logs in as the same bot, so the copies talk through one private text channel named "haunt-bus"
+    // that the server owner makes (only admins and the bot can see it). Each copy keeps ONE message there up to date
+    // with its player's game (online, Haunt on/off, fear budget, cooldowns, asleep/paused, waiting scares). The board in
+    // the window sends a scare as a short "cmd" message; the named player's copy runs it like a Discord scare and
+    // answers with a "res" message; the sender deletes both. The bot reads its own messages, so no Message Content
+    // intent is needed. Nothing else travels: no token, no file paths, no Discord user data.
+    public const string BusName = "haunt-bus";
+    static string busChannel, botId, statusMsgId;
+    static Thread busThread;
+    static bool busHinted, busErrLogged;
+    internal class Remote { public string Name; public Dictionary<string, string> Kv = new Dictionary<string, string>(); public DateTime Seen; }
+    internal static readonly Dictionary<string, Remote> Board = new Dictionary<string, Remote>(StringComparer.OrdinalIgnoreCase);
+    static readonly HashSet<string> busDone = new HashSet<string>();
+    static readonly HashSet<string> myCmds = new HashSet<string>();
+    public static event Action<string> BoardResult;
+    public static bool BusReady { get { return busChannel != null; } }
+    public static string Me { get { return PlayerName != "" ? PlayerName : "player"; } }
+    static string Nm(string n) { return (n ?? "").Trim().Replace(' ', '_'); }
+    static void BoardSay(string t) { var h = BoardResult; if (h != null) try { h(t); } catch { } }
+    static string BusUrl(string tail) { return Api + "/channels/" + busChannel + "/messages" + tail; }
+    static string BusText(string content)
+    {
+        return Json.Serialize(new Dictionary<string, object> { { "content", content }, { "allowed_mentions", new Dictionary<string, object> { { "parse", new object[0] } } } });
+    }
+
+    static void BusFind(Dictionary<string, object> guild)
+    {
+        if (busChannel != null) return;
+        var chans = guild.ContainsKey("channels") ? guild["channels"] as object[] : null;
+        var c = chans == null ? null : chans.OfType<Dictionary<string, object>>().FirstOrDefault(x => Str(x, "name") == BusName && Str(x, "type") == "0");
+        if (c == null)
+        {
+            if (!busHinted) Log("Player board: no #" + BusName + " channel yet, so the board only shows this PC. To see your friends there: make a private text channel named " + BusName + " and add the bot to it (View Channel, Send Messages, Read Message History).");
+            busHinted = true;
+            return;
+        }
+        busChannel = Str(c, "id");
+        Log("Player board: using #" + BusName + " in '" + Str(guild, "name") + "'.");
+        if (busThread == null) { busThread = new Thread(BusLoop) { IsBackground = true, Name = "player board" }; busThread.Start(); }
+    }
+
+    static void BusLoop()
+    {
+        try
+        {
+            // what is already there: everyone's last status, this copy's own message to reuse, old cmd/res to remove
+            var old = Json.DeserializeObject(Http("GET", BusUrl("?limit=50"), null, true)) as object[];
+            foreach (var m in (old ?? new object[0]).OfType<Dictionary<string, object>>())
+            {
+                var a = m["author"] as Dictionary<string, object>;
+                if (a == null || Str(a, "id") != botId) continue;
+                string c = Str(m, "content") ?? "", mid = Str(m, "id");
+                if (c.StartsWith("HB1 st "))
+                {
+                    var r = ParseStatus(c);
+                    if (r == null) continue;
+                    if (Nm(r.Name) == Nm(Me)) { if (statusMsgId == null) statusMsgId = mid; else try { Http("DELETE", BusUrl("/" + mid), null, true); } catch { } }
+                    else { r.Seen = DateTime.MinValue; lock (Board) if (!Board.ContainsKey(r.Name)) Board[r.Name] = r; }
+                }
+                else if (c.StartsWith("HB1 cmd ") || c.StartsWith("HB1 res ")) try { Http("DELETE", BusUrl("/" + mid), null, true); } catch { }
+            }
+        }
+        catch (Exception e) { Log("Player board: could not read #" + BusName + " (" + e.Message + ")."); }
+        while (true)
+        {
+            if (running) try { Publish(); busErrLogged = false; }
+                catch (Exception e)
+                {
+                    if (e.Message.Contains("HTTP 404")) statusMsgId = null;   // someone deleted it: a new one next time
+                    else if (!busErrLogged) { busErrLogged = true; Log("Player board: could not write in #" + BusName + " (" + e.Message + "). The bot needs View Channel, Send Messages and Read Message History there."); }
+                }
+            Thread.Sleep(10000);
+        }
+    }
+
+    // This player's game, as the board shows it (only what /haunt-status shows, plus asleep/paused and waiting scares).
+    static void Publish()
+    {
+        long age;
+        var m = ReadStatus(out age);
+        var sb = new StringBuilder("HB1 st " + Me + "\ngame=" + (age <= 15 ? "1" : "0") + "\n");
+        foreach (var k in new[] { "enabled", "allow_discord", "budget", "budget_max", "state", "held", "version", "last" })
+            if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
+        foreach (var kv in m.Where(kv => kv.Key.StartsWith("cd_")))
+        {
+            long left;
+            if (long.TryParse(kv.Value, out left) && left - age > 0) sb.Append(kv.Key + "=" + (left - age) + "\n");
+        }
+        string body = sb.Length > 1900 ? sb.ToString(0, 1900) : sb.ToString();
+        if (statusMsgId != null) Http("PATCH", BusUrl("/" + statusMsgId), BusText(body), true);
+        else statusMsgId = Str(Json.DeserializeObject(Http("POST", BusUrl(""), BusText(body), true)) as Dictionary<string, object>, "id");
+    }
+
+    static Remote ParseStatus(string c)
+    {
+        var lines = c.Split('\n');
+        if (lines[0].Length <= 7) return null;
+        var r = new Remote { Name = lines[0].Substring(7).Trim(), Seen = DateTime.UtcNow };
+        foreach (var l in lines.Skip(1)) { int eq = l.IndexOf('='); if (eq > 0) r.Kv[l.Substring(0, eq)] = l.Substring(eq + 1); }
+        return r;
+    }
+
+    // MESSAGE_CREATE / MESSAGE_UPDATE in #haunt-bus written by this bot (any copy)
+    static void OnBus(string t, Dictionary<string, object> d)
+    {
+        if (busChannel == null || Str(d, "channel_id") != busChannel) return;
+        var a = d.ContainsKey("author") ? d["author"] as Dictionary<string, object> : null;
+        string c = Str(d, "content"), mid = Str(d, "id");
+        if (a == null || Str(a, "id") != botId || c == null) return;
+        if (c.StartsWith("HB1 st ")) { var r = ParseStatus(c); if (r != null) lock (Board) Board[r.Name] = r; return; }
+        if (t != "MESSAGE_CREATE") return;
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                int nl = c.IndexOf('\n');
+                string[] h = (nl < 0 ? c : c.Substring(0, nl)).Split(' ');
+                string rest = nl < 0 ? "" : c.Substring(nl + 1).Trim();
+                if (h.Length >= 5 && h[1] == "cmd")   // HB1 cmd <rid> <target> <from>
+                {
+                    if (Nm(h[3]) != Nm(Me) && h[3] != "everyone") return;
+                    lock (busDone) if (!busDone.Add(h[2])) return;
+                    string text = RunBoard(rest, h[4]);
+                    Http("POST", BusUrl(""), BusText("HB1 res " + h[2] + " " + Nm(Me) + "\n" + text), true);
+                }
+                else if (h.Length >= 4 && h[1] == "res")   // HB1 res <rid> <player>
+                {
+                    lock (myCmds) if (!myCmds.Contains(h[2])) return;
+                    BoardSay("[" + h[3] + "] " + rest);
+                    try { Http("DELETE", BusUrl("/" + mid), null, true); } catch { }
+                }
+            }
+            catch (Exception e) { Log("Player board: " + e.Message); }
+        });
+    }
+
+    // A board command for this PC's game: the same path as a friend's /scare (budget, cooldowns, waiting while asleep).
+    static string RunBoard(string line, string from)
+    {
+        // trust boundary: one line, a known scare, arguments only hex (the email words)
+        if (!System.Text.RegularExpressions.Regex.IsMatch(line, "^[a-z0-9_]+( [0-9A-F]{0,2000}){0,2}$")) return "Not a scare I know.";
+        long age;
+        ReadStatus(out age);
+        if (age > 15) return "The game is not running (or the Haunt mod is not loaded) right now.";
+        if (line == "panic")
+        {
+            WriteInbox("panic from=board:" + Safe(from));
+            ClearQueue("PANIC");
+            Log(from + " pressed PANIC on the player board.");
+            return "PANIC: everything stopped and the Haunt mod is off.";
+        }
+        if (!Scares.Any(s => s[0] == line.Split(' ')[0])) return "Not a scare I know.";
+        int rid = Interlocked.Increment(ref requestId);
+        WriteInbox("fx " + line + " from=discord:" + Safe(from) + " id=" + rid);
+        string answer = null;
+        for (int i = 0; i < 16 && answer == null; i++) { Thread.Sleep(250); answer = FindResult(rid); }
+        string text = answer ?? "Sent, but the game did not answer yet (loading or a long pause?).";
+        Log(HideNames ? from + " sent you a scare from the player board: " + (text.StartsWith("Done") ? "it happened." : "it did not happen (" + text + ")")
+                      : from + " -> " + line.Split(' ')[0] + " (player board): " + text);
+        return text;
+    }
+
+    // From the window: line = "<scare>", "email <hex> <hex>" or "panic"; target = a player name or "everyone".
+    public static void SendBoard(string target, string line)
+    {
+        if (busChannel == null || !running) { BoardSay("Not sent: " + (running ? "there is no #" + BusName + " channel (see the log)." : "HauntBot is not connected (step 2: Start).")); return; }
+        string rid = Guid.NewGuid().ToString("N").Substring(0, 10);
+        if (line.Length > 1900) { BoardSay("Not sent: too long for one Discord message. Make the email shorter."); return; }
+        lock (myCmds) myCmds.Add(rid);
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            string mid = null;
+            try { mid = Str(Json.DeserializeObject(Http("POST", BusUrl(""), BusText("HB1 cmd " + rid + " " + Nm(target) + " " + Nm(Me) + "\n" + line), true)) as Dictionary<string, object>, "id"); }
+            catch (Exception e) { BoardSay("Not sent: " + e.Message); }
+            Thread.Sleep(30000);   // answers come within a few seconds; then the command is removed from the channel
+            lock (myCmds) myCmds.Remove(rid);
+            if (mid != null) try { Http("DELETE", BusUrl("/" + mid), null, true); } catch { }
+        });
+    }
+
+    internal static string[][] BoardScares() { return Scares.Where(s => s[0] != "voice" && s[0] != "soundboard").ToArray(); }
+    internal static string Label(string scare) { var s = Scares.FirstOrDefault(x => x[0] == scare); return s != null ? s[1] : scare; }
+
     // ---------------------------------------------------------------- several players, one bot
     // Every haunted player's HauntBot logs in as the same bot (the host's token). Discord hands each command to every
     // copy; a copy acts only when the command's "player" is its own name or "everyone" (or has no player option).
@@ -526,7 +710,7 @@ static class HauntBot
                         acked = true;
                         var hb = Heartbeat(ws, every, cts.Token);
                         await Send(ws, new Dictionary<string, object> { { "op", 2 }, { "d", new Dictionary<string, object> {
-                            { "token", token }, { "intents", 1 | 128 },   // GUILDS (servers, roles, commands) + GUILD_VOICE_STATES (soundboard plays). No message content, no voice audio.
+                            { "token", token }, { "intents", 1 | 128 | 512 },   // GUILDS (servers, roles, commands) + GUILD_VOICE_STATES (soundboard plays) + GUILD_MESSAGES (only #haunt-bus is read: the bot's own board messages). No message content, no voice audio.
                             { "properties", new Dictionary<string, object> { { "os", "windows" }, { "browser", "hauntbot" }, { "device", "hauntbot" } } } } } });
                     }
                     else if (op == 1) await Send(ws, new Dictionary<string, object> { { "op", 1 }, { "d", seq } });
@@ -602,6 +786,7 @@ static class HauntBot
             var u = d["user"] as Dictionary<string, object>;
             var guilds = d["guilds"] as object[];
             BotName = Str(u, "username");
+            botId = Str(u, "id");
             Log("Connected as " + BotName + ". Friends with the '" + roleName + "' role can scare you now.");
             State("Connected as " + BotName);
             if (guilds == null || guilds.Length == 0)
@@ -611,6 +796,7 @@ static class HauntBot
         {
             string gid = Str(d, "id");
             RoleScan(gid, d["roles"] as object[]);
+            BusFind(d);
             RegisterCommands(gid, Str(d, "name"));
         }
         else if (t == "GUILD_ROLE_CREATE" || t == "GUILD_ROLE_UPDATE")
@@ -623,6 +809,7 @@ static class HauntBot
             }
         }
         else if (t == "INTERACTION_CREATE") OnInteraction(d);
+        else if (t == "MESSAGE_CREATE" || t == "MESSAGE_UPDATE") OnBus(t, d);
         else if (t == "VOICE_CHANNEL_EFFECT_SEND") OnSoundboard(d);
     }
 
@@ -1689,7 +1876,7 @@ class HauntForm : Form
         updText.Visible = false;
         btnUpd = B(this, "Update now", 572, 474, 212, Color.FromArgb(80, 230, 110), (s, e) => DoUpdate());
         btnUpd.Visible = false;
-        B(this, "Live status", 680, 508, 104, Purple, (s, e) => ShowLive());
+        B(this, "Player board", 680, 508, 104, Purple, (s, e) => ShowBoard(true));
         B(this, "Bug report", 572, 508, 104, Purple, (s, e) =>
         {
             try { string f = BugReport.Write(); HauntBot.Log("Bug report saved on your desktop: " + Path.GetFileName(f) + ". Send that file to the Haunt mod's author."); System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + f + "\""); }
@@ -1808,21 +1995,167 @@ class HauntForm : Form
         });
     }
 
-    // "Live status": the same text as /haunt-status (Haunt on/off, fear budget, cooldowns) for this PC's game, every second.
-    Form live;
-    void ShowLive()
+    // "Player board" (1.9.4): the window turns into a live board of every player on this bot (via #haunt-bus), with
+    // buttons for what the Discord commands do. This PC's own player is hidden unless "Show me too" is ticked.
+    Panel board;
+    ListBox boardList;
+    TextBox boardInfo, boardLog, mailSubj, mailText;
+    ComboBox boardScare;
+    CheckBox boardMe;
+    System.Windows.Forms.Timer boardTimer;
+    readonly List<string> boardNames = new List<string>();
+
+    void ShowBoard(bool on)
     {
-        if (live != null && !live.IsDisposed) { live.Activate(); return; }
-        live = new Form { Text = "Haunt live status", ClientSize = new Size(420, 360), BackColor = Bg, Icon = Icon, StartPosition = FormStartPosition.CenterParent };
-        var box = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = CText, BorderStyle = BorderStyle.None, Font = new Font("Consolas", 10) };
-        live.Controls.Add(box);
-        var t = new System.Windows.Forms.Timer { Interval = 1000 };
-        Action upd = () => { string q = HauntBot.QueueText(); box.Text = (HauntBot.StatusText() + (string.IsNullOrEmpty(q) ? "" : Environment.NewLine + q)).Replace("\n", Environment.NewLine).Replace("\r\r", "\r"); };
-        t.Tick += (s, e) => upd();
-        live.FormClosed += (s, e) => t.Dispose();
-        upd(); t.Start();
-        live.Show(this);
+        if (board == null) BuildBoard();
+        board.Visible = on;
+        if (on) { board.BringToFront(); BoardRefresh(); boardTimer.Start(); } else boardTimer.Stop();
     }
+
+    void BuildBoard()
+    {
+        board = new Panel { Left = 0, Top = 0, Width = ClientSize.Width, Height = ClientSize.Height, BackColor = Bg, Visible = false };
+        Controls.Add(board);
+        L(board, "Player board", 16, 8, 400, 40, Eye, F(20, FontStyle.Bold));
+        B(board, "Back", 684, 14, 100, Purple, (s, e) => ShowBoard(false));
+        boardMe = new CheckBox { Text = "Show me too", Left = 18, Top = 52, Width = 200, ForeColor = CText, BackColor = Color.Transparent };
+        boardMe.CheckedChanged += (s, e) => BoardRefresh();
+        board.Controls.Add(boardMe);
+        boardList = new ListBox { Left = 16, Top = 78, Width = 220, Height = 300, BackColor = Card, ForeColor = CText, BorderStyle = BorderStyle.FixedSingle, Font = F(10.5f, FontStyle.Bold), IntegralHeight = false };
+        boardList.SelectedIndexChanged += (s, e) => BoardInfo();
+        board.Controls.Add(boardList);
+        boardInfo = new TextBox { Left = 248, Top = 78, Width = 536, Height = 300, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = CText, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9.5f) };
+        board.Controls.Add(boardInfo);
+
+        L(board, "Scare:", 16, 396, 60, 22, Dim, F(9.5f, FontStyle.Regular));
+        boardScare = new ComboBox { Left = 80, Top = 392, Width = 410, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Card, ForeColor = CText, FlatStyle = FlatStyle.Flat };
+        foreach (var x in HauntBot.BoardScares()) boardScare.Items.Add(x[1]);
+        boardScare.SelectedIndex = 0;
+        board.Controls.Add(boardScare);
+        B(board, "Send scare", 500, 389, 140, Ecto, (s, e) =>
+        {
+            string who = BoardTarget();
+            if (who == null) return;
+            string id = HauntBot.BoardScares()[boardScare.SelectedIndex][0];
+            BoardLog("To " + who + ": " + boardScare.SelectedItem + "...");
+            HauntBot.SendBoard(who, id);
+        });
+        var pb = B(board, "PANIC", 650, 389, 134, Eye, (s, e) =>
+        {
+            string who = BoardTarget();
+            if (who == null) return;
+            if (MessageBox.Show("Stop everything and turn the Haunt mod off for " + who + "?", "PANIC", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            BoardLog("PANIC to " + who + "...");
+            HauntBot.SendBoard(who, "panic");
+        });
+        pb.ForeColor = Eye;
+
+        L(board, "Email subject:", 16, 434, 100, 22, Dim, F(9.5f, FontStyle.Regular));
+        mailSubj = new TextBox { Left = 120, Top = 431, Width = 664, MaxLength = 80, BackColor = Color.FromArgb(8, 5, 12), ForeColor = Cyan, BorderStyle = BorderStyle.FixedSingle };
+        board.Controls.Add(mailSubj);
+        L(board, "Email text:", 16, 464, 100, 22, Dim, F(9.5f, FontStyle.Regular));
+        mailText = new TextBox { Left = 120, Top = 461, Width = 520, Height = 50, MaxLength = 600, Multiline = true, BackColor = Color.FromArgb(8, 5, 12), ForeColor = Cyan, BorderStyle = BorderStyle.FixedSingle };
+        board.Controls.Add(mailText);
+        B(board, "Send email", 650, 461, 134, Purple, (s, e) =>
+        {
+            string who = BoardTarget();
+            if (who == null) return;
+            if (mailSubj.Text.Trim() == "" || mailText.Text.Trim() == "") { BoardLog("Write a subject and a text first."); return; }
+            // the same in-game email as /haunt-email: words hex-encoded so they can't break the line
+            HauntBot.SendBoard(who, "email " + Hex(mailSubj.Text.Trim()) + " " + Hex(mailText.Text.Trim().Replace("\r\n", "\\n")));
+            BoardLog("Email to " + who + "...");
+        });
+
+        boardLog = new TextBox { Left = 16, Top = 524, Width = 768, Height = 186, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = Ecto, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9) };
+        board.Controls.Add(boardLog);
+        HauntBot.BoardResult += t => Ui(() => BoardLog(t));
+        boardTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        boardTimer.Tick += (s, e) => BoardRefresh();
+    }
+
+    static string Hex(string text) { return BitConverter.ToString(Encoding.UTF8.GetBytes(text ?? "")).Replace("-", ""); }
+
+    void BoardLog(string t) { boardLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + t + Environment.NewLine); }
+
+    string BoardTarget()
+    {
+        int i = boardList.SelectedIndex;
+        if (i < 0 || i >= boardNames.Count) { BoardLog("Pick a player on the left first."); return null; }
+        return boardNames[i];
+    }
+
+    static bool Online(HauntBot.Remote r) { return (DateTime.UtcNow - r.Seen).TotalSeconds < 40; }
+
+    void BoardRefresh()
+    {
+        var names = new List<string>();
+        lock (HauntBot.Board)
+            foreach (var r in HauntBot.Board.Values.OrderBy(x => x.Name))
+                if (boardMe.Checked || !r.Name.Equals(HauntBot.Me, StringComparison.OrdinalIgnoreCase)) names.Add(r.Name);
+        if (boardMe.Checked && !names.Any(n => n.Equals(HauntBot.Me, StringComparison.OrdinalIgnoreCase))) names.Insert(0, HauntBot.Me);
+        if (names.Count > 1) names.Insert(0, "everyone");
+        string sel = BoardTargetQuiet();
+        var shown = names.Select(n =>
+        {
+            if (n == "everyone") return "Everyone";
+            HauntBot.Remote r;
+            lock (HauntBot.Board) HauntBot.Board.TryGetValue(n, out r);
+            bool on = r != null ? Online(r) && r.Kv.ContainsKey("game") && r.Kv["game"] == "1" : n.Equals(HauntBot.Me, StringComparison.OrdinalIgnoreCase);
+            return (on ? "● " : "○ ") + n;
+        }).ToList();
+        if (!shown.SequenceEqual(boardList.Items.Cast<string>()))
+        {
+            boardList.BeginUpdate();
+            boardList.Items.Clear();
+            foreach (var s in shown) boardList.Items.Add(s);
+            boardList.EndUpdate();
+            boardNames.Clear(); boardNames.AddRange(names);
+            int k = sel == null ? -1 : boardNames.IndexOf(sel);
+            if (k >= 0) boardList.SelectedIndex = k; else if (boardNames.Count > 0) boardList.SelectedIndex = 0;
+        }
+        BoardInfo();
+    }
+
+    string BoardTargetQuiet() { int i = boardList.SelectedIndex; return i >= 0 && i < boardNames.Count ? boardNames[i] : null; }
+
+    void BoardInfo()
+    {
+        string who = BoardTargetQuiet();
+        string text;
+        if (who == null)
+            text = HauntBot.BusReady ? "No other player has HauntBot running yet. Players show up here as soon as their HauntBot (1.9.4 or newer) is connected."
+                : "Only this PC is known. To see your friends here: in Discord make a private text channel named " + HauntBot.BusName + ", add the bot to it (View Channel, Send Messages, Read Message History), then press Stop and Start in step 2. Every player's HauntBot then shows up here.";
+        else if (who == "everyone") text = "Scares and emails go to every player in the list at once. Each one's game answers below.";
+        else
+        {
+            HauntBot.Remote r;
+            lock (HauntBot.Board) HauntBot.Board.TryGetValue(who, out r);
+            text = r == null ? HauntBot.StatusText() : RemoteText(r);
+        }
+        text = text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+        if (boardInfo.Text != text) boardInfo.Text = text;
+    }
+
+    static string RemoteText(HauntBot.Remote r)
+    {
+        Func<string, string> v = k => r.Kv.ContainsKey(k) ? r.Kv[k] : "?";
+        long ago = (long)(DateTime.UtcNow - r.Seen).TotalSeconds;
+        if (!Online(r)) return r.Name + ": HauntBot is not running" + (r.Seen == DateTime.MinValue ? "." : " (last seen " + r.Seen.ToLocalTime().ToString("HH:mm") + ").");
+        if (v("game") != "1") return r.Name + ": HauntBot is on, but the game is not running (or the Haunt mod is not loaded).";
+        var sb = new StringBuilder();
+        sb.Append(r.Name + "   (updated " + ago + " s ago, mod " + v("version") + ")\n\n");
+        sb.Append("Haunt: " + (v("enabled") == "1" ? "ON" : "OFF (scares are refused)") + (v("allow_discord") == "0" ? ", friends' scares turned off" : "") + "\n");
+        sb.Append("Right now: " + v("state") + "\n");
+        sb.Append("Fear budget: " + v("budget") + "/" + v("budget_max") + "\n");
+        if (v("held") != "?" && v("held") != "0") sb.Append("Scares waiting until that is over: " + v("held") + "\n");
+        sb.Append("Last: " + v("last") + "\n");
+        var cds = r.Kv.Where(kv => kv.Key.StartsWith("cd_")).Select(kv => { long left; long.TryParse(kv.Value, out left); return new { n = HauntBot.Label(kv.Key.Substring(3)), left = left - ago }; })
+            .Where(c => c.left > 0).OrderBy(c => c.left).ToList();
+        sb.Append(cds.Count == 0 ? "\nNothing is on cooldown." : "\nOn cooldown:");
+        foreach (var c in cds) sb.Append("\n- " + c.n + ": " + (c.left >= 60 ? (c.left / 60) + " min " + (c.left % 60) + " s" : c.left + " s"));
+        return sb.ToString();
+    }
+
     void ShowState(string st)
     {
         status.Text = st;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.4
+- HauntBot: **Player board** (button under the logo). The window turns into a live board of every player on your
+  bot: online, Haunt on/off, fear budget, cooldowns, asleep/paused, waiting scares. Pick a player (or Everyone) and
+  send a scare, an in-game email or PANIC from there, like the Discord commands. Your own player is hidden unless
+  you tick "Show me too". Needs a private text channel named `haunt-bus` with the bot in it (see docs/MULTIPLAYER.md).
+  Replaces the Live status window.
+
 ## 1.9.3
 - HauntBot: **Live status** button. A small window shows what /haunt-status shows (Haunt on/off, fear budget, every
   cooldown counting down, waiting scares) for the game on this PC, updated every second. Discord commands work as before.
