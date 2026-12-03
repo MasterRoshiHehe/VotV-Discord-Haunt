@@ -43,6 +43,8 @@ game. Friends need nothing but Discord.
   of right away. The fear budget is checked when it happens. Up to 3 waiting scares per friend; `/haunt-cancel`
   cancels yours; PANIC cancels all. Change the limits with `max_delay=` (seconds, at most 840) and
   `queue_per_friend=` in `haunt_discord.txt`.
+- `/haunt-email subject: text: [from:]`: `from:` picks which of the game's 10 email senders it shows (e.g. Dr_Bao,
+  the boss, with his photo). Empty = the player's menu setting.
 - `/haunt-pot type:<scare>`: open a fear pot. Friends press **+1 point** to chip in their own fear points; the
   scare happens as soon as the price is reached. `/haunt-vote first: second: [third:]`: friends put points on one
   scare; when time is up the one with the most points that reached its price happens. Nobody pays unless it happens.

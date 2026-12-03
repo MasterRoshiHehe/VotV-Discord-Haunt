@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.7.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.8.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.7";
+    internal const string Version = "1.9.8";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -77,6 +77,9 @@ static class HauntBot
     };
     // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
     // haunt_status.txt (cost_<id>=n) and win over these.
+    // The game's email senders (enum_emailChars, fixed in the game: no free names), index = value sent to the mod.
+    static readonly string[] EmailFrom = { "Dr_Bao (the boss, with photo)", "Prof_Lea", "Auto (system messages)", "Dr_Max (with photo)", "Dr_Ken (with photo)",
+        "Dr_Ena (with photo)", "Dr_Ula", "Dr_Ler", "user (blank sender)", "Dr_Noa" };
     static readonly Dictionary<string, int> DefaultCost = new Dictionary<string, int> {
         { "bang", 1 }, { "breath", 1 }, { "email", 1 }, { "knock", 1 }, { "sound", 1 }, { "soundboard", 1 },
         { "cupboard", 2 }, { "door", 2 }, { "flashlight_flicker", 2 }, { "flicker", 2 }, { "light_on", 2 }, { "moved", 2 },
@@ -1179,7 +1182,9 @@ static class HauntBot
             new Dictionary<string, object> { { "name", "haunt-email" }, { "description", "Send the player an in-game email with your own words (needs the " + roleName + " role)" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "subject" }, { "description", "Subject line" }, { "type", 3 }, { "required", true }, { "max_length", 80 } },
                     new Dictionary<string, object> { { "name", "text" }, { "description", "The email (type \\n for a new line)" }, { "type", 3 }, { "required", true }, { "max_length", 1500 } },
-                    multi ? PlayerOption(true) : null, DelayOption()) } },
+                    multi ? PlayerOption(true) : null, DelayOption(),
+                    new Dictionary<string, object> { { "name", "from" }, { "description", "Who it looks like it's from (empty = the player's menu setting)" }, { "type", 3 }, { "required", false },
+                        { "choices", EmailFrom.Select((n, i) => (object)new Dictionary<string, object> { { "name", n }, { "value", i.ToString() } }).ToArray() } }) } },
             new Dictionary<string, object> { { "name", "haunt-cancel" }, { "description", "Cancel your scares that are still waiting" }, { "type", 1 } },
             new Dictionary<string, object> { { "name", "haunt-status" }, { "description", "Is the game running, and how much fear budget is left" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(false) : null) } },
             new Dictionary<string, object> { { "name", "haunt-pot" }, { "description", "Open a fear pot: friends chip in their fear points for one bigger scare (needs the " + roleName + " role)" }, { "type", 1 },
@@ -1319,7 +1324,7 @@ static class HauntBot
             else if (name == "haunt-email")
             {
                 // the game's own email (scare "email"); the words travel hex-encoded so spaces can't break the inbox line
-                scare = "email " + Hex(Opt(data, "subject")) + " " + Hex(Opt(data, "text"));
+                scare = "email " + Hex(Opt(data, "subject")) + " " + Hex(Opt(data, "text")) + (Opt(data, "from") != null ? " " + Opt(data, "from") : "");
                 delayText = Opt(data, "delay");
             }
             else if (name == "haunt-cancel")

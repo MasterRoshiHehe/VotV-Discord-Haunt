@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.7"
+local VERSION = "haunt 1.9.8"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -61,6 +61,7 @@ local DEFS = {
     { key = "pot_discount",  label = "Pots: teamwork discount (%)", kind = "num", def = 0, min = 0, max = 50, step = 5 },
     { key = "pot_min",       label = "Pots: open for (min)",       kind = "num", def = 3, min = 1, max = 10, step = 1 },
     { key = "queue_min",     label = "Waiting scares kept (min)",  kind = "num", def = 10, min = 1, max = 120, step = 1 },
+    { key = "email_from",    label = "Email sender (0-9)",         kind = "num", def = 8, min = 0, max = 9, step = 1 },
     { key = "spawn_max",     label = "Max items placed at once",   kind = "num", def = 20, min = 1, max = 50, step = 1 },
     { key = "eyes_power_snd", label = "Scare 36 power-off sound", kind = "tog", def = 1 },
     { key = "items_gone_min", label = "Items vanish after (min) from", kind = "num", def = 5, min = 1, max = 120, step = 1 },
@@ -1273,18 +1274,26 @@ local EMAILS = {
     { "fw: fw: fw:", "it was here before you." },
 }
 local last_email = nil
--- topic/text given = a friend's own email (HauntBot's /haunt-email), same sender and same game call.
-local function fx_email(topic, text)
+-- Sender (1.9.8): the game's email sender is enum_emailChars, 10 fixed names (DisplayNameMap of the enum asset):
+-- 0 Dr_Bao, 1 Prof_Lea, 2 Auto, 3 Dr_Max, 4 Dr_Ken, 5 Dr_Ena, 6 Dr_Ula, 7 Dr_Ler, 8 user, 9 Dr_Noa. Avatars as the game
+-- uses them: Bao = textures/ui/pfp (daynightCycle, drone), Max/Ken/Ena = list_emailCharacters; the rest none.
+-- topic/text given = a friend's own email (HauntBot's /haunt-email); from = sender 0-9 (nil = the menu's default).
+local function fx_email(topic, text, from)
     local lib = StaticFindObject("/Game/main/lib.Default__lib_C")
     if not valid(lib) then return false, "game library not loaded" end
+    from = math.floor(tonumber(from) or S.email_from)
+    if from < 0 or from > 9 then from = 8 end
+    local pfp = ({ [0] = "/Game/textures/ui/pfp.pfp", [3] = "/Game/textures/ui/tex_avaMax.tex_avaMax",   -- no new chunk local (200 limit)
+        [4] = "/Game/textures/ui/tex_avaKen.tex_avaKen", [5] = "/Game/textures/ui/tex_avaEna.tex_avaEna" })[from]
+    pfp = pfp and asset(pfp) or nil
     if topic then
-        lib:addEmail(nil, 8, FText(topic), FText(text or ""), player())
+        lib:addEmail(pfp, from, FText(topic), FText(text or ""), player())
         return true, "email '" .. topic .. "' (a friend's own words)"
     end
     local i
     repeat i = math.random(#EMAILS) until i ~= last_email or #EMAILS == 1
     last_email = i
-    lib:addEmail(nil, 8, FText(EMAILS[i][1]), FText(EMAILS[i][2]), player())
+    lib:addEmail(pfp, from, FText(EMAILS[i][1]), FText(EMAILS[i][2]), player())
     return true, "email '" .. EMAILS[i][1] .. "'"
 end
 
@@ -2077,7 +2086,7 @@ local EFFECTS = {
     power   = { cost = 3, cd = 900, run = function() return fx_power() end },
     throw   = { cost = 2, cd = 600,  run = function() return fx_throw() end },
     knock   = { cost = 1, cd = 300,  run = function(_, fx) return fx_knock(fx) end },
-    email   = { cost = 1, cd = 600, run = function(a) return fx_email(a[1], a[2]) end },
+    email   = { cost = 1, cd = 600, run = function(a) return fx_email(a[1], a[2], a[3]) end },
     hunt    = { cost = 8, cd = 1800, run = function(_, fx) return fx_hunt(fx) end },
     soundboard = { cost = 1, cd = 30, run = function() return fx_remote("soundboard") end },
     voice   = { cost = 2, cd = 120,  run = function() return fx_remote("voice") end },
@@ -2536,7 +2545,7 @@ local function command(line)
                 local t = (h or ""):gsub("[^%x]", ""):gsub("%x%x", function(x) return string.char(tonumber(x, 16)) end)
                 return (t:gsub("%c", " "):gsub("\\n", "\n"))
             end
-            args = { unhex(w[3]):sub(1, 80), unhex(w[4]):sub(1, 1500) }
+            args = { unhex(w[3]):sub(1, 80), unhex(w[4]):sub(1, 1500), tonumber(w[5]) }   -- w[5]: sender 0-9 (1.9.8)
         end
         local ok, msg, code
         -- Asleep, paused or on a screen: a friend's scare waits (user) and plays once that is over. Not sounds a friend

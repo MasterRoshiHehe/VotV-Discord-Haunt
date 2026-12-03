@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.8
+- **Email sender**: `/haunt-email` has a new `from:` option, so the email looks like it comes from one of the game's
+  own senders: Dr_Bao (with his photo), Prof_Lea, Auto, Dr_Max, Dr_Ken, Dr_Ena (with photos), Dr_Ula, Dr_Ler, user
+  or Dr_Noa. The game only has these 10 senders, so other names can't be typed. The default for random scare emails
+  and for emails without `from:` is in Haunt > Haunt: limits > Email sender (user, as before).
+
 ## 1.9.7
 - **Fear pots**: `/haunt-pot` opens a pot for one scare. Friends press **+1 point** to chip in their own fear points,
   and the scare happens as soon as the price is reached. `/haunt-vote` lets friends put points on one of 2 or 3
