@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.15
+- **HauntBot: one command per price.** `/spook` and `/scare` are gone. Now `/spook1` lists every 1-point scare,
+  `/spook2` every 2-point scare, up to `/spook10`, each as a plain list you can scroll (no typing needed), and each
+  command's description says what's in it. `/spook-random` sends a random scare. Delay, player and the waiting list
+  work as before. If the player changes prices in the game, the lists update within a minute.
+- Every PC with HauntBot must update (an old HauntBot puts the old commands back when it starts). Discord may need a
+  restart (Ctrl+R) to show the new commands.
+- The mod only changes its version number.
+
 ## 1.9.14
 - **Six new scare types, 47 to 52** (what they are: docs/SCARES.md, spoilers). On/off and their settings in Haunt >
   Scare types > More scare types > ... > Haunt: scare types 39-46 > Scare types 47-52, scare 42 settings. Test buttons

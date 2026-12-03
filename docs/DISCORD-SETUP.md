@@ -27,9 +27,10 @@ game. Friends need nothing but Discord.
 
 ## Friends
 
-- `/spook type:<scare>` lists the smaller scares, cheapest first; `/scare type:<scare>` lists the big ones that
-  don't fit there (Discord shows at most 25 per list). Typing in either one searches all scares. Or press a button
-  on the panel. Only you see the answer ("Done", "Did not happen: fear
+- One command per price: `/spook1 type:<scare>` lists the scares that cost 1 fear point, `/spook2` the 2-point ones,
+  and so on up to `/spook10` for the most expensive (a price with more than 25 scares gets `/spook2b` and so on).
+  Each command's description shows what's in it. `/spook-random` sends a random scare. Or press a button on the
+  panel. Only you see the answer ("Done", "Did not happen: fear
   budget too low", ...).
 - **Soundboard:** join any voice channel of the server and play a soundboard sound (Discord's stock sounds, the
   server's own, or your other servers' sounds with Nitro). It plays in the player's game from a random spot
@@ -41,7 +42,7 @@ game. Friends need nothing but Discord.
 - `/haunt-email subject:<line> text:<your words>`: the player gets an email in the game's own mail, from no
   sender. Type `
 ` in the text for a new line. Counts as a scare (fear budget, cooldown, can be delayed).
-- **Delay:** add `delay:` to `/spook`, `/scare`, `/voice` or `/haunt-email` (`30s`, `2m`, `1m30s`, up to 10 min) and it happens later instead
+- **Delay:** add `delay:` to any `/spook` command, `/voice` or `/haunt-email` (`30s`, `2m`, `1m30s`, up to 10 min) and it happens later instead
   of right away. The fear budget is checked when it happens. Up to 3 waiting scares per friend; `/haunt-cancel`
   cancels yours; PANIC cancels all. Change the limits with `max_delay=` (seconds, at most 840) and
   `queue_per_friend=` in `haunt_discord.txt`.

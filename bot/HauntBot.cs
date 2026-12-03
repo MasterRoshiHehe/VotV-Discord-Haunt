@@ -1,6 +1,6 @@
 // HauntBot: the optional Discord companion of the Haunt mod for Voices of the Void.
 //
-// What it does: logs in to Discord as YOUR bot, adds the /scare, /voice, /haunt-cancel, /haunt-panel, /haunt-status and /haunt-panic
+// What it does: logs in to Discord as YOUR bot, adds the /spook1../spook10, /voice, /haunt-cancel, /haunt-panel, /haunt-status and /haunt-panic
 // commands to your server, and when a friend with the Haunter role uses them, it appends one line such as
 // "fx flicker from=discord:Bob id=12" to %LOCALAPPDATA%\VotV\haunt_inbox.txt. The Haunt game mod reads that file;
 // the game mod itself has no network code. Replies come from %LOCALAPPDATA%\VotV\haunt_status.txt.
@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.14.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.15.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.14";
+    internal const string Version = "1.9.15";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -116,6 +116,24 @@ static class HauntBot
         return list;
     }
 
+    // 1.9.15 (user): one command per price, /spook1 ... /spook10, each with its scares as a plain list (Discord shows up
+    // to 25 choices per option, so a price with more than 25 scares gets /spook2b, /spook2c ...). Random: /spook-random.
+    static List<KeyValuePair<string, List<string[]>>> Tiers(Dictionary<string, int> p)
+    {
+        var res = new List<KeyValuePair<string, List<string[]>>>();
+        var groups = Scares.Where(s => s[0] != "random")
+            .GroupBy(s => { int c; return p.TryGetValue(s[0], out c) ? c : -1; }).OrderBy(g => g.Key);
+        foreach (var g in groups)
+        {
+            var list = g.OrderBy(s => s[1], StringComparer.OrdinalIgnoreCase).ToList();
+            string name = g.Key >= 0 ? "spook" + g.Key : "spook-other";
+            for (int i = 0; i * 25 < list.Count; i++)
+                res.Add(new KeyValuePair<string, List<string[]>>(name + (i == 0 ? "" : ((char)('a' + i)).ToString()), list.Skip(i * 25).Take(25).ToList()));
+        }
+        return res;
+    }
+    static bool IsSpook(string name) { return name != null && name.StartsWith("spook"); }
+
     static string PriceKey(Dictionary<string, int> p) { return string.Join(",", p.OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value)); }
 
     // Servers whose commands are registered, and the prices they show. Checked once a minute: new prices -> register again.
@@ -142,7 +160,7 @@ static class HauntBot
                 told = f[0] + f[1];
                 if (first) continue;   // HauntBot just started: that one was already sent (or is old)
                 long till; long.TryParse(f[1], out till);
-                string text = "\U0001F3AF **Mission for " + Me + "**: scare them while they " + f[4] + ". Pays **+" + f[2] + "** fear points to the first friend whose scare lands then. Ends <t:" + till + ":R>. Any scare counts (/spook, /scare, the panel).";
+                string text = "\U0001F3AF **Mission for " + Me + "**: scare them while they " + f[4] + ". Pays **+" + f[2] + "** fear points to the first friend whose scare lands then. Ends <t:" + till + ":R>. Any scare counts (/spook1 to /spook10, the panel).";
                 foreach (var u in KvFile(NotifyFile, null, null).Keys)
                 {
                     if (IsMe(u)) continue;
@@ -168,8 +186,8 @@ static class HauntBot
             if (key == registeredPrices) continue;
             List<KeyValuePair<string, string>> gs;
             lock (guildNames) gs = guildNames.ToList();
-            Log("Scare prices changed in the game: updating /scare in " + gs.Count + " server(s).");
-            foreach (var g in gs) try { RegisterCommands(g.Key, g.Value); } catch (Exception e) { Log("Could not update /scare: " + e.Message); }
+            Log("Scare prices changed in the game: updating the /spook commands in " + gs.Count + " server(s).");
+            foreach (var g in gs) try { RegisterCommands(g.Key, g.Value); } catch (Exception e) { Log("Could not update the /spook commands: " + e.Message); }
         }
     }
 
@@ -483,7 +501,7 @@ static class HauntBot
             "\r\nhide_names=" + (HideNames ? 1 : 0) +
             "\r\n# check_updates=1: ask github.com for the newest HauntBot version at start (nothing about you is sent)\r\ncheck_updates=" + (CheckUpdates ? 1 : 0) +
             "\r\n# start_with_game=1: a Windows startup entry starts HauntBot hidden in the tray; it connects only while the game runs\r\nstart_with_game=" + (StartWithGame ? 1 : 0) +
-            "\r\n# several players, one bot: player = this PC's player name (each PC adds its own name to /scare)\r\nplayer=" + PlayerName +
+            "\r\n# several players, one bot: player = this PC's player name (each PC adds its own name to the /spook commands)\r\nplayer=" + PlayerName +
             "\r\n# max_delay: longest delay friends may give a scare, in seconds (at most 840)\r\nmax_delay=" + maxDelay + "\r\nqueue_per_friend=" + perFriend + "\r\n# voice_channel=<channel id>: only soundboard sounds played in that voice channel (empty = any)\r\nvoice_channel=" + voiceChannel + "\r\n");
     }
 
@@ -1087,14 +1105,14 @@ static class HauntBot
         try
         {
             var cmds = Json.DeserializeObject(Http("GET", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", null, true)) as object[];
-            foreach (var c in (cmds ?? new object[0]).OfType<Dictionary<string, object>>().Where(c => Str(c, "name") == "scare"))
+            foreach (var c in (cmds ?? new object[0]).OfType<Dictionary<string, object>>().Where(c => IsSpook(Str(c, "name")) || Str(c, "name") == "scare"))
                 foreach (var o in ((c.ContainsKey("options") ? c["options"] as object[] : null) ?? new object[0]).OfType<Dictionary<string, object>>().Where(o => Str(o, "name") == "player"))
                     foreach (var ch in ((o.ContainsKey("choices") ? o["choices"] as object[] : null) ?? new object[0]).OfType<Dictionary<string, object>>())
                         names.Add(Str(ch, "name"));
         }
         catch (Exception e) { Log("Could not read the player names already in the server: " + e.Message); }
         if (PlayerName != "") names.Insert(0, PlayerName);
-        return names;
+        return names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
     static string[] PlayerList()
     {
@@ -1262,11 +1280,20 @@ static class HauntBot
             priceThread = new Thread(PriceLoop) { IsBackground = true, Name = "scare prices" }; priceThread.Start();
             new Thread(MissionLoop) { IsBackground = true, Name = "missions" }.Start();
         }
-        var cmds = new object[] {
-            new Dictionary<string, object> { { "name", "spook" }, { "description", "Smaller scares, cheapest first (needs the " + roleName + " role)" }, { "type", 1 },
-                { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare (cheapest first, type to search)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } }, multi ? PlayerOption(false, " (empty = the player you picked last time)") : null, DelayOption()) } },
-            new Dictionary<string, object> { { "name", "scare" }, { "description", "The big scares that don't fit in /spook (needs the " + roleName + " role)" }, { "type", 1 },
-                { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare (type to search)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } }, multi ? PlayerOption(false, " (empty = the player you picked last time)") : null, DelayOption()) } },
+        var spooks = new List<object>();
+        foreach (var t in Tiers(prices))
+        {
+            string cost = t.Key.Substring(5).TrimEnd('a', 'b', 'c', 'd', 'e', 'f');
+            string desc = (cost == "-other" ? "Other scares" : cost + " fear point" + (cost == "1" ? "" : "s")) + ": " + string.Join(", ", t.Value.Select(x => x[1]));
+            if (desc.Length > 100) desc = desc.Substring(0, 97) + "...";
+            spooks.Add(new Dictionary<string, object> { { "name", t.Key }, { "description", desc }, { "type", 1 },
+                { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare" }, { "type", 3 }, { "required", true },
+                    { "choices", t.Value.Select(x => (object)new Dictionary<string, object> { { "name", x[1].Length > 100 ? x[1].Substring(0, 100) : x[1] }, { "value", x[0] } }).ToArray() } },
+                    multi ? PlayerOption(false, " (empty = the player you picked last time)") : null, DelayOption()) } });
+        }
+        spooks.Add(new Dictionary<string, object> { { "name", "spook-random" }, { "description", "A random scare that is on (needs the " + roleName + " role)" }, { "type", 1 },
+            { "options", Options(multi ? PlayerOption(false, " (empty = the player you picked last time)") : null, DelayOption()) } });
+        var cmds = spooks.Concat(new object[] {
             new Dictionary<string, object> { { "name", "voice" }, { "description", "Your voice clip plays in the player's game from a random spot (needs the " + roleName + " role)" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "clip" }, { "description", "Audio file (mp3, wav, m4a), first seconds are played" }, { "type", 11 }, { "required", true } }, multi ? PlayerOption(true) : null, DelayOption()) } },
             new Dictionary<string, object> { { "name", "haunt-email" }, { "description", "Send the player an in-game email with your own words (needs the " + roleName + " role)" }, { "type", 1 },
@@ -1291,9 +1318,9 @@ static class HauntBot
             new Dictionary<string, object> { { "name", "haunt-ritual" }, { "description", "Start a ritual: friends press Join within 30 s to unlock one big scare (needs the " + roleName + " role)" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-panel" }, { "description", "Post a button panel for scares in this channel (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-panic" }, { "description", "Stop everything and turn the Haunt mod off (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(false) : null) } },
-        };
+        }).ToArray();
         Http("PUT", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", Json.Serialize(cmds), true);
-        Log("Server '" + gname + "': commands /spook /scare /voice /haunt-email /haunt-cancel /haunt-status /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
+        Log("Server '" + gname + "': commands /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /voice /haunt-email /haunt-cancel /haunt-status /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic ready" + (multi ? " for players " + string.Join(", ", PlayerList()) + " and everyone" : "") + ". " +
             (haunterRole.ContainsKey(gid) ? "'" + roleName + "' role found." : "No role named '" + roleName + "' yet: create it and give it to the friends who may scare you (admins always can)."));
     }
 
@@ -1354,11 +1381,9 @@ static class HauntBot
                 .Where(h => h.n > 0).OrderByDescending(h => h.n).ThenBy(h => h.i).Select(h => h.x).ToList();
             if (q == "")
             {
-                // /spook: Random + the 24 cheapest; /scare: the rest (Discord shows at most 25). Typing searches all of them.
+                // pots and votes: the 25 dearest (Discord shows at most 25). Typing searches all of them.
                 hits.RemoveAll(x => x[0] == "random");
-                if (potCmd) hits = hits.Skip(Math.Max(0, hits.Count - 25)).ToList();   // pots: the 25 dearest
-                else if (Str(data, "name") == "scare") hits = hits.Skip(24).ToList();
-                else { hits = hits.Take(24).ToList(); hits.Insert(0, all.First(x => x[0] == "random")); }
+                hits = hits.Skip(Math.Max(0, hits.Count - 25)).ToList();
             }
             var choices = hits.Take(25).Select(x => (object)new Dictionary<string, object> { { "name", x[1] }, { "value", x[0] } }).ToArray();
             TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 8 }, { "data", new Dictionary<string, object> { { "choices", choices } } } }));
@@ -1377,7 +1402,7 @@ static class HauntBot
         {
             string name = Str(data, "name");
             target = Opt(data, "player");
-            if ((name == "scare" || name == "spook") && PlayerList().Length > 0)
+            if (IsSpook(name) && PlayerList().Length > 0)
             {
                 // every copy sees every command, so each one keeps the same "last player" per friend
                 if (target != null) LastTarget(uid, target);
@@ -1406,9 +1431,9 @@ static class HauntBot
                 return;
             }
             if (name != "haunt-panel" && name != "haunt-cancel" && !ForMe(target)) return;   // another player's command
-            if (name == "scare" || name == "spook")
+            if (IsSpook(name))
             {
-                scare = Opt(data, "type");
+                scare = name == "spook-random" ? "random" : Opt(data, "type");
                 delayText = Opt(data, "delay");
             }
             else if (name == "haunt-email")
@@ -2437,7 +2462,7 @@ class HauntForm : Form
             meBox.Text = HauntBot.PlayerName;
             try { HauntBot.SaveConfig(); } catch { }
             HauntBot.Log(HauntBot.PlayerName == "" ? "Player name cleared." :
-                "Player name '" + HauntBot.PlayerName + "' saved. It is added to the player choices of /scare in your server.");
+                "Player name '" + HauntBot.PlayerName + "' saved. It is added to the player choices of the /spook commands in your server.");
             if (HauntBot.Running) { HauntBot.Stop(); HauntBot.Start(); }
         });
 

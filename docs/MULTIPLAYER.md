@@ -15,12 +15,12 @@ with Haunt **and** HauntBot on his own PC, because scares reach the game through
    already there.
 3. Step 2: **Your name** = your own name. Press **Save**.
 
-Nobody types anyone else's name. Each HauntBot adds its own name to the player choices of `/scare` when it starts
+Nobody types anyone else's name. Each HauntBot adds its own name to the player choices of the `/spook` commands when it starts
 (or when Save is pressed), keeping the names already there.
 
 ## Using it
 
-- `/spook` or `/scare` `type:<scare> player:<name or everyone>`. Leave `player:` out and it goes to the player you
+- `/spook1` ... `/spook10` (one per price) `type:<scare> player:<name or everyone>`. Leave `player:` out and it goes to the player you
   picked last time (HauntBot remembers it per friend, in `hauntbot_targets.txt`). Only that player's game reacts; with *everyone*, every player whose
   HauntBot is running does. Each answer starts with `[name]`.
 - `/haunt-panel player:<name or everyone>` posts a button panel for that player (or for everyone).
