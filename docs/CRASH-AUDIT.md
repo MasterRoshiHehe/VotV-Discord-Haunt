@@ -69,3 +69,15 @@ finish (max 120 s). haunt.log: `stress k/n <id>: ok|refused: ...`, then `stress:
 
 Checked offline (Lua 5.4 with a fake engine): load, eyes (look / never look), level change mid-scare, key polling,
 stress of all 44 tests. Old code reproduced the eyes self-delete loop; new code: 0.
+
+## Sounds left playing (1.9.1)
+
+Cause (chase, scare 29): its moan was played with `PlaySoundAtLocation` every 3-5 s. `zombie_idle_Cue` contains a
+`SoundNodeLooping` (UE4SS object dump + pak), so every moan looped forever with no handle to stop it.
+Fix: looping or long sounds go through `SND.spawn` (SpawnSoundAtLocation, kept in `SND.list`). Chase makes one moan
+that moves with the figure. `big_end` stops + destroys the "big" sounds, `restore_all` (PANIC / mod off) stops all,
+level change drops the list. haunt.log: `sounds: N stopped (<scare> <why>)`.
+Audit of every sound Haunt plays: all cue/wave assets checked for looping nodes, only `zombie_idle_Cue` loops.
+Other sounds: one-shot `play_at`/`play_2d` (end by themselves); ATV second engine (stops itself, now also in
+`SND.list`); interference static (own list, stop + verify); cupboard slam volume (restored); actors' own sounds go
+with the actor (dissolve / destroy in `big_end`).

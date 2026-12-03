@@ -289,6 +289,32 @@ local function play_2d(path, vol)
     gps():PlaySound2D(player(), cue, S.volume * (vol or 1), 1, 0, nil, nil, true)
     return true
 end
+-- Sounds that keep playing (looping cues, followers) are listed here and stopped + destroyed when their scare ends,
+-- on PANIC and on mod off. Never play a looping cue with play_at: PlaySoundAtLocation can't be stopped
+-- (chase's zombie_idle_Cue has a SoundNodeLooping -> moans stuck in the room, 1.9.1).
+local SND = { list = {} }
+function SND.spawn(cue, at, vol, tag)
+    if type(cue) == "string" then cue = asset(cue) end
+    if not valid(cue) then return nil end
+    local cam = camera()
+    local far = cam and dist(cam, at) > 1200
+    local comp = gps():SpawnSoundAtLocation(player(), cue, at, ROT0, S.volume * (vol or 1), 1, 0, asset(far and ATT_FAR or ATT_NEAR), nil, true)
+    if valid(comp) then SND.list[#SND.list + 1] = { comp, tag }; return comp end
+end
+-- tag nil = all. Logs how many were still playing.
+function SND.stop(why, tag)
+    local keep, n = {}, 0
+    for _, e in ipairs(SND.list) do
+        if tag and e[2] ~= tag then keep[#keep + 1] = e
+        elseif valid(e[1]) then
+            n = n + 1
+            pcall(function() e[1]:Stop() end)
+            if valid(e[1]) then pcall(function() e[1]:K2_DestroyComponent(e[1]) end) end
+        end
+    end
+    SND.list = keep
+    log(string.format("sounds: %d stopped (%s)", n, why))
+end
 
 -- name: sound kind (nil = random). dir: test direction (nil = random angle all round, random distance).
 local function fx_sound(name, dir)
@@ -1325,7 +1351,7 @@ end
 big_end = function(why, forget)
     if forget then
         local had = big
-        big = nil; big_token = {}; big_actors = {}; jammed_doors = {}; alarm_lamps = {}
+        big = nil; big_token = {}; big_actors = {}; jammed_doors = {}; alarm_lamps = {}; SND.list = {}
         return had
     end
     if not big and #big_actors == 0 and #jammed_doors == 0 and #alarm_lamps == 0 then return end
@@ -1333,6 +1359,7 @@ big_end = function(why, forget)
     big = nil; big_token = {}
     for _, e in ipairs(big_actors) do big_kill(e) end
     big_actors = {}
+    SND.stop(name .. " " .. why, "big")
     local n = 0
     for _, d in ipairs(jammed_doors) do if valid(d) and d.jammed then pcall(function() d.jammed = false end); n = n + 1 end end
     jammed_doors = {}
@@ -1442,7 +1469,7 @@ fx_chase = function(fixed)
         pcall(function() ksl():K2_ClearAndInvalidateTimerHandle(a, a.timerhandle_attack) end)
         big_actors[#big_actors + 1] = { a = a, kill = function(x) x:dissolve() end }
         log(string.format("chase: it spawned %.1f m away, walking in", r))
-        local t, moan = 0, 2
+        local t, moan = 0, nil   -- one looping moan that walks with it (the cue paces itself)
         local function tick()
             if not valid(a) or a.dissolved then big_end("it dissolved by itself"); return end
             t = t + 0.1
@@ -1450,7 +1477,8 @@ fx_chase = function(fixed)
             if not cam then big_end("no camera"); return end
             local l = loc(a)
             local d = hdist(cam, l)
-            if t >= moan then moan = t + rnd(3, 5); play_at(MOAN, l, 1.2) end
+            if valid(moan) then pcall(function() moan:K2_SetWorldLocation(l, false, {}, true) end)
+            elseif t >= 2 and not moan then moan = SND.spawn(MOAN, l, 1.2, "big") or false end
             if d <= 230 then
                 pcall(function() a:dissolve() end)
                 fx_sting()
@@ -1950,6 +1978,7 @@ function fx_atv_engine(fixed)
     end
     local comp = gps():SpawnSoundAtLocation(player(), snd, behind(), ROT0, S.volume * 0.45, rnd(0.85, 0.95), 0, asset(ATT_FAR), nil, true)
     if not valid(comp) then return false, "could not start the sound" end
+    SND.list[#SND.list + 1] = { comp, "atv" }   -- PANIC / mod off stop it too
     local t0 = os.clock()
     local function follow()
         if not valid(comp) then return end
@@ -2147,6 +2176,7 @@ local function restore_all(why)
     cup_restore(why)
     on_restore(why)
     big_end(why)
+    SND.stop(why)
 end
 
 local stress_gen = 0   -- bumped by PANIC / level change: a running stress test stops

@@ -1,6 +1,8 @@
 # Changelog
 
 ## 1.9.1 (next patch, not released yet)
+- Scare 29: its moan no longer stays stuck in the room after it ends. The moan now walks with it and stops when it
+  ends (also on PANIC / mod off). All other scares checked: no other sound could stay.
 - HauntBot: **Bug report** button. Saves one text file on the desktop to send when something is wrong (logs, versions,
   crash records; nothing uploaded). After a game crash HauntBot points at it.
 - HauntBot: the token box no longer looks empty at start (the token was saved all along); it says it is saved.
