@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.3.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.2";
+    internal const string Version = "1.9.3";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -1242,7 +1242,7 @@ static class HauntBot
         return (ok ? "Done: " : "Did not happen: ") + msg + "." + budget;
     }
 
-    static string StatusText()
+    internal static string StatusText()
     {
         long age;
         var m = ReadStatus(out age);
@@ -1689,7 +1689,8 @@ class HauntForm : Form
         updText.Visible = false;
         btnUpd = B(this, "Update now", 572, 474, 212, Color.FromArgb(80, 230, 110), (s, e) => DoUpdate());
         btnUpd.Visible = false;
-        B(this, "Bug report", 572, 508, 212, Purple, (s, e) =>
+        B(this, "Live status", 680, 508, 104, Purple, (s, e) => ShowLive());
+        B(this, "Bug report", 572, 508, 104, Purple, (s, e) =>
         {
             try { string f = BugReport.Write(); HauntBot.Log("Bug report saved on your desktop: " + Path.GetFileName(f) + ". Send that file to the Haunt mod's author."); System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + f + "\""); }
             catch (Exception x) { HauntBot.Log("Could not write the bug report: " + x.Message); }
@@ -1807,6 +1808,21 @@ class HauntForm : Form
         });
     }
 
+    // "Live status": the same text as /haunt-status (Haunt on/off, fear budget, cooldowns) for this PC's game, every second.
+    Form live;
+    void ShowLive()
+    {
+        if (live != null && !live.IsDisposed) { live.Activate(); return; }
+        live = new Form { Text = "Haunt live status", ClientSize = new Size(420, 360), BackColor = Bg, Icon = Icon, StartPosition = FormStartPosition.CenterParent };
+        var box = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = CText, BorderStyle = BorderStyle.None, Font = new Font("Consolas", 10) };
+        live.Controls.Add(box);
+        var t = new System.Windows.Forms.Timer { Interval = 1000 };
+        Action upd = () => { string q = HauntBot.QueueText(); box.Text = (HauntBot.StatusText() + (string.IsNullOrEmpty(q) ? "" : Environment.NewLine + q)).Replace("\n", Environment.NewLine).Replace("\r\r", "\r"); };
+        t.Tick += (s, e) => upd();
+        live.FormClosed += (s, e) => t.Dispose();
+        upd(); t.Start();
+        live.Show(this);
+    }
     void ShowState(string st)
     {
         status.Text = st;

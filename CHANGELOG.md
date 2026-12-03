@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.3
+- HauntBot: **Live status** button. A small window shows what /haunt-status shows (Haunt on/off, fear budget, every
+  cooldown counting down, waiting scares) for the game on this PC, updated every second. Discord commands work as before.
+
 ## 1.9.2
 - Scare 26 also uses a tap or shower right next to you (it needed one at least 3 m away, so a friend next to a
   shower got "Did not happen").
