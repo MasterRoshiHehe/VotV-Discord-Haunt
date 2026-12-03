@@ -23,6 +23,8 @@ times. Every scare is time-limited, never hurts you, never touches story events 
   sent), and only when you press *Update now* and say Yes does it download the new version from this project's
   GitHub releases, check its SHA-256, and restart. Its whole source is
   one file, `bot/HauntBot.cs`, and it is built with the C# compiler that comes with Windows.
+  Its *Live status* window only reads `haunt_status.txt` on your own PC (no token in it); it opens no connection,
+  no port and no web page.
 - **Your bot token stays on your PC**, in `%LOCALAPPDATA%\VotV\haunt_discord.txt`. It is never logged, never
   uploaded anywhere except to Discord when the bot logs in, and never part of this repository or a release. The one
   exception is your choice: to haunt several players with one bot, you give the token to those friends
