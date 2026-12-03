@@ -1,12 +1,20 @@
 # Changelog
 
 ## 1.9.1 (next patch, not released yet)
+- HauntBot: **Bug report** button. Saves one text file on the desktop to send when something is wrong (logs, versions,
+  crash records; nothing uploaded). After a game crash HauntBot points at it.
 - Scare 42 cooldown 20 minutes (was 1 hour).
 - Scare 36: the flashlight switches itself off while it runs (flat and VR).
 - HauntBot has the Haunter logo as its icon and in its window (fan art, credited in README).
 - /haunt-status lists every scare on cooldown with its time left, soonest first.
 - Cupboard scares pick the closest cupboards/lockers/fridge doors first (were random within 15 m).
 - Crash fix ("PANIC: unprotected error in call to Lua API"): all of Haunt's timers now run from one loop on the game's own thread. Before, some ran on a second thread at the same time, which could break UE4SS's Lua state and crash the game.
+- Crash audit of every scare (docs/CRASH-AUDIT.md):
+  - Scare 36 crash fix: the game's own eyes delete themselves 1.5 s after appearing when close; Haunt respawned them over and over. They now stay until the scare ends.
+  - The F7 menu keys are read on the game's own thread (before, every F7, arrow or Enter press ran Haunt code on a second thread, the same kind of fault as the friend's crash).
+  - Big scares can no longer stay "running" forever (no camera, or an error while starting) and block all other big scares.
+  - Loading another save or going to the main menu drops everything Haunt was doing in the old level.
+  - Flat menu (F7): two stress-test rows that run every scare one by one.
 - HauntBot: after saving your name (or any restart of the connection) the bot was connected to Discord twice, so every scare ran twice: the first took the points, the friend saw the second's cooldown refusal. Fixed.
 
 ## 1.9.0

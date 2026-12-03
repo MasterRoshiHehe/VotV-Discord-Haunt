@@ -54,6 +54,13 @@ game. Friends need nothing but Discord.
 - To remove the bot for good: Developer Portal > your app > delete it. Delete
   `%LOCALAPPDATA%\VotV\haunt_discord.txt`.
 
+## Something is wrong or the game crashed
+
+Press **Bug report** in the HauntBot window. It saves `Haunt-bugreport-<date>.txt` on your desktop with versions,
+settings, the last lines of the Haunt and HauntBot logs, UE4SS errors and Windows' crash records for the game. Your
+Windows user name and anything that looks like a token are masked; the bot token is never read. Nothing is uploaded:
+send the file to whoever runs the mod for you.
+
 ## Live voice (not possible yet)
 
 Discord encrypts every voice call end to end (DAVE, required since March 2026), so a small bot like HauntBot can't

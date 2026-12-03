@@ -37,7 +37,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    const string Version = "1.9.0";
+    internal const string Version = "1.9.0";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -1687,11 +1687,17 @@ class HauntForm : Form
         updText.Visible = false;
         btnUpd = B(this, "Update now", 572, 474, 212, Color.FromArgb(80, 230, 110), (s, e) => DoUpdate());
         btnUpd.Visible = false;
-        logBox = new TextBox { Left = 16, Top = 562, Width = 768, Height = 124, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = Ecto, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9) };
+        B(this, "Bug report", 572, 508, 212, Purple, (s, e) =>
+        {
+            try { string f = BugReport.Write(); HauntBot.Log("Bug report saved on your desktop: " + Path.GetFileName(f) + ". Send that file to the Haunt mod's author."); System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + f + "\""); }
+            catch (Exception x) { HauntBot.Log("Could not write the bug report: " + x.Message); }
+        });
+        logBox =new TextBox { Left = 16, Top = 562, Width = 768, Height = 124, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = Ecto, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9) };
         Controls.Add(logBox);
         L(this, "HauntBot " + "connects only to Discord (and github.com if updates are ticked), only while it runs. Logo: Haunter fan art by u/shadknight20 (reddit.com/user/shadknight20).", 16, 694, 770, 18, Color.FromArgb(110, 95, 130), F(8, FontStyle.Regular));
 
         HauntBot.LogLine += AddLog;
+        System.Threading.Tasks.Task.Run(() => BugReport.Hint());
         HauntBot.StateChanged += st => Ui(() => ShowState(st));
         ShowState(HauntBot.HasToken ? "Starting..." : "Not connected: save your token first (step 1)");
 
@@ -1703,7 +1709,8 @@ class HauntForm : Form
         };
         flicker.Start();
         poll = new System.Windows.Forms.Timer { Interval = 1000 };
-        poll.Tick += (s, e) => { RefreshGame(); waiting.Text = HauntBot.QueueText(); };
+        int polls = 0;
+        poll.Tick += (s, e) => { RefreshGame(); waiting.Text = HauntBot.QueueText(); if (polls++ % 30 == 0) BugReport.RememberGame(); };
         poll.Start();
         RefreshGame();
         FormClosing += (s, e) => { HauntBot.LogLine -= AddLog; HauntBot.Stop(); };
@@ -1848,5 +1855,120 @@ class HauntForm : Form
         chkMute.Checked = mute != "0";
         settingChecks = false;
         btnInvite.Enabled = HauntBot.InviteUrl() != null;
+    }
+}
+
+// "Bug report" button: one text file on the desktop that the player sends to the mod's author. Local only, nothing is
+// uploaded. Never reads haunt_discord.txt (the bot token); the Windows user name and anything token-like are masked.
+static class BugReport
+{
+    static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VotV");
+    static readonly string GameFile = Path.Combine(Dir, "hauntbot_gamedir.txt");   // where the game ran last (for UE4SS.log)
+
+    public static void RememberGame()
+    {
+        try
+        {
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName("VotV-Win64-Shipping"))
+            {
+                string d = Path.GetDirectoryName(p.MainModule.FileName);
+                if (!File.Exists(GameFile) || File.ReadAllText(GameFile).Trim() != d) File.WriteAllText(GameFile, d);
+                return;
+            }
+        }
+        catch { }
+    }
+
+    static string GameDir()
+    {
+        RememberGame();
+        try { return File.ReadAllText(GameFile).Trim(); } catch { return null; }
+    }
+
+    // Windows' own "Application Error" entries for the game (what Event Viewer shows), newest first.
+    static List<string> Crashes(double hours)
+    {
+        var list = new List<string>();
+        try
+        {
+            using (var log = new System.Diagnostics.EventLog("Application"))
+            {
+                var en = log.Entries;
+                var since = DateTime.Now.AddHours(-hours);
+                for (int i = en.Count - 1; i >= 0 && list.Count < 5; i--)
+                {
+                    var e = en[i];
+                    if (e.TimeGenerated < since) break;
+                    if (e.Source == "Application Error" && e.Message.Contains("VotV-Win64-Shipping"))
+                        list.Add(e.TimeGenerated.ToString("yyyy-MM-dd HH:mm:ss") + "  " + string.Join(" | ", e.Message.Split('\n').Take(5).Select(l => l.Trim())));
+                }
+            }
+        }
+        catch { }
+        return list;
+    }
+
+    static string[] Lines(string path)
+    {
+        try
+        {
+            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var r = new StreamReader(f, Encoding.UTF8)) return r.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
+        }
+        catch { return null; }
+    }
+
+    static void Section(StringBuilder sb, string title, IEnumerable<string> lines)
+    {
+        sb.AppendLine().AppendLine("== " + title);
+        if (lines == null) { sb.AppendLine("(not found)"); return; }
+        foreach (var l in lines) sb.AppendLine(l);
+    }
+
+    static string Mask(string text)
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (home.Length > 3) text = text.Replace(home, "%USERPROFILE%");
+        string user = Environment.UserName;
+        if (user.Length >= 3) text = System.Text.RegularExpressions.Regex.Replace(text, System.Text.RegularExpressions.Regex.Escape(user), "<user>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return System.Text.RegularExpressions.Regex.Replace(text, @"[A-Za-z0-9_-]{23,28}\.[A-Za-z0-9_-]{6,7}\.[A-Za-z0-9_-]{27,40}", "<token removed>");
+    }
+
+    public static string Write()
+    {
+        var sb = new StringBuilder();
+        string game = GameDir();
+        int bots = 0; bool running = false;
+        try { bots = System.Diagnostics.Process.GetProcessesByName("HauntBot").Length; running = System.Diagnostics.Process.GetProcessesByName("VotV-Win64-Shipping").Length > 0; } catch { }
+        sb.AppendLine("Haunt bug report, " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+        sb.AppendLine("HauntBot " + HauntBot.Version + ", player name '" + HauntBot.PlayerName + "', HauntBot.exe running: " + bots + ", game running now: " + (running ? "yes" : "no"));
+        sb.AppendLine("Windows " + Environment.OSVersion.Version + ", .NET " + Environment.Version + ", game folder: " + (game ?? "unknown (start the game once while HauntBot runs)"));
+        Section(sb, "Game crashes Windows recorded (last 3 days)", Crashes(72));
+        Section(sb, "haunt_status.txt (the game mod's state)", Lines(Path.Combine(Dir, "haunt_status.txt")));
+        Section(sb, "haunt_settings.txt", Lines(Path.Combine(Dir, "haunt_settings.txt")));
+        var hl = Lines(Path.Combine(Dir, "haunt.log"));
+        Section(sb, "haunt.log (last 150 lines)", hl == null ? null : hl.Skip(Math.Max(0, hl.Length - 150)));
+        var bl = Lines(Path.Combine(Dir, "hauntbot.log"));
+        Section(sb, "hauntbot.log (last 150 lines)", bl == null ? null : bl.Skip(Math.Max(0, bl.Length - 150)));
+        var ul = game == null ? null : Lines(Path.Combine(game, "UE4SS.log"));
+        var rx = new System.Text.RegularExpressions.Regex(@"(?i)error|panic|exception|fatal|UE4SS - v|Loading mods from|Starting Lua mod|Mod '|Loading mod:");
+        Section(sb, "UE4SS.log: version, mods, errors", ul == null ? null : ul.Where(l => rx.IsMatch(l)).Take(200));
+        Section(sb, "UE4SS.log (last 40 lines)", ul == null ? null : ul.Skip(Math.Max(0, ul.Length - 40)));
+        string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Haunt-bugreport-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".txt");
+        File.WriteAllText(file, Mask(sb.ToString()), Encoding.UTF8);
+        return file;
+    }
+
+    // At start: a game crash in the last 12 h, or errors in the game mod's log, get one line pointing at the button.
+    public static void Hint()
+    {
+        try
+        {
+            var c = Crashes(12);
+            if (c.Count > 0) { HauntBot.Log("The game crashed at " + c[0].Substring(11, 5) + ". If that keeps happening, press Bug report and send the file it makes."); return; }
+            var hl = Lines(Path.Combine(Dir, "haunt.log"));
+            if (hl != null && hl.Skip(Math.Max(0, hl.Length - 300)).Any(l => l.Contains(" ERROR") || l.Contains("PANIC"))) HauntBot.Log("The Haunt mod logged an error. If something isn't working, press Bug report and send the file it makes.");
+        }
+        catch { }
     }
 }
