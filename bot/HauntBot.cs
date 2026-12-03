@@ -1238,6 +1238,7 @@ static class HauntBot
         bool ok = r.StartsWith("1 ");
         string msg = r.Length > 2 ? r.Substring(2) : "";
         string budget = m.ContainsKey("budget") ? " Fear budget now " + m["budget"] + "/" + (m.ContainsKey("budget_max") ? m["budget_max"] : "?") + "." : "";
+        if (r.StartsWith("2 ")) return "Waiting: " + (msg.StartsWith("waiting: ") ? msg.Substring(9) : msg) + "." + budget;   // 1.9.1: asleep/paused, plays later
         return (ok ? "Done: " : "Did not happen: ") + msg + "." + budget;
     }
 

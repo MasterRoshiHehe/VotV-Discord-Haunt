@@ -54,6 +54,9 @@ local DEFS = {
     { key = "quiet_min",     label = "Quiet debt after (min), 0=off", kind = "num", def = 60, min = 0, max = 240, step = 10 },
     { key = "quiet_extra",   label = "Quiet debt extra points",    kind = "num", def = 4,  min = 1, max = 20, step = 1 },
     { key = "per_minute",    label = "Max scares per minute",      kind = "num", def = 6,  min = 1, max = 20, step = 1 },
+    { key = "queue_on",      label = "Scares wait while asleep/paused", kind = "tog", def = 1 },
+    { key = "queue_max",     label = "Waiting scares at most",     kind = "num", def = 5,  min = 1, max = 20, step = 1 },
+    { key = "queue_min",     label = "Waiting scares kept (min)",  kind = "num", def = 10, min = 1, max = 120, step = 1 },
     { key = "spawn_max",     label = "Max items placed at once",   kind = "num", def = 20, min = 1, max = 50, step = 1 },
     { key = "items_gone_min", label = "Items vanish after (min) from", kind = "num", def = 5, min = 1, max = 120, step = 1 },
     { key = "items_gone_max", label = "Items vanish after (min) to, 0=stay", kind = "num", def = 60, min = 0, max = 240, step = 5 },
@@ -2269,7 +2272,10 @@ end
 
 -- Inbox commands: "test <id>", "panic", "reload", "fx <scare> [args...] [from=<who>] [id=<n>]"
 -- (from=discord:<name> for Discord; id = the companion's request number, its result goes into haunt_status.txt)
-local results = {}   -- last 20 "result=id ok message" / "place=id X Y Z" lines for the companion
+local results = {}   -- last 20 "result=id ok message" / "place=id X Y Z" lines for the companion (ok 2 = waiting)
+-- Friends' scares that came while the player slept, paused or used a screen (blocked() reasons); played by the loop.
+local HELD = { list = {}, next_at = 0, WHY = { ["game is paused"] = true, ["player is asleep"] = true,
+    ["player is dreaming"] = true, ["player is using a screen (terminal, keypad, mini game)"] = true } }
 local function command(line)
     local w = {}
     for x in line:gmatch("%S+") do w[#w + 1] = x end
@@ -2294,13 +2300,23 @@ local function command(line)
             end
             args = { unhex(w[3]):sub(1, 80), unhex(w[4]):sub(1, 1500) }
         end
-        local ok, msg
-        if name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from) end
+        local ok, msg, code
+        -- Asleep, paused or on a screen: a friend's scare waits (user) and plays once that is over. Not sounds a friend
+        -- plays live (soundboard, voice: HauntBot plays those right away).
+        local why = blocked()
+        local wait = S.queue_on ~= 0 and from:find("^discord") and HELD.WHY[why] and name ~= "soundboard" and name ~= "voice"
+        if wait and #HELD.list < S.queue_max then
+            HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, t = os.time() }
+            ok, code = true, 2
+            msg = string.format("waiting: %s, it plays when that is over (%d waiting, kept %d min, fear budget is checked then)", why, #HELD.list, S.queue_min)
+            log("queued " .. name .. " from " .. from .. ": " .. why .. " (" .. #HELD.list .. " waiting)")
+        elseif wait then ok, msg = false, why .. ", and already " .. #HELD.list .. " scares are waiting (max " .. S.queue_max .. ")"
+        elseif name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from) end
         if rid and ok and last_place and (name == "soundboard" or name == "voice") then
             results[#results + 1] = string.format("place=%s %.0f %.0f %.0f", rid, last_place.X, last_place.Y, last_place.Z)
         end
         if rid then
-            results[#results + 1] = string.format("result=%s %d %s", rid, ok and 1 or 0, (tostring(msg or ""):gsub("[\r\n]", " ")))
+            results[#results + 1] = string.format("result=%s %d %s", rid, code or (ok and 1 or 0), (tostring(msg or ""):gsub("[\r\n]", " ")))
             while #results > 20 do table.remove(results, 1) end
         end
     else log("ignored inbox line: " .. line) end
@@ -2517,6 +2533,20 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             end
             if S.enabled == 0 and was_enabled then restore_all("Haunt mod turned off") end
             was_enabled = S.enabled ~= 0
+            -- waiting scares: oldest first, one at a time, 5-10 s apart once the player is back (awake, unpaused)
+            if S.enabled == 0 and #HELD.list > 0 then log("Haunt is off: " .. #HELD.list .. " waiting scare(s) dropped"); HELD.list = {} end
+            if #HELD.list > 0 and os.time() >= HELD.next_at and not blocked() then
+                local h = table.remove(HELD.list, 1)
+                local age = os.time() - h.t
+                if age > S.queue_min * 60 then
+                    log(string.format("dropped waiting %s from %s: it waited %d min (keep for %d min)", h.name, h.from, math.floor(age / 60), S.queue_min))
+                else
+                    local ok, msg
+                    if h.name == "random" then ok, msg = random_scare(h.from) else ok, msg = run_effect(h.name, h.args, h.from) end
+                    log(string.format("waited %d s, then %s: %s", age, ok and "played" or "not played", tostring(msg)))
+                    HELD.next_at = os.time() + math.random(5, 10)
+                end
+            end
             if S.random ~= 0 and S.enabled ~= 0 then
                 local now = os.time()
                 if not next_random then next_random = now + math.floor(S.random_min * 60 * (0.5 + math.random())) end
