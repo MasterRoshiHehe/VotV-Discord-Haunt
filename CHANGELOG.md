@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.24
+- Fix: scares 47 to 60 (the doll in the vent, the watcher, the lurker and the rest added since 1.9.14) all failed
+  with "Did not happen: error". The mod handed them four of its helpers (line checks, indoors check, spawning
+  the figure) from a place where they didn't exist. The same fix makes the five missions that check indoors or outside
+  (outside at night or day, looking up at the sky, indoors at night, the email one) count again. No fear points were ever taken for these.
+- If a scare ever fails because of a bug again, the friend now sees the reason in Discord instead of just "error".
+- Update the mod only.
+
 ## 1.9.23
 - HauntBot's *Player board* now shows the same lines as `/haunt-status` in Discord: whether your first scare of
   today is free, your streak, the teamwork bonus and the PANIC refund (the same text, from the same code).

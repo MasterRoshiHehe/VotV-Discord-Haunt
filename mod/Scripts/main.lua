@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.23"
+local VERSION = "haunt 1.9.24"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -1396,6 +1396,8 @@ FXF.false_hunt = function(fixed) local ok, m = hunt_run(fixed, true); return ok,
 -------------------------------------------------------------------------------- big scares 29-38 (1.8.0, docs/HUNT-RESEARCH.md, spoilers)
 -- One big scare at a time (`big`). Everything they spawn, jam or switch is listed and put back by big_end()
 -- (normal end, PANIC, mod off). None of them damages the player or moves the camera.
+-- 1.9.24: also exported for more.lua (scares 47-60 got nil for these four since 1.9.14: "error" on every try)
+local trace, indoors, spawn_facing, figure_setup
 local big_end, big_running, fx_chase, fx_lockdown, fx_storm, fx_dont_look, fx_mannequin, fx_ceiling, fx_eyes, fx_presence, fx_fog_hunt   -- exported from the block below (Lua allows only 200 locals in the main chunk)
 do
 local CORPSE = "/Game/objects/npc/npc_insanity_corpse.npc_insanity_corpse_C"
@@ -1417,7 +1419,7 @@ local alarm_lamps = {}   -- { lamp, was_active }
 local function dnc() local g = gamemode(); if g and valid(g.daynightCycle) then return g.daynightCycle end end
 local function view_off(cam, yaw, l) return math.abs(((math.deg(math.atan(l.Y - cam.Y, l.X - cam.X)) - yaw + 540) % 360) - 180) end
 local function hdist(a, b) local dx, dy = a.X - b.X, a.Y - b.Y; return math.sqrt(dx * dx + dy * dy) end
-local function trace(a, b)
+trace = function(a, b)
     local hit = {}
     local ok, blk = pcall(function() return ksl():LineTraceSingle(player(), a, b, 0, false, {}, 0, hit, true, C0, C0, 0) end)
     return ok and blk, hit.Location
@@ -1471,13 +1473,13 @@ local function heartbeat(T, from_beat, to_beat)
         beat = math.max(to_beat or 0.45, beat * 0.93); bt = bt + beat
     end
 end
-local function figure_setup(a, stay_when_seen)
+figure_setup = function(a, stay_when_seen)
     a.disappearBelowTier = 0; a.spawnPlayerFocusOnDissolve = false; a.scarePlayerOnDissolve = false
     a.randomMove = false
     if stay_when_seen then a.dissolveInView = false; a.dissolveDistance = 0 end
 end
 -- Spawn a class at a world point facing the player. setup(a) runs before FinishSpawning.
-local function spawn_facing(path, at, setup)
+spawn_facing = function(path, at, setup)
     local cls = asset(path)
     if not cls then return nil, "class not found: " .. path end
     local cam = camera()
@@ -1761,7 +1763,7 @@ end
 -- 35 In the ceiling: only indoors (a ceiling within 6 m above and walls on 3 of 4 sides within 12 m). Vent crawling
 -- steps (the game's footstepVent_Cue, as its ventCrawler event uses; that actor itself is a story event and never
 -- spawned) move along the ceiling to above the player's head, silence, metal breaks with sparks, an item drops.
-local function indoors()
+indoors = function()
     local cam = camera()
     if not cam then return false end
     local up, hl = trace(cam, { X = cam.X, Y = cam.Y, Z = cam.Z + 600 })
@@ -2576,7 +2578,8 @@ local function run_effect(name, args, source, payers)
     if not ok then
         status = name .. " failed (see haunt.log)"; log("ERROR in " .. name .. ": " .. tostring(done))
         if big_running() == name then pcall(big_end, "error") end
-        return false, "error"
+        -- the friend sees the reason (without the file path), the player's haunt.log has all of it
+        return false, "a bug in the Haunt mod (" .. tostring(done):gsub("^.-:%d+: ", ""):sub(1, 120) .. "), please send haunt.log to the player"
     end
     if not done then status = name .. ": " .. msg; log("could not do " .. name .. " (" .. source .. "): " .. msg); return false, msg end
     if not test then
