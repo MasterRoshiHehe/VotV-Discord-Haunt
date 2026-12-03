@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.18"
+local VERSION = "haunt 1.9.19"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -192,13 +192,21 @@ end
 
 -------------------------------------------------------------------------------- game objects
 local function valid(o) return o ~= nil and type(o) == "userdata" and o.IsValid ~= nil and o:IsValid() end
+-- Level-placed classes (never spawned while playing): the scan result is kept until a level change (forget_world
+-- empties SCAN) or 10 min. 1.9.19: each scan costs 8-12 ms whatever the count (haunt.log 2026-12-03: door_C 57 objects
+-- 12 ms, d_window_C 1 object 8 ms; one loud knock = 3 scans = 28 ms in one frame). Callers check valid() per object.
+local SCAN, SCAN_KEEP = {}, { trigger_lightRoot_C = true, door_C = true, baseWindow_C = true, d_window_C = true,
+    lightswitch_C = true, alarmLamp_C = true }
 do  -- hitch hunt (1.9.1): every engine-wide object scan over 4 ms is logged with its time and count (also interference.lua)
     local engine_find_all = FindAllOf
     FindAllOf = function(cls)
+        local c = SCAN[cls]
+        if c and os.clock() - c.t < 600 then return c.r end
         local t0 = os.clock()
         local r = engine_find_all(cls)
         local ms = (os.clock() - t0) * 1000
-        if ms > 4 then log(string.format("slow scan: %s, %d objects, %.0f ms", tostring(cls), r and #r or 0, ms)) end
+        if ms > 4 then log(string.format("slow scan: %s, %d objects, %.0f ms%s", tostring(cls), r and #r or 0, ms, SCAN_KEEP[cls] and " (kept until level change)" or "")) end
+        if SCAN_KEEP[cls] and r then SCAN[cls] = { t = os.clock(), r = r } end
         return r
     end
 end
@@ -1230,6 +1238,10 @@ local function spawn_npc(path, near_m, far_m, ang_fixed, quiet)
         -- seen within dissolveDistance (10 m) or it walks up to the player. No camera yank (spawnPlayerFocusOnDissolve,
         -- bad in VR) and no sanity loss on dissolve (scarePlayerOnDissolve): Haunt plays its own sting instead.
         pcall(function() a.disappearBelowTier = 0; a.spawnPlayerFocusOnDissolve = false; a.scarePlayerOnDissolve = false end)
+        -- 1.9.19: genericFigure defaults randomMove = True: BeginPlay MoveTo(player, 200) and its OnFail / OnSuccess
+        -- call dissolve() (0275/029F). No path = gone at once (haunt.log 03:39:54: 14 m away, behind the player,
+        -- "figure dissolved after 0.5 s"). Scare 5 is a figure that stands and watches (SCARES.md), like Kel (False).
+        pcall(function() a.randomMove = false end)
     end
     if valid(a) then gps():FinishSpawningActor(a, tr) end
     if valid(a) and path == GHOST then
@@ -2101,7 +2113,7 @@ FXF.asmongold = function(fixed)
 end
 
 if INTERF then
-    INTERF.init({ S = S, base = base, log = log, after = after, valid = valid, asset = asset, gps = gps, ksl = ksl,
+    INTERF.init({ S = S, base = base, log = log, after = after, valid = valid, asset = asset, gps = gps, ksl = ksl, first = first,
         player = player, blocked = blocked, save = save_settings, sting = function() return fx_sting() end })
 end
 if MORE then
@@ -3025,6 +3037,7 @@ local function forget_world(why)
     lights_busy, power_busy, flash_busy, trip_busy = nil, nil, nil, false
     cup_gen = cup_gen + 1; cup_loud = {}; turned_on = {}; spawned = {}
     stress_gen = stress_gen + 1
+    SCAN = {}
     log(string.format("level changed (%s): %d pending timer(s) dropped, big scare %s forgotten, nothing in the new level touched", why, n, tostring(b or "none")))
 end
 LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (see after())
@@ -3034,7 +3047,11 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             local ga = g and g:GetAddress() or nil
             if ga then
                 if world.addr and ga ~= world.addr then forget_world("another level loaded") end
+                if ga ~= world.addr then world.warm = -40 end   -- level scans warmed 20 s after it loads, one per tick
                 world.addr, world.gone = ga, 0
+                world.warm = world.warm + 1
+                local wc = ({ "trigger_lightRoot_C", "door_C", "lightswitch_C", "baseWindow_C", "d_window_C", "alarmLamp_C" })[world.warm]
+                if wc and world.warm >= 1 then FindAllOf(wc) end
             elseif world.addr then
                 world.gone = world.gone + 1
                 if world.gone >= 2 then forget_world("left the level"); world.addr = nil end

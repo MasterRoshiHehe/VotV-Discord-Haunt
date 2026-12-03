@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.19
+- Fix: the shadow figure (scare 5) and the HUNT's figure no longer vanish the moment they appear. The game made them
+  walk to the player and dissolve when no path was found; now they stand and watch, as intended.
+- Smoother scare starts: Haunt remembers where the level's lights, doors, windows, switches and alarm lamps are
+  (looked up once, about 20 s after a save loads) instead of searching the whole game for them at every scare. A loud
+  knock used to cost about 28 ms in one frame, a HUNT or chase about 10 ms.
+- Scare 42: no longer searches the whole game 10 times a second while it stands there, and its colour maps load
+  over the next 0.2 s instead of in the frame it appears (it is out of view then). haunt.log shows how long each took.
+- Update the mod only.
+
 ## 1.9.18
 - Fix: the mission "have had no scare for 10 min" could never be done (the scare that should count reset the clock
   before the check).

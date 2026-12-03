@@ -67,7 +67,7 @@ local function yaw_quat(deg) local h = math.rad(deg) / 2; return { X = 0, Y = 0,
 
 -- Camera position, yaw and pitch (PlayerCameraManager, as main.lua's camera()).
 local function view()
-    local pc = FindFirstOf("PlayerController")
+    local pc = H.first("PlayerController")   -- 1.9.19: kept by main.lua; FindFirstOf walks every object, 10x/s here
     if not H.valid(pc) then return nil end
     local cm = pc.PlayerCameraManager
     if not H.valid(cm) then return nil end
@@ -225,29 +225,34 @@ local function spawn_runtime_model(tr)
     end)
     if not ok or not H.valid(comp) then pcall(function() a:K2_DestroyActor() end); return nil, "AddComponentByClass failed: " .. tostring(e) end
     pcall(function() comp:SetCollisionEnabled(0) end)
-    local made = 0
+    local made, t0 = 0, os.clock()
     for i, sec in ipairs(data) do
         local ok2, e2 = pcall(function() comp:CreateMeshSection_LinearColor(i - 1, sec.V, sec.t, sec.N, sec.U, {}, {}, {}, {}, {}, false) end)
         if ok2 then made = made + 1 else log("mesh section " .. sec.part .. " failed: " .. tostring(e2)) end
     end
+    local mesh_ms = (os.clock() - t0) * 1000
     if made == 0 then pcall(function() a:K2_DestroyActor() end); return nil, "no mesh section could be made" end
-    -- colours: the game's printed-object material with the model's own colour map in its "tex" slot
+    -- colours: the game's printed-object material with the model's own colour map in its "tex" slot. 1.9.19: one map per
+    -- 0.1 s timer step, not all in the spawn frame (PNG decode 0.4 + 1 MB, the figure stands out of view meanwhile).
     local base = H.asset(PRINT_MAT)
     local krl = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
-    local tex_ok = 0
     for i, sec in ipairs(data) do
-        pcall(function()
-            if not base then return end
-            local mid = comp:CreateDynamicMaterialInstance(i - 1, base, FName("None"))
-            local png = mod_dir() .. "..\\assets\\interference_" .. sec.part .. ".png"
-            local tex = H.valid(krl) and krl:ImportFileAsTexture2D(H.player(), png) or nil
-            if H.valid(mid) and H.valid(tex) then mid:SetTextureParameterValue(FName("tex"), tex); tex_ok = tex_ok + 1 end
+        H.after(0.1 * i, function()
+            if not H.valid(comp) or not base then return end
+            local t1, ok3 = os.clock(), false
+            pcall(function()
+                local mid = comp:CreateDynamicMaterialInstance(i - 1, base, FName("None"))
+                local png = mod_dir() .. "..\\assets\\interference_" .. sec.part .. ".png"
+                local tex = H.valid(krl) and krl:ImportFileAsTexture2D(H.player(), png) or nil
+                if H.valid(mid) and H.valid(tex) then mid:SetTextureParameterValue(FName("tex"), tex); ok3 = true end
+            end)
+            log(string.format("colour map %s %s in %.0f ms", sec.part, ok3 and "set" or "FAILED", (os.clock() - t1) * 1000))
         end)
     end
     -- proof: the component's real bounds (a broken mesh shows up as 0 size)
     local size = "?"
     pcall(function() local b = comp.Bounds; size = string.format("%.0f x %.0f x %.0f cm", b.BoxExtent.X * 2, b.BoxExtent.Y * 2, b.BoxExtent.Z * 2) end)
-    return a, string.format("model (runtime, %d/%d parts, %d colour maps, %s)", made, #data, tex_ok, size)
+    return a, string.format("model (runtime, %d/%d parts in %.0f ms, colour maps next 0.%d s, %s)", made, #data, mesh_ms, #data, size)
 end
 
 local function spawn_figure(at, cam)
