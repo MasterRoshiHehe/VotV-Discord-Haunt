@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.5
+- **Fear budget per haunter**: every friend who scares you has his own fear points (same size and refill speed as
+  before, set in Haunt > Limits). One friend spending all his points no longer blocks the others. Replies and
+  /haunt-status show *your* fear budget. Cooldowns per scare, max per minute and the big-scare gap stay shared.
+  Random scares and the menu use their own pool. Sleeping through the night refills every pool.
+- Placed items (scares 4, 28, 35) are now only player-sized: the ghost and the two store mannequins. They stand
+  upright on the floor facing you instead of tumbling down; the small items (doll, bones, fox head, frog, candle,
+  plush) are gone.
+
 ## 1.9.4
 - HauntBot: **Player board** (button under the logo). The window turns into a live board of every player on your
   bot: online, Haunt on/off, fear budget, cooldowns, asleep/paused, waiting scares. Pick a player (or Everyone) and

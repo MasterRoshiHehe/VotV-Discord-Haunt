@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.4"
+local VERSION = "haunt 1.9.5"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -656,8 +656,9 @@ local function fx_knock(fixed)
     return true, string.format("%d knocks at a door %.0f m away", n, bd / 100)
 end
 
--- Items from the game's prop table (list_props rows), all plain holdable props, via the spawn menu path.
-local ITEMS = { "keldoll", "g_bone_0", "g_bone_2", "animalhead_1", "ghostprop_0", "toyfrog", "candle", "kelplush" }
+-- Items from the game's prop table (list_props rows), via the spawn menu path. Only player-sized ones (1.9.5, user:
+-- small items were tame): the ghost prop and the two store mannequins (prop_mannequin_C / _1, "mokujin").
+local ITEMS = { "ghostprop_0", "mann1", "mann2" }
 local spawned = {}
 local last_item = nil
 -- A placed item vanishes again after a random 5-60 min (menu), the way the game removes props: K2_DestroyActor.
@@ -671,10 +672,34 @@ local function vanish_later(a)
         if not valid(a) then return end
         local ok, h = pcall(function() return player().grabbing_actor end)
         if ok and valid(h) and h:GetAddress() == a:GetAddress() then after(60, go); return end
+        -- a mannequin's ReceiveDestroyed adds 0.1 to gamemode.mannDest (the game's own mannequin event): put it back
+        local g = gamemode()
+        local before = g and g.mannDest
         a:K2_DestroyActor()
+        if g and before then g.mannDest = before end
         log("a placed item vanished again")
     end
     after(mins * 60, go)
+end
+-- Player-sized items stand upright on the floor under `to`, turned to face_at, physics off so they don't topple
+-- (like scare 34's mannequin). Floor = first hit tracing down from 0.5 m above `to`.
+local function stand_item(item, to, face_at)
+    local hit, C = {}, { R = 0, G = 0, B = 0, A = 0 }
+    local ok, blk = pcall(function()
+        return ksl():LineTraceSingle(player(), { X = to.X, Y = to.Y, Z = to.Z + 50 }, { X = to.X, Y = to.Y, Z = to.Z - 400 }, 0, false, {}, 0, hit, true, C, C, 0)
+    end)
+    if ok and blk and hit.Location then to = { X = to.X, Y = to.Y, Z = hit.Location.Z + 1 } end
+    local h = math.atan(face_at.Y - to.Y, face_at.X - to.X) / 2
+    local out = {}
+    gamemode():spawnPropThroughGamemode(FName(item), { Rotation = { X = 0, Y = 0, Z = math.sin(h), W = math.cos(h) }, Translation = to, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out)
+    local n = 0
+    for _, v in pairs(out) do
+        if valid(v) then
+            pcall(function() v.StaticMesh:SetSimulatePhysics(false) end)
+            spawned[#spawned + 1] = v; vanish_later(v); n = n + 1
+        end
+    end
+    return n > 0, ok and blk
 end
 local function fx_spawn(fixed)
     local alive = {}
@@ -697,15 +722,13 @@ local function fx_spawn(fixed)
     end)
     if ok and blk and hit.Location then
         local hd = dist(cam, hit.Location)
-        if hd < 80 then return false, "a wall is right behind the player" end
-        r = hd - 40
+        if hd < 110 then return false, "a wall is right behind the player" end
+        r = hd - 60   -- room for a player-sized item
         to = around(cam, ang, r, -60)
     end
-    local out = {}
-    local spin = math.random() * math.pi   -- half of a random 0-360 deg yaw (unit quaternion)
-    g:spawnPropThroughGamemode(FName(item), { Rotation = { X = 0, Y = 0, Z = math.sin(spin), W = math.cos(spin) }, Translation = to, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out)
-    for _, v in pairs(out) do if valid(v) then spawned[#spawned + 1] = v; vanish_later(v) end end
-    return true, string.format("placed %s %.1f m behind-ish (trace %s)", item, r / 100, ok and "ran" or "failed")
+    local placed, floor = stand_item(item, to, cam)
+    if not placed then return false, item .. " could not be spawned" end
+    return true, string.format("placed %s %.1f m behind-ish, facing the player (floor %s)", item, r / 100, floor and "found" or "not found")
 end
 
 -- Scare 28 (docs/SCARES.md): an item from the same list appears on the far side of a closed door near the player.
@@ -747,9 +770,7 @@ local function fx_doorside()
                 local item
                 repeat item = ITEMS[math.random(#ITEMS)] until item ~= last_item or #ITEMS == 1
                 last_item = item
-                local out, spin = {}, math.random() * math.pi
-                g:spawnPropThroughGamemode(FName(item), { Rotation = { X = 0, Y = 0, Z = math.sin(spin), W = math.cos(spin) }, Translation = to, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out)
-                for _, v in pairs(out) do if valid(v) then spawned[#spawned + 1] = v; vanish_later(v) end end
+                if not stand_item(item, to, c) then return false, item .. " could not be spawned" end   -- faces the door
                 return true, string.format("placed %s behind a closed door %.0f m away (player %.1f m on the other side)", item, e[2] / 100, math.abs(side) / 100)
             end
         end
@@ -1714,7 +1735,7 @@ fx_ceiling = function(fixed)
         play_at(METAL_BREAK, above, 2)
         pcall(function() gps():SpawnEmitterAtLocation(player(), asset(METAL_FX), above, ROT0, { X = 1, Y = 1, Z = 1 }, true, 0, true) end)
         local g = gamemode()
-        local drop = around(c, y, 80, 0); drop.Z = z - 30
+        local drop = around(c, y, 80, 0); drop.Z = math.max(z - 200, feet_z() + 20)   -- player-sized items: whole body below the ceiling
         local out = {}
         pcall(function() g:spawnPropThroughGamemode(FName(ITEMS[math.random(#ITEMS)]), { Rotation = yaw_quat(rnd(0, 360)), Translation = drop, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out) end)
         for _, v in pairs(out) do if valid(v) then spawned[#spawned + 1] = v; vanish_later(v) end end
@@ -2091,8 +2112,21 @@ local EFFECTS = {
 }
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
-local budget = S.budget_max
-local last_refill = os.time()
+-- Fear budget per haunter (1.9.5, user): every friend who sends scares has his own pool (budget_max points, one back
+-- every budget_refill s, quiet debt and sleep refill alike). Key: "u<Discord user id>" (HauntBot writes
+-- from=discord:<name>#<id>), "discord:board-<name>" for HauntBot's player board, "host" for everything else (random
+-- mode, F7 / VR menu, inbox). A new haunter starts full. Pools live while the game runs, like the old single budget.
+local POOLS = {}
+local function pool(key)
+    local p = POOLS[key]
+    if not p then p = { b = S.budget_max, t = os.time() }; POOLS[key] = p end
+    return p
+end
+local function key_of(source)
+    if not tostring(source):find("^discord") then return "host" end
+    local u = source:match("#(%d+)$")
+    return u and ("u" .. u) or source
+end
 local last_fx = {}
 local last_big = nil   -- last big scare (cost 6+), for big_gap
 local recent = {}
@@ -2116,11 +2150,13 @@ local function refill()
         quiet_logged = true
         log(string.format("quiet debt: no scare for %d min, budget may now refill to %d", S.quiet_min, cap))
     end
-    while now - last_refill >= per do
-        last_refill = last_refill + per
-        if budget < cap then budget = budget + 1 end
+    for _, p in pairs(POOLS) do
+        while now - p.t >= per do
+            p.t = p.t + per
+            if p.b < cap then p.b = p.b + 1 end
+        end
+        if p.b > S.budget_max + S.quiet_extra then p.b = S.budget_max + S.quiet_extra end
     end
-    if budget > S.budget_max + S.quiet_extra then budget = S.budget_max + S.quiet_extra end
 end
 
 -- source: "test" (test button: fixed placement, skips budget, cooldowns and the on/off switches), "random mode",
@@ -2130,6 +2166,7 @@ local function run_effect(name, args, source)
     if not e then log("ignored unknown scare '" .. tostring(name) .. "' from " .. source); return false, "unknown scare" end
     local why = blocked()
     local test = source == "test"
+    local P = pool(key_of(source))
     if not why and not test then
         local now = os.time()
         if S.enabled == 0 then why = "Haunt mod is off"
@@ -2141,7 +2178,7 @@ local function run_effect(name, args, source)
         recent = keep
         if not why and #recent >= S.per_minute then why = string.format("already %d scares this minute (max %d)", #recent, S.per_minute) end
         if not why and e.cost >= 6 and last_big and now - last_big < S.big_gap then why = string.format("a big scare ran %d min ago (big scares at most every %d min)", math.floor((now - last_big) / 60), math.floor(S.big_gap / 60)) end
-        if not why and budget < e.cost then why = string.format("fear budget too low (%d, needs %d)", budget, e.cost) end
+        if not why and P.b < e.cost then why = string.format("your fear budget is too low (%d, needs %d)", P.b, e.cost) end
     end
     if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
     local t0 = os.clock()
@@ -2155,14 +2192,14 @@ local function run_effect(name, args, source)
     end
     if not done then status = name .. ": " .. msg; log("could not do " .. name .. " (" .. source .. "): " .. msg); return false, msg end
     if not test then
-        budget = budget - e.cost
+        P.b = P.b - e.cost
         last_fx[name] = os.time()
         if e.cost >= 6 then last_big = os.time() end
         last_scare = os.time(); quiet_logged = false
         recent[#recent + 1] = os.time()
     end
     status = msg
-    log(source .. ": " .. msg .. string.format(" [budget %d/%d]", budget, S.budget_max))
+    log(source .. ": " .. msg .. string.format(" [budget of %s %d/%d]", key_of(source), P.b, S.budget_max))
     return true, msg
 end
 
@@ -2350,8 +2387,9 @@ local function command(line)
         end
         if rid then
             if not ok then msg = tostring(msg or "") .. "; no fear points used" end   -- run_effect only charges after a scare happened
+            results[#results + 1] = string.format("rpool=%s %d %d", rid, pool(key_of(from)).b, S.budget_max)   -- the asker's own budget
             results[#results + 1] = string.format("result=%s %d %s", rid, code or (ok and 1 or 0), (tostring(msg or ""):gsub("[\r\n]", " ")))
-            while #results > 20 do table.remove(results, 1) end
+            while #results > 40 do table.remove(results, 1) end
         end
     else log("ignored inbox line: " .. line) end
 end
@@ -2359,11 +2397,12 @@ end
 local function write_status()
     local f = io.open(STATUSF, "w")
     if not f then return end
-    f:write(string.format("budget=%d\nbudget_max=%d\nenabled=%d\nallow_discord=%d\nvolume=%s\nmute_discord=%d\nvoice_seconds=%d\ntime=%d\nlast=%s\n", budget, S.budget_max,
+    f:write(string.format("budget=%d\nbudget_max=%d\nenabled=%d\nallow_discord=%d\nvolume=%s\nmute_discord=%d\nvoice_seconds=%d\ntime=%d\nlast=%s\n", pool("host").b, S.budget_max,
         S.enabled, S.allow_discord, fmt(S.volume * S.remote_volume), S.mute_discord, S.voice_seconds, os.time(), (status:gsub("\n", " "))))
     f:write("version=" .. (VERSION:match("[%d%.]+") or "?") .. "\n")   -- HauntBot says when the mod is older than itself
     local okb, why = pcall(blocked)   -- HauntBot's player board (1.9.4): asleep/paused/..., and scares waiting for that
     f:write("state=" .. ((okb and why) or (okb and "playing") or "?") .. "\nheld=" .. #HELD.list .. "\n")
+    for k, P in pairs(POOLS) do if k ~= "host" then f:write("pool_" .. k .. "=" .. P.b .. "\n") end end   -- each haunter's points
     local now = os.time()
     for _, n in ipairs(SCARE_ORDER) do
         f:write("cost_" .. n .. "=" .. EFFECTS[n].cost .. "\n")   -- HauntBot shows these prices
@@ -2404,7 +2443,7 @@ end
 
 local function menu_text()
     refill()
-    local out = { "HAUNT  (F7 close, arrows pick/change, Enter press)", string.format("Fear budget %d/%d   %s", budget, S.budget_max, VERSION), "" }
+    local out = { "HAUNT  (F7 close, arrows pick/change, Enter press)", string.format("Fear budget %d/%d   %s", pool("host").b, S.budget_max, VERSION), "" }
     local first = math.max(1, math.min(sel - 10, #MENU - 21))
     for i = first, math.min(#MENU, first + 21) do out[#out + 1] = (i == sel and ">> " or "     ") .. row_text(MENU[i]) end
     out[#out + 1] = ""
@@ -2513,9 +2552,12 @@ local function sleep_check()
         sleep_last_day = d
         local n = S.sleep_streak ~= 0 and sleep_streak or 1
         local frac = ({ 0.5, 0.65, 0.8 })[math.min(n, 3)]
-        local before = budget
-        if budget < S.budget_max then budget = math.min(S.budget_max, budget + math.floor((S.budget_max - budget) * frac)) end
-        status = string.format("slept through the night: fear budget %d -> %d", before, budget)
+        local before = pool("host").b
+        for _, P in pairs(POOLS) do   -- every haunter's pool gets the same share of its missing points back
+            if P.b < S.budget_max then P.b = math.min(S.budget_max, P.b + math.floor((S.budget_max - P.b) * frac)) end
+        end
+        local budget = pool("host").b
+        status = string.format("slept through the night: fear budgets refilled (host %d -> %d)", before, budget)
         log(string.format("woke at hour %d (day %s) after sleeping from hour %d: night %d in a row, %d%% of the missing points back, fear budget %d -> %d of %d",
             h, tostring(d), from, sleep_streak, math.floor(frac * 100 + 0.5), before, budget, S.budget_max))
     else

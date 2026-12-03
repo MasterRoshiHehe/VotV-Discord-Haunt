@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.4.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.5.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.4";
+    internal const string Version = "1.9.5";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -544,6 +544,7 @@ static class HauntBot
         var sb = new StringBuilder("HB1 st " + Me + "\ngame=" + (age <= 15 ? "1" : "0") + "\n");
         foreach (var k in new[] { "enabled", "allow_discord", "budget", "budget_max", "state", "held", "version", "last" })
             if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
+        foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-"))) sb.Append(kv.Key + "=" + kv.Value + "\n");
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("cd_")))
         {
             long left;
@@ -614,7 +615,7 @@ static class HauntBot
         }
         if (!Scares.Any(s => s[0] == line.Split(' ')[0])) return "Not a scare I know.";
         int rid = Interlocked.Increment(ref requestId);
-        WriteInbox("fx " + line + " from=discord:" + Safe(from) + " id=" + rid);
+        WriteInbox("fx " + line + " from=" + BoardKey(from) + " id=" + rid);   // the board user's own fear budget
         string answer = null;
         for (int i = 0; i < 16 && answer == null; i++) { Thread.Sleep(250); answer = FindResult(rid); }
         string text = answer ?? "Sent, but the game did not answer yet (loading or a long pause?).";
@@ -641,6 +642,7 @@ static class HauntBot
         });
     }
 
+    internal static string BoardKey(string player) { return "discord:board-" + Safe(player); }
     internal static string[][] BoardScares() { return Scares.Where(s => s[0] != "voice" && s[0] != "soundboard").ToArray(); }
     internal static string Label(string scare) { var s = Scares.FirstOrDefault(x => x[0] == scare); return s != null ? s[1] : scare; }
 
@@ -945,7 +947,7 @@ static class HauntBot
                 if (n > 0) Log(uname + " cancelled " + n + " waiting scare" + (n == 1 ? "" : "s") + ".");
                 return;
             }
-            else if (name == "haunt-status") { Reply(id, tok, StatusText(), true); return; }
+            else if (name == "haunt-status") { Reply(id, tok, StatusText("u" + uid), true); return; }
             else if (name == "voice") { OnVoiceClip(id, tok, gid, uid, uname, admin, member, data); return; }
             else if (name == "haunt-panel")
             {
@@ -1010,11 +1012,11 @@ static class HauntBot
             Log("Another HauntBot for this player already took " + uname + "'s scare; this copy skips it. Is HauntBot running twice?");
             return;
         }
-        FireScare(scare, uname, tok, false, !acked);
+        FireScare(scare, uname, tok, false, !acked, uid);
     }
 
     // Sends one scare to the game and tells the friend what happened (followup = a new message, after a delay).
-    static void FireScare(string scare, string uname, string tok, bool waited, bool followup)
+    static void FireScare(string scare, string uname, string tok, bool waited, bool followup, string uid)
     {
         long age;
         ReadStatus(out age);
@@ -1023,7 +1025,7 @@ static class HauntBot
         else
         {
             int rid = Interlocked.Increment(ref requestId);
-            WriteInbox("fx " + scare + " from=discord:" + Safe(uname) + " id=" + rid);
+            WriteInbox("fx " + scare + " from=discord:" + Safe(uname) + "#" + uid + " id=" + rid);
             string answer = null;
             for (int i = 0; i < 16 && answer == null; i++) { Thread.Sleep(250); answer = FindResult(rid); }
             text = answer ?? "Sent, but the game did not answer yet (loading or a long pause?).";
@@ -1096,7 +1098,7 @@ static class HauntBot
                 var item = w;
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    try { if (item.File != null) FireVoice(item.File, item.Name, item.Tok, true, true); else FireScare(item.Scare, item.Name, item.Tok, true, true); }
+                    try { if (item.File != null) FireVoice(item.File, item.Name, item.Tok, true, true, item.Uid); else FireScare(item.Scare, item.Name, item.Tok, true, true, item.Uid); }
                     catch (Exception e) { Log("A waiting scare failed: " + e.Message); }
                 });
             }
@@ -1217,7 +1219,7 @@ static class HauntBot
         try { vol = Convert.ToDouble(d["sound_volume"]); } catch { }
         string file = Download("https://cdn.discordapp.com/soundboard-sounds/" + sid, "sb_" + sid, 4);
         if (file == null) return false;
-        string who = "discord:" + Safe(UserName(gid, uid));
+        string who = "discord:" + Safe(UserName(gid, uid)) + "#" + uid;
         double[] at;
         string text = RequestScare("soundboard", who, out at);
         Log(who + " soundboard " + sid + " -> " + text);
@@ -1268,17 +1270,17 @@ static class HauntBot
             Log(HideNames ? uname + " set up a voice clip for later." : uname + " -> voice clip in " + Span(delay) + ".");
             return;
         }
-        FireVoice(file, uname, tok, false, !acked);
+        FireVoice(file, uname, tok, false, !acked, uid);
     }
 
-    static void FireVoice(string file, string uname, string tok, bool waited, bool followup)
+    static void FireVoice(string file, string uname, string tok, bool waited, bool followup, string uid)
     {
         long age;
         ReadStatus(out age);
         string text;
         double[] at = null;
         if (age > 15) text = "The player's game is not running (or the Haunt mod is not loaded) right now.";
-        else text = RequestScare("voice", "discord:" + Safe(uname), out at);
+        else text = RequestScare("voice", "discord:" + Safe(uname) + "#" + uid, out at);
         if (at != null)
         {
             long a2; var st = ReadStatus(out a2);
@@ -1406,7 +1408,7 @@ static class HauntBot
                 int eq = line.IndexOf('=');
                 if (eq < 1) continue;
                 string k = line.Substring(0, eq), v = line.Substring(eq + 1).TrimEnd('\r');
-                if (k == "result" || k == "place") { int sp = v.IndexOf(' '); if (sp > 0) m[k + "_" + v.Substring(0, sp)] = v.Substring(sp + 1); }
+                if (k == "result" || k == "place" || k == "rpool") { int sp = v.IndexOf(' '); if (sp > 0) m[k + "_" + v.Substring(0, sp)] = v.Substring(sp + 1); }
                 else m[k] = v;
             }
             long t;
@@ -1424,19 +1426,24 @@ static class HauntBot
         if (!m.TryGetValue("result_" + rid, out r)) return null;
         bool ok = r.StartsWith("1 ");
         string msg = r.Length > 2 ? r.Substring(2) : "";
-        string budget = m.ContainsKey("budget") ? " Fear budget now " + m["budget"] + "/" + (m.ContainsKey("budget_max") ? m["budget_max"] : "?") + "." : "";
+        // the asker's own fear budget (1.9.5: one per haunter), written next to the result
+        string pl, budget = "";
+        if (m.TryGetValue("rpool_" + rid, out pl)) { var b = pl.Split(' '); if (b.Length >= 2) budget = " Your fear budget now " + b[0] + "/" + b[1] + "."; }
         if (r.StartsWith("2 ")) return "Waiting: " + (msg.StartsWith("waiting: ") ? msg.Substring(9) : msg) + "." + budget;   // 1.9.1: asleep/paused, plays later
         return (ok ? "Done: " : "Did not happen: ") + msg + "." + budget;
     }
 
-    internal static string StatusText()
+    internal static string StatusText(string poolKey = null)
     {
         long age;
         var m = ReadStatus(out age);
         if (age > 15) return "The player's game is not running (or the Haunt mod is not loaded) right now.";
         string s = m.ContainsKey("enabled") && m["enabled"] == "1" ? "Haunt is ON." : "Haunt is OFF in the player's menu (scares are refused).";
         if (m.ContainsKey("allow_discord") && m["allow_discord"] == "0") s += " Discord scares are turned off.";
-        s += " Fear budget " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + (m.ContainsKey("budget_max") ? m["budget_max"] : "?") + ".";
+        string mx = m.ContainsKey("budget_max") ? m["budget_max"] : "?";
+        // one fear budget per haunter (1.9.5); a friend who never scared yet has a full one
+        if (poolKey != null) s += " Your fear budget " + (m.ContainsKey("pool_" + poolKey) ? m["pool_" + poolKey] : mx) + "/" + mx + ".";
+        else s += " Fear budget (random scares, menu) " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + mx + ".";
         // cd_<scare>=<seconds left> when the status was written; minus its age = left now. Soonest first.
         var cds = m.Where(kv => kv.Key.StartsWith("cd_")).Select(kv =>
         {
@@ -2146,7 +2153,8 @@ class HauntForm : Form
         sb.Append(r.Name + "   (updated " + ago + " s ago, mod " + v("version") + ")\n\n");
         sb.Append("Haunt: " + (v("enabled") == "1" ? "ON" : "OFF (scares are refused)") + (v("allow_discord") == "0" ? ", friends' scares turned off" : "") + "\n");
         sb.Append("Right now: " + v("state") + "\n");
-        sb.Append("Fear budget: " + v("budget") + "/" + v("budget_max") + "\n");
+        string mine = "pool_" + HauntBot.BoardKey(HauntBot.Me);
+        sb.Append("Your fear budget here: " + (r.Kv.ContainsKey(mine) ? r.Kv[mine] : v("budget_max")) + "/" + v("budget_max") + "\n");
         if (v("held") != "?" && v("held") != "0") sb.Append("Scares waiting until that is over: " + v("held") + "\n");
         sb.Append("Last: " + v("last") + "\n");
         var cds = r.Kv.Where(kv => kv.Key.StartsWith("cd_")).Select(kv => { long left; long.TryParse(kv.Value, out left); return new { n = HauntBot.Label(kv.Key.Substring(3)), left = left - ago }; })

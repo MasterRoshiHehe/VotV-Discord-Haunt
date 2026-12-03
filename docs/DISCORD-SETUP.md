@@ -43,7 +43,8 @@ game. Friends need nothing but Discord.
   of right away. The fear budget is checked when it happens. Up to 3 waiting scares per friend; `/haunt-cancel`
   cancels yours; PANIC cancels all. Change the limits with `max_delay=` (seconds, at most 840) and
   `queue_per_friend=` in `haunt_discord.txt`.
-- `/haunt-status`: is the game running, how much fear budget is left.
+- `/haunt-status`: is the game running, how much of **your** fear budget is left. Every friend has his own
+  fear budget (same size and refill for everyone); cooldowns per scare are shared.
 - Each friend can scare once every 10 seconds (change `cooldown=` in `haunt_discord.txt`). The fear budget,
   cooldowns and "max per minute" in the player's menu still apply to everyone.
 - Admins only: `/haunt-panel`, `/haunt-panic` (stops everything and turns Haunt off).
