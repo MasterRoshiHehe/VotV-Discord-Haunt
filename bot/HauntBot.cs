@@ -37,7 +37,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.0";
+    internal const string Version = "1.9.1";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -1839,6 +1839,7 @@ class HauntForm : Form
         }) { IsBackground = true }.Start();
     }
 
+    bool modWarned = false;
     void RefreshGame()
     {
         long age;
@@ -1850,6 +1851,17 @@ class HauntForm : Form
             game.Text = (on ? "Game running, Haunt ON." : "Game running, but Haunt is OFF in the game menu.") +
                 "   Fear budget " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + (m.ContainsKey("budget_max") ? m["budget_max"] : "?");
             game.ForeColor = on ? Ecto : Eye;
+            // Mod and HauntBot are released together with the same version number. Older mods (before 1.9.1) don't
+            // report one, which also means "older".
+            string mv = m.ContainsKey("version") ? m["version"] : "older than 1.9.1";
+            if (mv != HauntBot.Version && !modWarned)
+            {
+                modWarned = true;
+                Version a, b;
+                if (System.Version.TryParse(mv, out a) && System.Version.TryParse(HauntBot.Version, out b) && a > b)
+                    HauntBot.Log("The Haunt mod in your game is " + mv + ", newer than this HauntBot (" + HauntBot.Version + "). Please update HauntBot too: tick \"Check for updates\" and press Update now, or download HauntBot-" + mv + ".zip from the release page.");
+                else HauntBot.Log("HauntBot is up to date (" + HauntBot.Version + "), but the Haunt mod in your game is " + mv + ". Please update the mod too: download VotV_Haunt-" + HauntBot.Version + ".zip from the same release page, then in r2modman use Settings > Import local mod and pick it. Restart the game afterwards.");
+            }
         }
         string mute = HauntBot.GameSetting("mute_discord");
         settingChecks = true;

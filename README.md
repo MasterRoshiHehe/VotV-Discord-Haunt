@@ -76,6 +76,9 @@ Setup for the host and friends: [docs/DISCORD-SETUP.md](docs/DISCORD-SETUP.md). 
 bot (5 minutes, free), start `HauntBot.exe`, paste the token once, give friends a role named **Haunter**.
 Friends then use `/spook` (smaller scares) or `/scare` (the big ones), or the button panel; only they see the answer.
 
+HauntBot and the mod share one version number. When the game runs, HauntBot checks the mod's version and says in its
+log if one of the two needs updating (also right after HauntBot's own Update now).
+
 Several players at once, one bot: [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 
 ## Something broke?

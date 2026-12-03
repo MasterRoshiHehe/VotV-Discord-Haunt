@@ -2311,6 +2311,7 @@ local function write_status()
     if not f then return end
     f:write(string.format("budget=%d\nbudget_max=%d\nenabled=%d\nallow_discord=%d\nvolume=%s\nmute_discord=%d\nvoice_seconds=%d\ntime=%d\nlast=%s\n", budget, S.budget_max,
         S.enabled, S.allow_discord, fmt(S.volume * S.remote_volume), S.mute_discord, S.voice_seconds, os.time(), (status:gsub("\n", " "))))
+    f:write("version=" .. (VERSION:match("[%d%.]+") or "?") .. "\n")   -- HauntBot says when the mod is older than itself
     local now = os.time()
     for _, n in ipairs(SCARE_ORDER) do
         f:write("cost_" .. n .. "=" .. EFFECTS[n].cost .. "\n")   -- HauntBot shows these prices

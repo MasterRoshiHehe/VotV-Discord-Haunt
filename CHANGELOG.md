@@ -4,6 +4,7 @@
 - HauntBot: **Bug report** button. Saves one text file on the desktop to send when something is wrong (logs, versions,
   crash records; nothing uploaded). After a game crash HauntBot points at it.
 - HauntBot: the token box no longer looks empty at start (the token was saved all along); it says it is saved.
+- HauntBot tells you when the Haunt mod in your game is older (or newer) than itself, and what to update.
 - Scare 42 cooldown 20 minutes (was 1 hour).
 - Scare 36: the flashlight switches itself off while it runs (flat and VR).
 - HauntBot has the Haunter logo as its icon and in its window (fan art, credited in README).
