@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.15"
+local VERSION = "haunt 1.9.16"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -109,14 +109,13 @@ end
 -- Scares 47-52 live in more.lua (1.9.14); their settings join DEFS here.
 local MORE = nil
 do
-    local dir = (debug.getinfo(1, "S").source:match("^@(.*[\/])") or "")
+    local dir = (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "")
     local ok, m = pcall(dofile, dir .. "more.lua")
     if ok and type(m) == "table" then
         MORE = m
         for _, d in ipairs(m.DEFS) do DEFS[#DEFS + 1] = d end
     else
-        print("[Haunt] more.lua not loaded: " .. tostring(m) .. "
-")
+        print("[Haunt] more.lua not loaded: " .. tostring(m) .. "\n")
     end
 end
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
@@ -125,7 +124,8 @@ local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "s
                       "tip", "moved", "bang", "cupboard", "cupboards", "water", "light_on", "doorside",
                       "chase", "false_hunt", "lockdown", "storm", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt",
                       "atv_light", "atv_moved", "atv_engine", "interference", "asmongold", "rearrange", "quiet", "ritual",
-                      "watcher", "vent_doll", "mimic_steps", "fake_safe", "lights_toward", "dont_move" }
+                      "watcher", "vent_doll", "mimic_steps", "fake_safe", "lights_toward", "dont_move",
+                      "infrasound", "red_light", "shadow_corner", "jerky", "lurker", "fake_out" }
 -- Scares 16-17 come only from Discord: the companion plays the friend's soundboard sound / voice clip at a spot
 -- this mod picks. Never picked by random mode, no test button (they need a sound file from Discord).
 local DISCORD_ONLY = { soundboard = true, voice = true, ritual = true }   -- 46 ritual: HauntBot's Join button
@@ -139,11 +139,13 @@ local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "door
     atv_light = "ATV 1", atv_moved = "ATV 2", atv_engine = "ATV 3",
     interference = "interference", asmongold = "Asmongold", rearrange = "moved things", quiet = "dead quiet", ritual = "ritual",
     watcher = "watcher", vent_doll = "vent doll", mimic_steps = "copied steps", fake_safe = "fake safe",
-    lights_toward = "lights toward you", dont_move = "don't move" }
+    lights_toward = "lights toward you", dont_move = "don't move",
+    infrasound = "infrasound", red_light = "red light", shadow_corner = "shadow in the corner", jerky = "jerky figure",
+    lurker = "lurker", fake_out = "fake-out" }
 -- Scare numbers whose names surprise mode hides (16-17 are Discord's own, 24-25 cupboards were the player's idea).
-local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 42) or (i >= 47 and i <= 52) end
+local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 42) or (i >= 47 and i <= 58) end
 -- Never picked by random mode (big ones); friends and test buttons only.
-local NOT_RANDOM = { hunt = true, trip = true, chase = true, false_hunt = true, lockdown = true, storm = true, dont_look = true, mannequin = true, ceiling = true, eyes = true, presence = true, fog_hunt = true, interference = true }
+local NOT_RANDOM = { hunt = true, trip = true, chase = true, false_hunt = true, lockdown = true, storm = true, dont_look = true, mannequin = true, ceiling = true, eyes = true, presence = true, fog_hunt = true, interference = true, lurker = true, fake_out = true }
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
 end
@@ -1332,7 +1334,7 @@ end
 local hunt_busy = false
 local loud_knock   -- set in the big scares block below
 -- fake = False hunt (scare 30): the same build-up, no figure, no sting; later loud knocks at a real door or window.
-local function hunt_run(fixed, fake)
+local function hunt_run(fixed, fake, follow)   -- follow: fake only, runs instead of the knocks (58 fake-out)
     if hunt_busy then return false, "a hunt is already running" end
     if lights_busy then return false, "lights are busy" end
     hunt_busy = true
@@ -1364,7 +1366,11 @@ local function hunt_run(fixed, fake)
         if fake then
             local wait = fixed and 8 or rnd(20, 40)
             log(string.format("false hunt over, knocks in %.0f s", wait))
-            after(wait, function() if S.enabled ~= 0 or fixed then local ok, m = loud_knock(fixed); log("false hunt: " .. tostring(m)) end end)
+            after(wait, function()
+                if S.enabled == 0 and not fixed then return end
+                if follow then pcall(follow); return end
+                local ok, m = loud_knock(fixed); log("false hunt: " .. tostring(m))
+            end)
             return
         end
         fx_sting()
@@ -2106,7 +2112,10 @@ if MORE then
         lights_busy = function() return lights_busy end, lights_take = function(g) lights_busy = g end,
         lights_restore = function(why) lights_restore(why) end, big = function() return big_running() or hunt_busy end,
         flicker = function() return FXF.flicker() end, breath = function(fx) return fx_breath(fx) end,
-        hunt = function() return fx_hunt(false) end })
+        hunt = function() return fx_hunt(false) end, blocked = blocked,
+        hunt_run = function(fx, fake, follow) return hunt_run(fx, fake, follow) end,
+        flash_busy = function() return flash_busy end, flash_take = function(t) flash_busy = t end,
+        flash_restore = function(why) flash_restore(why) end })
 end
 
 -------------------------------------------------------------------------------- scare table
@@ -2126,7 +2135,10 @@ local EFFECTS = {
     throw   = { cost = 2, cd = 600,  run = function() return FXF.throw() end },
     knock   = { cost = 1, cd = 300,  run = function(_, fx) return FXF.knock(fx) end },
     email   = { cost = 1, cd = 600, run = function(a) return fx_email(a[1], a[2], a[3]) end },
-    hunt    = { cost = 8, cd = 1800, run = function(_, fx) return fx_hunt(fx) end },
+    hunt    = { cost = 8, cd = 1800, run = function(_, fx)
+        local ok, m = fx_hunt(fx)
+        if ok and not fx and MORE then MORE.hunts = MORE.hunts + 1 end   -- 58 fake-out cap
+        return ok, m end },
     soundboard = { cost = 1, cd = 30, run = function() return fx_remote("soundboard") end },
     voice   = { cost = 2, cd = 120,  run = function() return fx_remote("voice") end },
     lights_out = { cost = 4, cd = 900, run = function() return FXF.lights_out() end },
@@ -2191,6 +2203,7 @@ local last_big = nil   -- last big scare (cost 6+), for big_gap
 local recent = {}
 local status = "ready"
 local last_random = nil
+if MORE then MORE.ALL = EFFECTS; MORE.last_fx = last_fx end   -- 58 fake-out: the HUNT's cooldown and small scares
 
 -------------------------------------------------------------------------------- scares 44-46 (1.9.6, the user's picks)
 -- Kept in EFFECTS only (no new main-chunk locals: Lua's 200 limit). e.stop(why, forget) runs on PANIC / mod off and
@@ -2682,6 +2695,12 @@ local TESTS = {
     { id = "fake_safe", label = "fake safe", fx = "fake_safe", num = 50 },
     { id = "lights_toward", label = "lights toward you", fx = "lights_toward", num = 51 },
     { id = "dont_move", label = "don't move", fx = "dont_move", num = 52 },
+    { id = "infrasound", label = "infrasound", fx = "infrasound", num = 53 },
+    { id = "red_light", label = "red light", fx = "red_light", num = 54 },
+    { id = "shadow_corner", label = "shadow in the corner", fx = "shadow_corner", num = 55 },
+    { id = "jerky", label = "jerky figure", fx = "jerky", num = 56 },
+    { id = "lurker", label = "lurker (first one in 2 s)", fx = "lurker", num = 57 },
+    { id = "fake_out", label = "fake-out", fx = "fake_out", num = 58 },
 }
 
 -- Stress test (crash audit 1.9.1): test scares back to back, 1 s apart once the one before is done (big scares and
@@ -2814,6 +2833,7 @@ local function write_status()
         if df then for l in df:lines() do if l:find("=") then f:write("day_" .. l .. "\n") end end df:close() end
     end)
     BON.status(f)
+    if MORE then pcall(MORE.status, f) end
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
         local who = h.payers and "a pot" or h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from:gsub("^discord:", "")

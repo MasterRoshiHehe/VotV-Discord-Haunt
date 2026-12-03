@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.16
+- **Six more scare types, 53 to 58** (what they are: docs/SCARES.md, spoilers). On/off in Haunt > Scare types > ... >
+  Scare types 47-52, scare 42 settings > Scare types 53-58; test buttons in Haunt > Test scares > ... > Test scares
+  53 to 58. 57 and 58 are for friends only (never random).
+- Friends see a running scare 57 in `/haunt-status` and can show it now or end it for 1 point (in `/spook1`).
+- Update both the mod and HauntBot.
+
 ## 1.9.15
 - **HauntBot: one command per price.** `/spook` and `/scare` are gone. Now `/spook1` lists every 1-point scare,
   `/spook2` every 2-point scare, up to `/spook10`, each as a plain list you can scroll (no typing needed), and each

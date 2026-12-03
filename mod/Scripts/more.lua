@@ -7,6 +7,11 @@
 --  50 fake_safe    a jumpscare, a long quiet, then a smaller second scare
 --  51 lights_toward light groups go out one by one from the farthest to the player's own, a loud breaker per light
 --  52 dont_move    a heartbeat starts: standing still is safe, moving gets punished (scare or HUNT, menu)
+--  53 infrasound   a very low rumble for 20-40 s
+--  54 red_light    the lights near the player turn red for 10-20 s, with uneasy music
+--  55 shadow_corner / 56 jerky   a figure seen only while the light blinks back on (56: closer each blink)
+--  57 lurker       a 10-15 min session: a far figure that is sometimes there (lurker_now / lurker_end for 1 point)
+--  58 fake_out     the HUNT's build-up, then nothing; a small scare 20-40 s later
 -- Every jumpscare sound here comes from M.jump(): never the same sound twice in a row.
 -- Each scare has a stop(why, forget) that main.lua calls on PANIC, mod off and (forget) a level change.
 
@@ -16,6 +21,7 @@ M.DEFS = {
     { key = "dontmove_punish", label = "Scare 52 punishment", kind = "choice", def = 0, names = { "Scare", "HUNT" } },
     { key = "dontmove_sanity", label = "Scare 52 sanity loss (%)", kind = "num", def = 10, min = 0, max = 50, step = 5 },
     { key = "fakesafe_quiet",  label = "Scare 50 quiet (s)", kind = "num", def = 60, min = 20, max = 180, step = 10 },
+    { key = "reveal_light",    label = "Scares 55-56 light", kind = "choice", def = 0, names = { "Auto", "Room lights", "Flashlight" } },
 }
 
 local H, S = nil, nil
@@ -452,6 +458,335 @@ local function dm_run(fixed)
     return true, string.format("heartbeat for %.0f s: moving gets punished (%s)", T, S.dontmove_punish == 1 and "HUNT" or "scare")
 end
 
+-------------------------------------------------------------------------------- 1.9.16: scares 53-58
+-- 2D sounds Haunt can stop (SpawnSound2D components); every one is stopped on its scare's end, PANIC and mod off.
+local function sound2d(path, vol, pitch)
+    local snd = H.asset(path)
+    if not snd then return nil end
+    local c = nil
+    pcall(function() c = H.gps():SpawnSound2D(H.player(), snd, math.max(0.01, S.volume * vol), pitch or 1, 0, nil, false, false) end)
+    return H.valid(c) and c or nil
+end
+local function sound_off(c) if H.valid(c) then pcall(function() c:Stop() end); pcall(function() c:K2_DestroyComponent(c) end) end end
+-- 53 Infrasound: the game's signal_bassechos1_low at half pitch (a deep rumble), fading in over 6 s, held, fading out
+-- over 6 s; 20-40 s in all. Restarted if the wave ends early.
+local IS = { gen = 0, c = nil }
+local RUMBLE = FX .. "signals/signal_bassechos1_low.signal_bassechos1_low"
+local function infra_stop(why, forget)
+    IS.gen = IS.gen + 1
+    if IS.c then if not forget then sound_off(IS.c); log("infrasound off (" .. tostring(why) .. ")") end end
+    IS.c = nil
+end
+local function infra_run(fixed)
+    if IS.c then return false, "already rumbling" end
+    local c = sound2d(RUMBLE, 0.05, 0.5)
+    if not c then return false, "rumble sound not found" end
+    IS.c = c
+    IS.gen = IS.gen + 1
+    local gen, T, t0 = IS.gen, fixed and 20 or rnd(20, 40), os.clock()
+    local function tick()
+        if IS.gen ~= gen then return end
+        local t = os.clock() - t0
+        if t >= T then infra_stop("time"); return end
+        local v = math.min(1, t / 6, (T - t) / 6)
+        if not H.valid(IS.c) or not IS.c:IsPlaying() then IS.c = sound2d(RUMBLE, 0.05, 0.5) end
+        if IS.c then pcall(function() IS.c:SetVolumeMultiplier(math.max(0.01, S.volume * 1.6 * v)) end) end
+        H.after(0.25, tick)
+    end
+    H.after(0.25, tick)
+    return true, string.format("low rumble for %.0f s", T)
+end
+
+-- 54 Red light: every lamp of the lit light groups within 30 m (ceilingLamp_C.PointLight, ambientLight_C top/bottom
+-- RectLight) turns deep red (SetLightColor, sRGB off) for 10-20 s while the game's ambience_threat plays; the old
+-- colours are read first and written back on every end (time, PANIC, mod off). Holds the light lock meanwhile.
+local RL = { gen = 0, saved = nil, c = nil, groups = nil }
+local THREAT = "/Game/audio/ambience/ambience_threat.ambience_threat"
+local function lamp_lights(groups)
+    local out = {}
+    for _, lr in ipairs(groups) do
+        if H.valid(lr) then
+            pcall(function() for i = 1, lr.lights:GetArrayNum() do local l = lr.lights[i]; if H.valid(l) and H.valid(l.PointLight) then out[#out + 1] = l.PointLight end end end)
+            pcall(function() for i = 1, lr.ambs:GetArrayNum() do local a = lr.ambs[i]
+                if H.valid(a) then for _, k in ipairs({ "bottomLight", "topLight" }) do if H.valid(a[k]) then out[#out + 1] = a[k] end end end end end)
+        end
+    end
+    return out
+end
+local function red_stop(why, forget)
+    RL.gen = RL.gen + 1
+    if forget then RL.saved, RL.c, RL.groups = nil, nil, nil; return end
+    if RL.saved then
+        local n = 0
+        for _, e in ipairs(RL.saved) do
+            if H.valid(e[1]) then
+                local c = e[2]
+                if pcall(function() e[1]:SetLightColor({ R = c.R / 255, G = c.G / 255, B = c.B / 255, A = c.A / 255 }, false) end) then n = n + 1 end
+            end
+        end
+        log(string.format("red light over (%s): %d of %d light(s) back to their colour", tostring(why), n, #RL.saved))
+    end
+    sound_off(RL.c)
+    if RL.groups and H.lights_busy() == RL.groups then H.lights_restore("red light " .. tostring(why)) end
+    RL.saved, RL.c, RL.groups = nil, nil, nil
+end
+local function red_run(fixed)
+    if RL.saved then return false, "already red" end
+    if H.lights_busy() then return false, "lights are busy" end
+    if H.big() then return false, "a big scare is running" end
+    local groups = H.lit_groups(30)
+    if #groups == 0 then return false, "no lit room within 30 m" end
+    local saved = {}
+    for _, l in ipairs(lamp_lights(groups)) do
+        local ok, col = pcall(function() local c = l.LightColor; return { R = c.R, G = c.G, B = c.B, A = c.A } end)
+        if ok and col then saved[#saved + 1] = { l, col } end
+    end
+    if #saved == 0 then return false, "no lamp colour could be read" end
+    H.lights_take(groups)
+    RL.groups, RL.saved = groups, saved
+    for _, e in ipairs(saved) do pcall(function() e[1]:SetLightColor({ R = 1, G = 0.02, B = 0.01, A = 1 }, false) end) end
+    RL.c = sound2d(THREAT, 0.9, 1)
+    RL.gen = RL.gen + 1
+    local gen, T = RL.gen, fixed and 12 or rnd(10, 20)
+    H.after(T, function() if RL.gen == gen then red_stop("time") end end)
+    return true, string.format("%d light(s) in %d group(s) red for %.0f s%s", #saved, #groups, T, RL.c and ", uneasy music" or "")
+end
+
+-- 55 Shadow in the corner / 56 Jerky figure ("flicker reveal"). The room lights within 12 m (or the flashlight, menu
+-- "Scares 55-56 light": Auto = room lights if lit, else the flashlight if it is on) go dark; the game's shadow figure
+-- is shown ONLY during the short moments the light blinks back on. 55: it stands still at the edge of the room (near a
+-- wall ahead, off to one side); 56: each blink it is closer, the last one right in front of the face with a
+-- jumpscare. Before the light comes back for good it is gone. Room lights use the light lock, the flashlight its own.
+local RV = { gen = 0, a = nil, kind = nil, groups = nil, flash = nil }
+local function rv_light(on)
+    if RV.kind == "room" then
+        if RV.groups and H.lights_busy() == RV.groups then pcall(H.lamps_set, RV.groups, on) end
+    elseif RV.kind == "flash" then
+        local p = H.player()
+        if p and H.flash_busy() == RV.flash then pcall(function() p.light_R:SetVisibility(on, false) end) end
+    end
+end
+local function rv_stop(why, forget)
+    RV.gen = RV.gen + 1
+    if not forget then
+        kill(RV.a)
+        if RV.kind == "room" and RV.groups and H.lights_busy() == RV.groups then H.lights_restore("flicker reveal " .. tostring(why)) end
+        if RV.kind == "flash" and RV.flash and H.flash_busy() == RV.flash then H.flash_restore("flicker reveal " .. tostring(why)) end
+    end
+    RV.a, RV.kind, RV.groups, RV.flash = nil, nil, nil, nil
+end
+-- a floor point d cm out along yaw (deg) with a clear line from the eyes; nil if a wall is closer
+local function floor_at(cam, yaw, d)
+    local p = H.around(cam, yaw, d, 0)
+    if H.trace(cam, p) then return nil end
+    local down, hl = H.trace(p, { X = p.X, Y = p.Y, Z = p.Z - 400 })
+    if not (down and hl) then return nil end
+    return { X = p.X, Y = p.Y, Z = hl.Z + 95 }
+end
+local function reveal_run(jerky, fixed)
+    if RV.kind then return false, "already running" end
+    local cam, yaw = H.camera()
+    if not cam then return false, "no camera" end
+    local p = H.player()
+    local mode = S.reveal_light
+    local groups = (mode ~= 2 and not H.lights_busy() and not H.big()) and H.lit_groups(12) or {}
+    local flash_ok = p and H.valid(p.light_R) and p.flashlight and not H.flash_busy()
+    local kind
+    if mode == 1 then kind = #groups > 0 and "room" or nil
+    elseif mode == 2 then kind = flash_ok and "flash" or nil
+    else kind = (#groups > 0 and "room") or (flash_ok and "flash") or nil end
+    if not kind then return false, mode == 2 and "flashlight off" or (mode == 1 and "no lit room within 12 m" or "no lit room within 12 m and the flashlight is off") end
+    -- spots: 55 one spot ahead, off to one side, a bit before the wall; 56 a line from 6-8 m to 1 m straight ahead
+    local spread = kind == "flash" and 6 or 30
+    local spots = {}
+    if jerky then
+        local side = rnd(-spread / 3, spread / 3)
+        local far = fixed and 700 or rnd(600, 800)
+        local hit = nil
+        for d = far, 150, -50 do if floor_at(cam, yaw + side, d) then hit = d; break end end
+        if not hit then return false, "no room ahead for it" end
+        for i = 0, 4 do
+            local d = hit + (100 - hit) * i / 4
+            local at = floor_at(cam, yaw + side, d) or floor_at(cam, yaw, d)
+            if at then spots[#spots + 1] = at end
+        end
+    else
+        for _ = 1, 12 do
+            local ang = yaw + (math.random() < 0.5 and -1 or 1) * rnd(spread / 3, spread)
+            local wall, hl = H.trace(cam, H.around(cam, ang, 900, 0))
+            local d = (wall and hl) and (H.dist(cam, hl) - 60) or rnd(500, 700)
+            if d >= 300 then local at = floor_at(cam, ang, d); if at then spots[1] = at; break end end
+        end
+    end
+    if #spots == 0 then return false, "no spot for it in view" end
+    if kind == "room" then H.lights_take(groups); RV.groups = groups
+    else RV.flash = {}; H.flash_take(RV.flash) end
+    RV.kind = kind
+    local a, e = H.spawn_facing(FIGURE, spots[1], function(x) H.figure_setup(x, true) end)
+    if not a then rv_stop("spawn failed"); return false, e end
+    RV.a = a
+    pcall(function() a:SetActorHiddenInGame(true) end)
+    rv_light(false)
+    RV.gen = RV.gen + 1
+    local gen, k = RV.gen, 0
+    local blinks = jerky and #spots or (fixed and 3 or math.random(3, 4))
+    local function step()
+        if RV.gen ~= gen then return end
+        k = k + 1
+        if k > blinks then rv_stop(jerky and "reached them" or "done"); return end
+        if jerky then
+            local at = spots[k]
+            local c2 = H.camera() or cam
+            pcall(function() a:K2_SetActorLocationAndRotation(at, { Pitch = 0, Yaw = face_yaw(at, c2), Roll = 0 }, false, {}, true) end)
+        end
+        pcall(function() a:SetActorHiddenInGame(false) end)
+        rv_light(true)
+        if jerky and k == blinks then M.jump(nil, 1.4) end
+        H.after(jerky and rnd(0.15, 0.3) or rnd(0.12, 0.25), function()
+            if RV.gen ~= gen then return end
+            pcall(function() a:SetActorHiddenInGame(true) end)
+            rv_light(false)
+            H.after(k == blinks and 0.6 or rnd(0.6, 1.3), step)
+        end)
+    end
+    H.after(1.0, step)
+    return true, string.format("%s with the %s: %d blink(s), first at %.1f m", jerky and "jerky figure" or "shadow in the corner",
+        kind == "room" and string.format("room lights (%d group(s))", #groups) or "flashlight", blinks, H.dist(spots[1], cam) / 100)
+end
+
+-- 57 Lurker (docs/IDEAS.md): a 10-15 min session. Every 30-90 s a roll: about 40 % of them the game's shadow figure
+-- stands far off at the edge of the view (outdoors 60-80 / 40-55 / 25-35 m for appearance 1/2/3; indoors the far end
+-- of the room or corridor that way, then 70 % and 50 % of it, never under 5 m), the rest nothing. Looking at it for
+-- 1.5 s or walking 4 m toward it makes it fade (the game's dissolve). A figure nobody saw is gone at the next roll.
+-- After 3 appearances, on time, sleep, PANIC or mod off the session ends. lurker_now (1 pt) = an appearance now,
+-- lurker_end (1 pt) = end it. Friends see it in /haunt-status (MORE.status).
+local LK = { gen = 0, on = false, a = nil, till = 0, left = 3, force = false }
+local function lk_clear(dissolve)
+    if H.valid(LK.a) then pcall(function() if dissolve then LK.a:dissolve() else LK.a:K2_DestroyActor() end end) end
+    LK.a = nil
+end
+local function lurker_stop(why, forget)
+    LK.gen = LK.gen + 1
+    if LK.on and not forget then lk_clear(true); log("lurker session over (" .. tostring(why) .. ")") end
+    LK.on, LK.a, LK.force = false, nil, false
+end
+local function lk_place(stage)
+    local cam, yaw = H.camera()
+    if not cam then return nil end
+    local inside = H.indoors()
+    for _ = 1, 16 do
+        local ang = yaw + (math.random() < 0.5 and -1 or 1) * rnd(35, 60)
+        local d
+        if inside then
+            local wall, hl = H.trace(cam, H.around(cam, ang, 3000, 0))
+            local free = (wall and hl) and (H.dist(cam, hl) - 100) or 3000
+            d = math.max(500, free * ({ 1, 0.7, 0.5 })[stage])
+            if free < 500 then d = nil end
+        else
+            d = ({ rnd(6000, 8000), rnd(4000, 5500), rnd(2500, 3500) })[stage]
+        end
+        if d then
+            local at = floor_at(cam, ang, d)
+            if at then return at, d end
+        end
+    end
+end
+local function lk_roll(gen)
+    if LK.gen ~= gen or not LK.on then return end
+    local now = os.time()
+    local why = H.blocked()
+    if why and why ~= "game is paused" then lurker_stop(why); return end
+    if now >= LK.till then lurker_stop("time"); return end
+    if H.valid(LK.a) and not LK.a.dissolved then lk_clear(false) end
+    LK.a = nil
+    if LK.left <= 0 then lurker_stop("3 appearances done"); return end
+    if LK.force or math.random() < 0.4 then
+        LK.force = false
+        local stage = 4 - LK.left
+        local at, d = lk_place(stage)
+        if at then
+            local a = H.spawn_facing(FIGURE, at, function(x) H.figure_setup(x, true) end)
+            if a then
+                LK.a = a
+                LK.left = LK.left - 1
+                local c0 = H.camera()
+                local d0, looked = c0 and H.dist(c0, at) or d, 0
+                log(string.format("lurker: appearance %d of 3, %.0f m away", stage, d / 100))
+                local function watch()
+                    if LK.gen ~= gen or LK.a ~= a then return end
+                    if not H.valid(a) or a.dissolved then LK.a = nil; return end
+                    local ok, ang, dd = pcall(look_angle, at)
+                    if ok then
+                        if ang < math.max(3, math.deg(math.atan(60, math.max(1, dd)))) then looked = looked + 0.2 else looked = 0 end
+                        if looked >= 1.5 or d0 - dd > 400 then
+                            pcall(function() a:dissolve() end)
+                            log("lurker: " .. (looked >= 1.5 and "looked at" or "walked toward") .. ", it faded")
+                            LK.a = nil; return
+                        end
+                    end
+                    H.after(0.2, watch)
+                end
+                H.after(0.2, watch)
+            end
+        end
+    end
+    H.after(rnd(30, 90), function() lk_roll(gen) end)
+end
+local function lurker_run(fixed)
+    if LK.on then return false, "a lurker session is already running" end
+    if not H.camera() then return false, "no camera" end
+    LK.on, LK.left, LK.force = true, 3, fixed and true or false
+    LK.till = os.time() + math.floor(fixed and 600 or rnd(600, 900))
+    LK.gen = LK.gen + 1
+    local gen = LK.gen
+    H.after(fixed and 2 or rnd(30, 90), function() lk_roll(gen) end)
+    return true, string.format("lurker session for %d min (up to 3 appearances)", math.floor((LK.till - os.time()) / 60))
+end
+local function lurker_now()
+    if not LK.on then return false, "no lurker session is running (start one with lurker)" end
+    if H.valid(LK.a) then return false, "it is already out there" end
+    LK.force = true
+    LK.gen = LK.gen + 1
+    local gen = LK.gen
+    H.after(0.5, function() lk_roll(gen) end)
+    return true, "the lurker shows itself in a moment"
+end
+local function lurker_end()
+    if not LK.on then return false, "no lurker session is running" end
+    lurker_stop("ended by a friend")
+    return true, "lurker session ended"
+end
+function M.status(f)
+    if LK.on then f:write(string.format("lurker=%d|%d\n", LK.till, LK.left)) end
+end
+
+-- 58 Fake-out (docs/IDEAS.md): the HUNT's own build-up (hunt_run fake mode: flicker, heartbeat, steps) and then
+-- nothing; 20-40 s later one small scare (a random one of sound, breath, knock, bang that is on). Shares the HUNT
+-- cooldown both ways (last_fx.hunt), so friends and the player can't tell them apart. At most one fake-out per two
+-- real HUNTs (the first one is free); counted while the game runs.
+M.hunts, M.fakes = 0, 0
+local function small_scare()
+    local pool = {}
+    for _, n in ipairs({ "sound", "breath", "knock", "bang" }) do if S["fx_" .. n] ~= 0 and M.ALL and M.ALL[n] then pool[#pool + 1] = n end end
+    if #pool == 0 then return "none is on" end
+    local n = pool[math.random(#pool)]
+    local ok, done, msg = pcall(M.ALL[n].run, {}, false)
+    return n .. ": " .. tostring(ok and (done and msg or ("could not: " .. tostring(msg))) or done)
+end
+local function fake_out_run(fixed)
+    local now = os.time()
+    if not fixed then
+        local lf = M.last_fx and M.last_fx.hunt
+        local cd = M.ALL and M.ALL.hunt and M.ALL.hunt.cd or 1800
+        if lf and now - lf < cd then return false, string.format("hunt cooldown (%d s left)", cd - (now - lf)) end
+        if M.fakes > math.floor(M.hunts / 2) then return false, "not now (at most one fake-out per two real HUNTs)" end
+    end
+    local ok, msg = H.hunt_run(fixed, true, function() log("fake-out follow-up: " .. small_scare()) end)
+    if not ok then return false, msg end
+    if not fixed then M.fakes = M.fakes + 1; if M.last_fx then M.last_fx.hunt = now end end
+    return true, "fake-out: " .. tostring(msg)
+end
+
 -------------------------------------------------------------------------------- API for main.lua
 M.EFFECTS = {
     watcher       = { cost = 3, cd = 900,  stop = watcher_stop, run = function(_, fx) return watcher_run(fx) end },
@@ -460,12 +795,20 @@ M.EFFECTS = {
     fake_safe     = { cost = 3, cd = 900,  stop = fake_stop,    run = function(_, fx) return fake_run(fx) end },
     lights_toward = { cost = 5, cd = 1200, stop = toward_stop,  run = function(_, fx) return toward_run(fx) end },
     dont_move     = { cost = 4, cd = 1200, stop = dm_stop,      run = function(_, fx) return dm_run(fx) end },
+    infrasound    = { cost = 2, cd = 900,  stop = infra_stop,   run = function(_, fx) return infra_run(fx) end },
+    red_light     = { cost = 3, cd = 900,  stop = red_stop,     run = function(_, fx) return red_run(fx) end },
+    shadow_corner = { cost = 4, cd = 900,  stop = rv_stop,      run = function(_, fx) return reveal_run(false, fx) end },
+    jerky         = { cost = 5, cd = 1200, stop = rv_stop,      run = function(_, fx) return reveal_run(true, fx) end },
+    lurker        = { cost = 4, cd = 1800, stop = lurker_stop,  run = function(_, fx) return lurker_run(fx) end },
+    lurker_now    = { cost = 1, cd = 0,    run = function() return lurker_now() end },
+    lurker_end    = { cost = 1, cd = 0,    run = function() return lurker_end() end },
+    fake_out      = { cost = 4, cd = 1800, run = function(_, fx) return fake_out_run(fx) end },
 }
-function M.busy() return H.valid(W.a) or H.valid(D.a) or F.on or FS.on or DM.on end
+function M.busy() return H.valid(W.a) or H.valid(D.a) or F.on or FS.on or DM.on or IS.c ~= nil or RL.saved ~= nil or RV.kind ~= nil or LK.on end
 function M.init(helpers)
     H = helpers
     S = H.S
-    log("scares 47-52 loaded (more.lua)")
+    log("scares 47-58 loaded (more.lua)")
 end
 
 return M

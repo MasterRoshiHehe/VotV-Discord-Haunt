@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.15.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.16.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.15";
+    internal const string Version = "1.9.16";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -76,6 +76,10 @@ static class HauntBot
         new[] { "watcher", "Watcher outside a window (night, indoors)" }, new[] { "vent_doll", "Doll head in a vent above them" },
         new[] { "mimic_steps", "Footsteps that copy theirs" }, new[] { "fake_safe", "Fake safe: scare, long quiet, small scare" },
         new[] { "lights_toward", "Lights go out room by room toward them" }, new[] { "dont_move", "Don't move: heartbeat, moving is punished" },
+        new[] { "infrasound", "Infrasound: a low rumble" }, new[] { "red_light", "Red light with uneasy music" },
+        new[] { "shadow_corner", "Shadow in the corner (seen only in flickers)" }, new[] { "jerky", "Jerky figure: closer each blink" },
+        new[] { "lurker", "Lurker: a far figure comes and goes (10-15 min)" }, new[] { "lurker_now", "Lurker: show it now (lurker running)" },
+        new[] { "lurker_end", "Lurker: end it now" }, new[] { "fake_out", "Fake-out: a HUNT build-up, then nothing" },
         new[] { "random", "Random scare" },
     };
     // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -89,7 +93,7 @@ static class HauntBot
         { "spawn", 2 }, { "sting", 2 }, { "switch", 2 }, { "throw", 2 }, { "tip", 2 }, { "voice", 2 },
         { "water", 2 }, { "figure", 3 }, { "ghost", 3 }, { "power", 3 }, { "stalker", 3 }, { "doorside", 4 },
         { "lights_out", 4 }, { "cupboards", 5 }, { "false_hunt", 5 }, { "presence", 5 }, { "ceiling", 6 }, { "dont_look", 6 },
-        { "mannequin", 7 }, { "storm", 7 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 1 }, { "rearrange", 2 }, { "quiet", 2 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 2 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "hunt", 8 }, { "trip", 8 },
+        { "mannequin", 7 }, { "storm", 7 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 1 }, { "rearrange", 2 }, { "quiet", 2 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 2 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 5 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
         { "chase", 9 }, { "lockdown", 10 } };
 
     static Dictionary<string, int> Prices()
@@ -652,7 +656,7 @@ static class HauntBot
         var sb = new StringBuilder("HB1 st " + Me + "\ngame=" + (age <= 15 ? "1" : "0") + "\n");
         foreach (var k in new[] { "enabled", "allow_discord", "budget", "budget_max", "state", "held", "version", "last" })
             if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
-        foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last")) sb.Append(kv.Key + "=" + kv.Value + "\n");
+        foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker")) sb.Append(kv.Key + "=" + kv.Value + "\n");
         lock (queue) { int wi = 0; foreach (var w in queue) sb.Append("wait_" + (++wi) + "=" + w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name.Replace("\n", " ") + "\n"); }
         foreach (var l in PotBus()) sb.Append(l + "\n");
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("cd_")))
@@ -873,7 +877,7 @@ static class HauntBot
     }
     static readonly Dictionary<string, Pot> pots = new Dictionary<string, Pot>();
     static readonly string NotifyFile = Path.Combine(Dir, "hauntbot_notify.txt"), IamFile = Path.Combine(Dir, "hauntbot_iam.txt");
-    internal static readonly string[] NoPot = { "random", "voice", "soundboard", "email" };
+    internal static readonly string[] NoPot = { "random", "voice", "soundboard", "email", "lurker_now", "lurker_end" };
 
     // <uid>=<value> files; every copy keeps its own (each one sees every command)
     static Dictionary<string, string> KvFile(string file, string key, string set)
@@ -1981,6 +1985,12 @@ static class HauntBot
             var f = m["mission"].Split(new[] { '|' }, 5);
             long till; long.TryParse(f.Length > 1 ? f[1] : "0", out till);
             if (f.Length == 5 && till > now) sb.Append("\nMission: scare them while they " + f[4] + " (+" + f[2] + ", " + Span((int)(till - now)) + " left).");
+        }
+        if (m.ContainsKey("lurker"))
+        {
+            var f = m["lurker"].Split('|');
+            long till; long.TryParse(f[0], out till);
+            if (f.Length == 2 && till > now) sb.Append("\nLurker: running, " + Span((int)(till - now)) + " left, " + f[1] + " appearance(s) left (/spook1 Lurker: show it now / end it now).");
         }
         if (m.ContainsKey("mission_last"))
         {

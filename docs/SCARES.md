@@ -57,6 +57,12 @@
 | 50 | fake_safe | 3 | 900 s | A jumpscare 2.5 m behind-ish (plus a light flicker if a lit room is near), then fakesafe_quiet s (60, +-20 %) of nothing, then a breath at the head. |
 | 51 | lights_toward | 5 | 1200 s | Up to 8 lit light groups within 40 m go out one at a time, farthest first, with the game's leverOff sound at each (1-1.8 s apart), 4-7 s of dark, then all back as their switches say. Needs 2+ lit rooms. |
 | 52 | dont_move | 4 | 1200 s | A heartbeat for 15-25 s, getting faster. After 1.5 s, if the body moves faster than 60 cm/s (head turning does not count) the punishment comes (dontmove_punish): Scare = a jumpscare behind the head, lights within 15 m out for 5 s, sanity -dontmove_sanity % (10); HUNT = the hunt (Scare if it can't start). Standing still: it just fades. |
+| 53 | infrasound | 2 | 900 s | The game's signal_bassechos1_low at half pitch (deep rumble), 2D, fading in 6 s, held, fading out 6 s; 20-40 s. |
+| 54 | red_light | 3 | 900 s | Every lamp of the lit light groups within 30 m (ceilingLamp PointLight, ambientLight RectLights) turns deep red for 10-20 s with the game's ambience_threat playing; the old colours come back on every end. |
+| 55 | shadow_corner | 4 | 900 s | Room lights within 12 m go dark (or the flashlight, menu "Scares 55-56 light"); the game's shadow figure stands near a wall ahead, off to one side, and is visible ONLY during 3-4 short blinks of light. Gone before the light comes back. |
+| 56 | jerky | 5 | 1200 s | Like 55, but 5 blinks: each blink it stands closer on a line from 6-8 m to 1 m ahead; the last blink comes with a jumpscare. |
+| 57 | lurker | 4 | 1800 s | 10-15 min session (not random). Every 30-90 s a roll; ~40 % of them the shadow figure stands at the edge of view far off (outdoors 60-80 / 40-55 / 25-35 m for appearance 1/2/3; indoors the far end of the room or corridor, then 70 % / 50 %). Looking at it 1.5 s or walking 4 m toward it: it fades. Unseen: gone at the next roll. Ends after 3 appearances, time, sleep, PANIC, mod off. `lurker_now` (1) shows it now, `lurker_end` (1) ends it. Friends see it in /haunt-status. |
+| 58 | fake_out | 4 | 1800 s | The HUNT's own build-up (flicker, heartbeat, steps), then nothing; 20-40 s later one small scare (sound, breath, knock or bang). Shares the HUNT cooldown both ways; at most one per two real HUNTs (the first is free). Not random. |
 | - | (mirror idea) | - | - | Skipped: ATV_C has no mirror or scene capture component |
 
 Fixed in 1.5.0: scare 11 (power cut) left every room switched off after the power came back (the game's own
