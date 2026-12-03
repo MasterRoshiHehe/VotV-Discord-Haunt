@@ -30,7 +30,7 @@
 | 23 | bang | 1 | 300 s | 1-3 loud bangs (door hit / metal / bang) from another room 8-18 m away, behind a wall |
 | 24 | cupboard | 2 | 300 s | One kitchen cupboard, fridge/microwave door or locker within 15 m opens by itself (half the time it slams shut again 1.5-3.5 s later), or an open one slams shut. Slams 40% louder |
 | 25 | cupboards | 5 | 900 s | 3-6 cupboards, fridge doors and lockers within 15 m open one after another, then each slams shut 1.2-2.5 s later. Slams 40% louder. Needs at least 2 nearby |
-| 26 | water | 2 | 900 s | A sink, shower or outdoor tap 3-20 m away that is off turns on by itself (the game's own toggle, silent). Stays on until you turn it off |
+| 26 | water | 2 | 900 s | A sink, shower or outdoor tap up to 20 m away that is off turns on by itself (the game's own toggle, silent). Stays on until you turn it off |
 | 27 | light_on | 2 | 900 s | A dark room 8-25 m away (with power) gets its wall switch flipped on with the game's click. Stays on like a real flip |
 | 28 | doorside | 4 | 900 s | One of the scare-4 items appears 1.5 m behind a closed plain door 1.5-12 m away, on the side the player is not on (door_C root = doorway middle; the axis the player is furthest along is the doorway normal). Only where the eyes cannot see the spot and the doorway side is free. Vanishes after the scare-4 time (5-60 min) |
 | 29 | chase | 9 | 2400 s | Lights stutter, heartbeat. After 6-9 s the game's hallucination corpse (npc_insanity_corpse) spawns 12-18 m away (behind if possible) and walks to you with the game's own pathing, moaning. Invisible until 5 m (its own appear, glowing eyes). Its attack is switched off; at 2.3 m it dissolves with the sting. Never touches you. Ends after 50 s anyway |

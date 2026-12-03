@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.1"
+local VERSION = "haunt 1.9.2"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -1042,7 +1042,7 @@ local function on_restore(why)
     turned_on = {}
 end
 
--- 26: a tap that is off, 3-20 m away, turns on with the game's own toggle (the same state + refresh the player's
+-- 26: a tap that is off, up to 20 m away (also right next to the player: friend at a shower got "0 in range" with the old 3 m minimum, 1.9.2), turns on with the game's own toggle (the same state + refresh the player's
 -- use action sets, without its 2D click): sink_C.isOn + updIsOn(), prop_shower_C.running_cold + updWater() (only
 -- useType 0, like the game), faucet_C.active + upd(). Stays on until the player turns it off.
 local WATER = {
@@ -1059,7 +1059,7 @@ local function fx_water()
         for _, a in ipairs(FindAllOf(w.cls) or {}) do
             if valid(a) and cname(a) == w.cls then
                 local okd, d = pcall(function() return dist(loc(a), cam) end)
-                if okd and d >= 300 and d <= 2000 then
+                if okd and d <= 2000 then
                     seen = seen + 1
                     local ok, good = pcall(function() return (not w.ok or w.ok(a)) and not w.is_on(a) end)
                     if ok and good then c[#c + 1] = { w, a, d } end
@@ -1067,7 +1067,7 @@ local function fx_water()
             end
         end
     end
-    if #c == 0 then return false, string.format("no tap that is off 3-20 m away (%d taps in range)", seen) end
+    if #c == 0 then return false, string.format("no tap that is off within 20 m (%d taps in range, all on)", seen) end
     local x = c[math.random(#c)]
     local w, a = x[1], x[2]
     w.set(a, true)
@@ -2349,6 +2349,7 @@ local function command(line)
             results[#results + 1] = string.format("place=%s %.0f %.0f %.0f", rid, last_place.X, last_place.Y, last_place.Z)
         end
         if rid then
+            if not ok then msg = tostring(msg or "") .. "; no fear points used" end   -- run_effect only charges after a scare happened
             results[#results + 1] = string.format("result=%s %d %s", rid, code or (ok and 1 or 0), (tostring(msg or ""):gsub("[\r\n]", " ")))
             while #results > 20 do table.remove(results, 1) end
         end

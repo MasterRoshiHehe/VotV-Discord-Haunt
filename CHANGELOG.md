@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.2
+- Scare 26 also uses a tap or shower right next to you (it needed one at least 3 m away, so a friend next to a
+  shower got "Did not happen").
+- "Did not happen" replies now say no fear points were used (they never were; the number shown is what is left).
+
 ## 1.9.1
 - Scare 36: when the lights go out you hear the base's own power-off sound. VR menu: Haunt > Flicker, items >
   Scare 36 power-off sound.
