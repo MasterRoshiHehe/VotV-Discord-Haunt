@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.17.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.18.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.17";
+    internal const string Version = "1.9.18";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -160,12 +160,14 @@ static class HauntBot
                 if (!running) continue;
                 long age;
                 var m = ReadStatus(out age);
-                if (age > 15 || !m.ContainsKey("mission")) continue;
-                var f = m["mission"].Split(new[] { '|' }, 5);
-                if (f.Length < 5 || f[0] + f[1] == told) continue;
+                if (age > 15) continue;
+                var f = m.ContainsKey("mission") ? m["mission"].Split(new[] { '|' }, 5) : new string[0];
+                string cur = f.Length < 5 ? "" : f[0] + f[1];
+                if (cur == told) continue;
                 bool first = told == null;
-                told = f[0] + f[1];
-                if (first) continue;   // HauntBot just started: that one was already sent (or is old)
+                told = cur;
+                // a mission already up at HauntBot's first look was sent before (or is old); one posted later is new
+                if (first || cur == "") continue;
                 long till; long.TryParse(f[1], out till);
                 string text = "\U0001F3AF **Mission for " + Me + "**: scare them while they " + f[4] + ". Pays **+" + f[2] + "** fear points to the first friend whose scare lands then. Ends <t:" + till + ":R>. Any scare counts (/spook1 to /spook10, the panel).";
                 foreach (var u in KvFile(NotifyFile, null, null).Keys)
@@ -2059,7 +2061,7 @@ static class HauntBot
         // 1.9.10: first scare of each real day (the player's PC date) is free
         if (poolKey != null && m.ContainsKey("daily_free") && m["daily_free"] != "0" && m.ContainsKey("today"))
             s += m.ContainsKey("day_" + poolKey) && m["day_" + poolKey] == m["today"] ? " Your free scare of today is used." : " Your first scare today is free.";
-        else s += " Fear budget (random scares, menu) " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + mx + ".";
+        if (poolKey == null) s += " Fear budget (random scares, menu) " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + mx + ".";
         // 1.9.7: who sent the scares that wait; the player himself (window, /haunt-iam) only gets how many
         var wl = new List<string>();
         lock (queue) foreach (var w in queue) wl.Add(w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name);

@@ -492,7 +492,10 @@ local function infra_run(fixed)
         local t = os.clock() - t0
         if t >= T then infra_stop("time"); return end
         local v = math.min(1, t / 6, (T - t) / 6)
-        if not H.valid(IS.c) or not IS.c:IsPlaying() then IS.c = sound2d(RUMBLE, 0.05, 0.5) end
+        local playing = false
+        pcall(function() playing = IS.c:IsPlaying() end)
+        -- SpawnSound2D(bAutoDestroy false): a finished wave's component stays until destroyed, so drop it first
+        if not playing then sound_off(IS.c); IS.c = sound2d(RUMBLE, 0.05, 0.5) end
         if IS.c then pcall(function() IS.c:SetVolumeMultiplier(math.max(0.01, S.volume * 1.6 * v)) end) end
         H.after(0.25, tick)
     end

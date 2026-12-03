@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.17"
+local VERSION = "haunt 1.9.18"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -2432,7 +2432,8 @@ BON.LIST = {
     { 38, "are running", 15, 1, function() return BON.speed() > 450 end },
     { 39, "are walking slowly", 20, 1, function() local v = BON.speed(); return v > 20 and v < 200 end },
     { 40, "are crouching", 15, 2, function() return player().bIsCrouched == true end },
-    { 46, "have had no scare for 10 min", 30, 1, function() return os.time() - last_scare >= 600 end },
+    -- BON.before: last_scare before this scare ran (run_effect has already set last_scare to now when this is checked)
+    { 46, "have had no scare for 10 min", 30, 1, function() return os.time() - (BON.before or last_scare) >= 600 end },
     { 50, "are indoors at night", 25, 1, function() return BON.night() and indoors() end, "night" },
     { 51, "read their mail: send the email scare (/spook email or /haunt-email) while they are inside", 30, 1,
         function(name) return name == "email" and indoors() end },
@@ -2794,6 +2795,7 @@ local function command(line)
             args = { unhex(w[3]):sub(1, 80), unhex(w[4]):sub(1, 1500), tonumber(w[5]) }   -- w[5]: sender 0-9 (1.9.8)
         end
         local ok, msg, code
+        BON.before = last_scare   -- mission 46
         -- Asleep, paused or on a screen: a friend's scare waits (user) and plays once that is over. Not sounds a friend
         -- plays live (soundboard, voice: HauntBot plays those right away).
         local why = blocked()

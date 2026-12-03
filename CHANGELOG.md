@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.18
+- Fix: the mission "have had no scare for 10 min" could never be done (the scare that should count reset the clock
+  before the check).
+- Fix: HauntBot never sent the first mission of a game session by DM when it was already running before the game.
+- Fix: `/haunt-status` showed friends the player's own random-scare budget when the daily free scare is off.
+- Infrasound (53): a rumble that ended and restarted no longer leaves its old sound behind.
+- Update both the mod and HauntBot.
 ## 1.9.17
 - **Pool-only spooks.** Four big ones that friends can only buy together with `/haunt-pot`: two new ones (59 and
   60, what they are: docs/SCARES.md, spoilers) and the old scares 31 and 32, now 15 and 13 points. When the pot
