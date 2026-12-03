@@ -78,6 +78,11 @@ Friends then use `/spook` (smaller scares) or `/scare` (the big ones), or the bu
 
 Several players at once, one bot: [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 
+## Something broke?
+
+Press **Bug report** in the HauntBot window: it saves one text file on the desktop (versions, settings, recent logs,
+crash records; user name and tokens masked, nothing uploaded). Send that file.
+
 ## For developers
 
 - `mod/`: the game mod (UE4SS Lua). `bot/`: HauntBot source. `docs/`: design, scare list, Discord setup.
