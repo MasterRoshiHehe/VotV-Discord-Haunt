@@ -1627,13 +1627,14 @@ class HauntForm : Form
         var p1 = Step("1   Your bot's token  (a password for your bot)", 96, 150);
         L(p1, "Discord Developer Portal > New Application > name it > Create > Bot > Reset Token > Copy.\r\nThen press Paste and Save. It is saved only on this PC. Never give it to anyone.", 10, 30, 530, 36, Dim, F(9, FontStyle.Regular));
         tokenBox = new TextBox { Left = 10, Top = 72, Width = 526, UseSystemPasswordChar = true, BackColor = Color.FromArgb(8, 5, 12), ForeColor = Cyan, BorderStyle = BorderStyle.FixedSingle, Font = F(10, FontStyle.Regular) };
-        if (HauntBot.HasToken) tokenBox.Text = "(saved)";
-        tokenBox.Enter += (s, e) => { if (tokenBox.Text == "(saved)") tokenBox.Text = ""; };
+        // The box stays empty: the saved token lives only in haunt_discord.txt. (It used to show "(saved)", which the
+        // box wiped when it got focus at start, so the token looked lost and was pasted again every time.)
         p1.Controls.Add(tokenBox);
         B(p1, "Open Developer Portal", 10, 104, 170, Purple, (s, e) => HauntBot.OpenUrl("https://discord.com/developers/applications"));
         B(p1, "Paste", 186, 104, 80, Purple, (s, e) => { try { tokenBox.Text = Clipboard.GetText().Trim(); } catch { } });
         B(p1, "Save token", 272, 104, 110, Ecto, (s, e) => SaveToken());
         tokenMsg = L(p1, "", 388, 100, 155, 46, Dim, F(8.5f, FontStyle.Regular));
+        if (HauntBot.HasToken) { tokenMsg.ForeColor = Ecto; tokenMsg.Text = "Saved on this PC, also through updates. Nothing to paste."; }
 
         // 2 connect
         var p2 = Step("2   Connect to Discord", 254, 150);
@@ -1817,7 +1818,7 @@ class HauntForm : Form
     void SaveToken()
     {
         string t = tokenBox.Text;
-        if (t == "(saved)") { tokenMsg.Text = "Already saved. Paste a new one to replace it."; return; }
+        if (t.Trim() == "") { tokenMsg.Text = HauntBot.HasToken ? "Already saved. Paste a new one only to replace it." : "Paste your token first."; return; }
         tokenMsg.ForeColor = Cyan; tokenMsg.Text = "Checking with Discord...";
         new Thread(() =>
         {
@@ -1827,7 +1828,7 @@ class HauntForm : Form
                 Ui(() =>
                 {
                     tokenMsg.ForeColor = Ecto; tokenMsg.Text = "Works! Bot: " + name;
-                    tokenBox.Text = "(saved)";
+                    tokenBox.Text = "";
                     HauntBot.Stop(); HauntBot.Start();
                     ShowState("Connecting to Discord...");
                     string u = HauntBot.InviteUrl();
