@@ -12,7 +12,7 @@ second ATV engine, the game's hallucination sounds. **Not approved:** outside cr
 | Batch | Themes | Version | State |
 |---|---|---|---|
 | 1 | servers, terminal, clock, kitchen | 1.9.29 | built, awaiting user test |
-| 2 | door (knock, then Lockdown's jam wiggle), atv (second engine far behind), insanity (game's hallucination sounds) | - | after batch 1 result |
+| 2 | door, atv, insanity | 1.9.32 | built 2026-12-03 (user said continue before testing batch 1), awaiting test |
 
 ## Batch 1: what each uses (checked in dumps, CL-18319896)
 | Theme | Tease | Game things | Payoff |
@@ -21,6 +21,10 @@ second ATV engine, the game's hallucination sounds. **Not approved:** outside cr
 | terminal | 6-14 key clicks, typing rhythm | `/Game/audio/ui/terminalClick_Cue` at `laptop_C`, `analogDScreenTest_C`, `panel_SATconsole_C` 2.5-25 m away | 11 power cut |
 | clock | 6-12 ticks, 1 per second, 4-9 m away, behind/side | `gclock_tick_Cue` (prop_gclock re-triggers it per swing); no `prop_gclock_C` within 8 m | 23 bang |
 | kitchen | one slam, 3-30 m | `impact_fridgeDoor_Cue` at `prop_fridgeDoor_C` / `prop_fridgeDoor2_C` / `prop_fridge_C` (sound only) | 26 water |
+
+| door | metalDoorKnock_Cue 60 cm behind a closed plain door 3-15 m away, then 1-2 jammed wiggles | door_C: `jammed = true` + `doorOpen(false)` = openJammed timeline (not jam(): it closes, sparks keypads, jamCancel opens); jammed back to false after 1.8-3.4 s / on stop | 28 doorside, else 3 door |
+| atv | ATV engine loop 50-70 m behind (behind the ATV if riding), 4-7 s, fade out | ATV_C.audio_car_drive_loop.Sound, tracked SpawnSoundAtLocation; riding or outdoors only | 41 / 39 (riding), 40 |
+| insanity | one insanitySfx_* cue 5-14 m away | metalClings, snapping, crackling, audioShuffle_short/medium/long (ticker_lightsanity) | 9 stalker |
 
 All cues are one-shots (no SoundNodeLooping). Racks stand outside: the server tease refuses indoors far from them.
 

@@ -7,7 +7,7 @@
 --   payoff_<theme>  the payoff now, at the payoff scare's price; tease_discount % off while the theme is "armed"
 --                   (teased in the last tease_armed_min min)
 --   spook_<theme>   tease now + a sure payoff after the pause, one purchase (tease + payoff price)
--- Batch 1 (user-approved 2026-12-03): servers, terminal, clock, kitchen.
+-- Batch 1 (user-approved 2026-12-03): servers, terminal, clock, kitchen. Batch 2 (1.9.31): door, atv, insanity.
 -- Game facts (dumps, CL-18319896):
 --  servers  serverBox_C.server_loop (AudioComponent, wave server_loop, VolumeMultiplier 0.1) and server_snd (server_Cue)
 --           are the racks' own hum (setActive / powerChanged switch them). The tease fades them with
@@ -20,20 +20,32 @@
 --           swing), one tick a second, somewhere with no prop_gclock_C within 8 m.
 --  kitchen  /Game/audio/effects/physics/impact/impact_fridgeDoor_Cue (one-shot; fridgeGlow_C's knocks use it) at a
 --           fridge door (prop_fridgeDoor_C, prop_fridgeDoor2_C) or prop_fridge_C. Sound only: no door moves.
+--  door     metalDoorKnock_Cue on the far side of a closed plain door_C 3-15 m away, then the door "tries to open": the
+--           game's own jammed-door path (door_C.doorOpen with jammed = true plays the openJammed timeline: both halves
+--           slide 16 cm and back, slide + clunk sounds), once or twice, then jammed goes back to false. Lockdown uses
+--           the same wiggle. jam() is NOT used (it closes the door, sparks keypads and its jamCancel opens the door).
+--  atv      the ATV's own engine loop (ATV_C.audio_car_drive_loop.Sound) 50-70 m behind the player (behind the ATV
+--           while riding), 4-7 s, fading out. Only while riding or outdoors (indoors() = main.lua's check).
+--  insanity one of the game's own hallucination sounds (insanityAudioEvents/insanitySfx_metalClings, _snapping,
+--           _crackling, _audioShuffle_short/medium/long: what ticker_lightsanity plays at low sanity), 5-14 m away.
 -- Payoffs (existing scares; their own on/off switch and cooldown apply): servers, terminal -> 11 power cut (restores
--- itself), clock -> 23 bang, kitchen -> 26 water.
+-- itself), clock -> 23 bang, kitchen -> 26 water, door -> 28 something behind a closed door (else 3 door),
+-- atv -> 41 second engine / 39 headlights (riding) or 40 parked ATV rolls, insanity -> 9 stalker.
 -- Timers: only Haunt's own list (H.after), set when a tease starts; pending payoffs are checked by M.tick() from
 -- main.lua's 0.5 s loop. stop() (PANIC, mod off, level change): server hum back to full, clicks/ticks still to come
 -- cancelled, pending payoffs dropped.
 
 local M = {}
 
-M.ORDER = { "servers", "terminal", "clock", "kitchen" }
+M.ORDER = { "servers", "terminal", "clock", "kitchen", "door", "atv", "insanity" }
 local THEME = {
     servers  = { what = "the server hum dips",          payoff = { "power" } },
     terminal = { what = "clicks at an empty computer",   payoff = { "power" } },
     clock    = { what = "a clock ticks where there is none", payoff = { "bang" } },
     kitchen  = { what = "a fridge door slams",           payoff = { "water" } },
+    door     = { what = "a knock, then the door tries to open", payoff = { "doorside", "door" } },
+    atv      = { what = "a second ATV engine far behind", payoff = { "atv_engine", "atv_light", "atv_moved" } },
+    insanity = { what = "a hallucination sound",          payoff = { "stalker" } },
 }
 M.THEME = THEME
 
@@ -43,6 +55,9 @@ M.DEFS = {
     { key = "tease_on_terminal", label = "Tease: clicks at a computer",     kind = "tog", def = 1 },
     { key = "tease_on_clock",    label = "Tease: clock ticking",            kind = "tog", def = 1 },
     { key = "tease_on_kitchen",  label = "Tease: fridge door slam",         kind = "tog", def = 1 },
+    { key = "tease_on_door",     label = "Tease: knock, door tries to open", kind = "tog", def = 1 },
+    { key = "tease_on_atv",      label = "Tease: second ATV engine",        kind = "tog", def = 1 },
+    { key = "tease_on_insanity", label = "Tease: hallucination sound",      kind = "tog", def = 1 },
     { key = "tease_payoff_pct",  label = "Teases with a payoff (%)",        kind = "num", def = 25, min = 0, max = 100, step = 5 },
     { key = "tease_wait_min",    label = "Payoff after tease from (s)",     kind = "num", def = 20, min = 5, max = 300, step = 5 },
     { key = "tease_wait_max",    label = "Payoff after tease to (s)",       kind = "num", def = 90, min = 5, max = 600, step = 5 },
@@ -68,6 +83,14 @@ local FX = "/Game/audio/effects/"
 local CLICK = "/Game/audio/ui/terminalClick_Cue.terminalClick_Cue"
 local TICK = FX .. "gclock_tick_Cue.gclock_tick_Cue"
 local FRIDGE = FX .. "physics/impact/impact_fridgeDoor_Cue.impact_fridgeDoor_Cue"
+local KNOCK = FX .. "metalDoorKnock_Cue.metalDoorKnock_Cue"
+local INS = FX .. "insanityAudioEvents/"
+local HALLU = {}
+for _, n in ipairs({ "metalClings", "snapping", "crackling", "audioShuffle_short", "audioShuffle_medium", "audioShuffle_long" }) do
+    HALLU[#HALLU + 1] = INS .. "insanitySfx_" .. n .. "_Cue.insanitySfx_" .. n .. "_Cue"
+end
+local ATT_FAR = "/Game/audio/misc/att_far_noAO.att_far_noAO"
+local ROT0 = { Pitch = 0, Yaw = 0, Roll = 0 }
 
 -------------------------------------------------------------------------------- helpers
 local function off_view(c, yaw, l) return math.abs(((math.deg(math.atan(l.Y - c.Y, l.X - c.X)) - yaw + 540) % 360) - 180) end
@@ -187,6 +210,124 @@ T.kitchen = function(fixed)
     return true, string.format("a fridge door slammed %.0f m away", x.d / 100), x.l
 end
 
+-- door: jammed = true only for the wiggle; V.jams = doors this mod set, put back by the timer or stop()
+V.jams = {}
+local function unjam(d)
+    for i, x in ipairs(V.jams) do
+        if x == d then
+            table.remove(V.jams, i)
+            if H.valid(d) then pcall(function() d.jammed = false end) end
+            return true
+        end
+    end
+end
+T.door = function(fixed)
+    local c, yaw = H.camera()
+    if not c then return false, "no camera" end
+    local list = {}
+    for _, d in ipairs(FindAllOf("door_C") or {}) do
+        if H.valid(d) then
+            local ok, good, l = pcall(function()
+                return d.active and not d.isMoving and not d.jammed and not d.superClosed and not d.isOpened
+                    and not H.valid(d.trigger_opened) and not H.valid(d.trigger_closed) and d.passlocks:GetArrayNum() == 0, H.loc(d)
+            end)
+            if ok and good then
+                local dd = H.dist(c, l)
+                if dd >= 300 and dd <= 1500 then list[#list + 1] = { a = d, l = l, d = dd } end
+            end
+        end
+    end
+    local x = pick(list, c, yaw)
+    if not x then return false, "no closed plain door 3-15 m away" end
+    local d = x.a
+    -- knock from the far side: 60 cm past the door, away from the player, at hand height
+    local dx, dy = x.l.X - c.X, x.l.Y - c.Y
+    local n = math.max(1, math.sqrt(dx * dx + dy * dy))
+    local at = { X = x.l.X + dx / n * 60, Y = x.l.Y + dy / n * 60, Z = x.l.Z + 110 }
+    local ok, e = H.play_at(KNOCK, at, vol(1), fixed)
+    if not ok then return false, e end
+    local g = V.gen
+    local t1 = fixed and 2 or rnd(1.5, 3)
+    local twice = fixed or math.random() < 0.6
+    local function wiggle()
+        if V.gen ~= g or not H.valid(d) then return end
+        pcall(function()
+            if d.isOpened or d.isMoving then return end
+            if not d.jammed then d.jammed = true; V.jams[#V.jams + 1] = d end
+            d:doorOpen(false)   -- jammed: the game's openJammed wiggle, no opening
+        end)
+    end
+    H.after(t1, wiggle)
+    if twice then H.after(t1 + 1.6, wiggle) end
+    H.after(t1 + (twice and 3.4 or 1.8), function() unjam(d) end)   -- always, even after a stop (stop unjams too)
+    return true, string.format("knock on a door %.0f m away, then it tried to open %s", x.d / 100, twice and "twice" or "once"), x.l
+end
+
+-- atv: tracked looping sound (the engine loop), faded and destroyed by its own timers or stop()
+V.comps = {}
+local function kill_comps(fade)
+    local n = 0
+    for _, comp in ipairs(V.comps) do
+        if H.valid(comp) then
+            n = n + 1
+            pcall(function() comp:Stop() end)
+            if H.valid(comp) then pcall(function() comp:K2_DestroyComponent(comp) end) end
+        end
+    end
+    V.comps = {}
+    return n
+end
+T.atv = function(fixed)
+    local c, yaw = H.camera()
+    if not c then return false, "no camera" end
+    local me = H.player()
+    local ridden, any = nil, nil
+    for _, a in ipairs(FindAllOf("ATV_C") or {}) do
+        if H.valid(a) then
+            any = any or a
+            pcall(function() if a.isDriven and H.valid(a.player) and a.player:GetAddress() == me:GetAddress() then ridden = a end end)
+        end
+    end
+    if not any then return false, "no ATV in the world (its engine sound is needed)" end
+    local snd = nil
+    pcall(function() snd = (ridden or any).audio_car_drive_loop.Sound end)
+    if not H.valid(snd) then return false, "the ATV's engine sound was not found" end
+    if not ridden and H.indoors and H.indoors() then return false, "the player is indoors and not riding" end
+    local r = (fixed and 60 or rnd(50, 70)) * 100
+    local at
+    if ridden then
+        local l, f = H.loc(ridden), ridden:GetActorForwardVector()
+        at = { X = l.X - f.X * r, Y = l.Y - f.Y * r, Z = l.Z + 50 }
+    else
+        at = H.around(c, yaw + 180 + (fixed and 0 or rnd(-35, 35)), r, 0)
+    end
+    local comp = nil
+    pcall(function()
+        comp = H.gps():SpawnSoundAtLocation(me, snd, at, ROT0, math.max(0.01, S.volume * vol(0.5)), fixed and 0.9 or rnd(0.82, 0.95), 0, H.asset(ATT_FAR), nil, true)
+    end)
+    if not H.valid(comp) then return false, "could not start the engine sound" end
+    V.comps[#V.comps + 1] = comp
+    local len = fixed and 5 or rnd(4, 7)
+    pcall(function() comp:FadeIn(1.0, 1.0, 0) end)
+    H.after(len, function() if H.valid(comp) then pcall(function() comp:FadeOut(1.5, 0) end) end end)
+    H.after(len + 1.7, function()   -- always (also after a stop: then already gone)
+        for i, x in ipairs(V.comps) do if x == comp then table.remove(V.comps, i); break end end
+        if H.valid(comp) then pcall(function() comp:Stop() end); if H.valid(comp) then pcall(function() comp:K2_DestroyComponent(comp) end) end end
+    end)
+    return true, string.format("a second ATV engine %.0f m behind %s for %.0f s", r / 100, ridden and "the ATV" or "the player", len), at
+end
+
+T.insanity = function(fixed)
+    local c, yaw = H.camera()
+    if not c then return false, "no camera" end
+    local path = HALLU[math.random(#HALLU)]
+    if fixed then path = HALLU[1] end
+    local at = H.around(c, fixed and yaw + 120 or rnd(0, 360), (fixed and 7 or rnd(5, 14)) * 100, fixed and 0 or rnd(-40, 60))
+    local ok, e = H.play_at(path, at, vol(1), fixed)
+    if not ok then return false, e end
+    return true, string.format("%s %.0f m away", path:match("insanitySfx_(.-)_Cue"), H.dist(c, at) / 100), at
+end
+
 -------------------------------------------------------------------------------- armed themes, payoffs
 local function armed(th)
     local a = V.armed[th]
@@ -285,8 +426,15 @@ local function stop(why, forget)
     V.gen = V.gen + 1
     V.dip_tok = V.dip_tok + 1
     if forget then n = #V.dipped; V.dipped = {} else n = undip(0.3) end   -- old level's components: not touched
+    local nj, nc = #V.jams, #V.comps
+    if forget then V.jams, V.comps = {}, {}
+    else
+        while #V.jams > 0 do unjam(V.jams[1]) end
+        kill_comps()
+    end
+    n = n + nj + nc
     V.pending, V.armed, V.disarm = {}, {}, {}
-    if np > 0 or n > 0 then log(string.format("stopped (%s): %d pending payoff(s) dropped, %d server sound(s) %s", why, np, n, forget and "forgotten" or "back to full")) end
+    if np > 0 or n > 0 then log(string.format("stopped (%s): %d pending payoff(s) dropped, %d server sound(s)/door(s)/engine(s) %s", why, np, n, forget and "forgotten" or "back to full")) end
 end
 M.stop = stop
 

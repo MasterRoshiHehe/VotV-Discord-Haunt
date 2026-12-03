@@ -32,13 +32,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.31.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.32.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.31";
+    internal const string Version = "1.9.32";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -145,11 +145,13 @@ static class HauntBot
     // (sometimes the real scare follows), payoff_<theme> = that real scare (cheaper while the theme is armed),
     // spook_<theme> = both in one purchase. Own commands /spook-tease, /spook-payoff, /spook-bundle, not /spook1..10:
     // payoff prices change while a theme is armed, which must not re-register the commands (PriceKey skips them).
-    internal static readonly string[] TeaseThemes = { "servers", "terminal", "clock", "kitchen" };
+    internal static readonly string[] TeaseThemes = { "servers", "terminal", "clock", "kitchen", "door", "atv", "insanity" };
     static readonly Dictionary<string, string> TeaseWhat = new Dictionary<string, string> {
-        { "servers", "the server hum dips" }, { "terminal", "clicks at an empty computer" }, { "clock", "a clock ticks where there is none" }, { "kitchen", "a fridge door slams" } };
+        { "servers", "the server hum dips" }, { "terminal", "clicks at an empty computer" }, { "clock", "a clock ticks where there is none" }, { "kitchen", "a fridge door slams" },
+        { "door", "a knock, then the door tries to open" }, { "atv", "a second ATV engine far behind" }, { "insanity", "a hallucination sound" } };
     static readonly Dictionary<string, string> PayoffWhat = new Dictionary<string, string> {
-        { "servers", "power cut" }, { "terminal", "power cut" }, { "clock", "a bang" }, { "kitchen", "a tap turns on" } };
+        { "servers", "power cut" }, { "terminal", "power cut" }, { "clock", "a bang" }, { "kitchen", "a tap turns on" },
+        { "door", "something left behind a door" }, { "atv", "ATV scare" }, { "insanity", "footsteps walk up behind them" } };
     internal static readonly string[][] Teases = TeaseThemes.SelectMany(t => new[] {
         new[] { "tease_" + t, "Tease: " + TeaseWhat[t] },
         new[] { "payoff_" + t, "Payoff (" + t + "): " + PayoffWhat[t] },

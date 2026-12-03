@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.32
+- **Teases, batch 2.** Three more: someone knocks on a closed door near you, then the door tries to open (it
+  shudders like a jammed door, once or twice, and stays shut); a second ATV engine far behind you (while riding,
+  or outdoors); one of the game's own hallucination sounds (metal clings, snapping, crackling, shuffling).
+  Their payoffs: something left behind a closed door, an ATV scare, and footsteps that walk up behind you.
+- Discord: the same `/spook-tease`, `/spook-payoff`, `/spook-bundle` now list 7 themes. F7: "Tease:" rows and
+  test rows for the new three.
+- Update the mod and HauntBot.
+
 ## 1.9.31
 - **Caught or safe.** The HUNT, Lockdown and The Chase now hunt you by sight. Get a wall or a closed door between you
   and it for a few seconds and you are safe: it leaves, the lights come back, nothing else happens. Get caught in the

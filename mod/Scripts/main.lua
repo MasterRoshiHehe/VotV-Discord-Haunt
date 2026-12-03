@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.31"
+local VERSION = "haunt 1.9.32"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -2307,7 +2307,7 @@ do
     local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "tease.lua")
     if ok and type(m) == "table" then
         local ok2, e2 = pcall(m.init, { S = S, log = log, after = after, valid = valid, asset = asset, player = player, camera = camera,
-            dist = dist, loc = loc, around = around, blocked = blocked, play_at = play_at, last_fx = last_fx }, DEFS, EFFECTS)
+            dist = dist, loc = loc, around = around, blocked = blocked, play_at = play_at, last_fx = last_fx, gps = gps, indoors = indoors }, DEFS, EFFECTS)
         if ok2 then FXF.tease = m else print("[Haunt] tease.lua init failed: " .. tostring(e2) .. "\n") end
     else print("[Haunt] tease.lua not loaded: " .. tostring(m) .. "\n") end
 end
