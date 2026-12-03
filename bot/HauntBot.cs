@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.11.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.12.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.11";
+    internal const string Version = "1.9.12";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -119,6 +119,42 @@ static class HauntBot
     static readonly Dictionary<string, string> guildNames = new Dictionary<string, string>();
     static string registeredPrices = null;
     static Thread priceThread;
+    // 1.9.12 missions: the mod posts mission=<n>|<until unix>|<pay>|<id>|<text>; each new one goes by DM to friends who
+    // typed /haunt-notify (never to whoever /haunt-iam linked to this PC's player). Nothing in the window log.
+    static void MissionLoop()
+    {
+        string told = null;
+        while (true)
+        {
+            Thread.Sleep(15000);
+            try
+            {
+                if (!running) continue;
+                long age;
+                var m = ReadStatus(out age);
+                if (age > 15 || !m.ContainsKey("mission")) continue;
+                var f = m["mission"].Split(new[] { '|' }, 5);
+                if (f.Length < 5 || f[0] + f[1] == told) continue;
+                bool first = told == null;
+                told = f[0] + f[1];
+                if (first) continue;   // HauntBot just started: that one was already sent (or is old)
+                long till; long.TryParse(f[1], out till);
+                string text = "\U0001F3AF **Mission for " + Me + "**: scare them while they " + f[4] + ". Pays **+" + f[2] + "** fear points to the first friend whose scare lands then. Ends <t:" + till + ":R>. Any scare counts (/spook, /scare, the panel).";
+                foreach (var u in KvFile(NotifyFile, null, null).Keys)
+                {
+                    if (IsMe(u)) continue;
+                    try
+                    {
+                        string ch = Str(Json.DeserializeObject(Http("POST", Api + "/users/@me/channels", Json.Serialize(new Dictionary<string, object> { { "recipient_id", u } }), true)) as Dictionary<string, object>, "id");
+                        Http("POST", Api + "/channels/" + ch + "/messages", Json.Serialize(new Dictionary<string, object> { { "content", text }, { "allowed_mentions", new Dictionary<string, object> { { "parse", new object[0] } } } }), true);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+    }
+
     static void PriceLoop()
     {
         while (true)
@@ -548,7 +584,7 @@ static class HauntBot
         var sb = new StringBuilder("HB1 st " + Me + "\ngame=" + (age <= 15 ? "1" : "0") + "\n");
         foreach (var k in new[] { "enabled", "allow_discord", "budget", "budget_max", "state", "held", "version", "last" })
             if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
-        foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("held_") || kv.Key == "queue_min")) sb.Append(kv.Key + "=" + kv.Value + "\n");
+        foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last")) sb.Append(kv.Key + "=" + kv.Value + "\n");
         lock (queue) { int wi = 0; foreach (var w in queue) sb.Append("wait_" + (++wi) + "=" + w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name.Replace("\n", " ") + "\n"); }
         foreach (var l in PotBus()) sb.Append(l + "\n");
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("cd_")))
@@ -1171,7 +1207,11 @@ static class HauntBot
         var prices = Prices();
         registeredPrices = PriceKey(prices);
         lock (guildNames) guildNames[gid] = gname;
-        if (priceThread == null) { priceThread = new Thread(PriceLoop) { IsBackground = true, Name = "scare prices" }; priceThread.Start(); }
+        if (priceThread == null)
+        {
+            priceThread = new Thread(PriceLoop) { IsBackground = true, Name = "scare prices" }; priceThread.Start();
+            new Thread(MissionLoop) { IsBackground = true, Name = "missions" }.Start();
+        }
         var cmds = new object[] {
             new Dictionary<string, object> { { "name", "spook" }, { "description", "Smaller scares, cheapest first (needs the " + roleName + " role)" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare (cheapest first, type to search)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } }, multi ? PlayerOption(false, " (empty = the player you picked last time)") : null, DelayOption()) } },
@@ -1856,6 +1896,42 @@ static class HauntBot
         return hide ? "\n" + l.Count + " scare" + (l.Count == 1 ? " is" : "s are") + " waiting." : "\nWaiting:\n" + string.Join("\n", l);
     }
 
+    // 1.9.12: mission, last mission, the asker's streak, bonus rules
+    internal static string BonusText(Dictionary<string, string> m, string poolKey)
+    {
+        var sb = new StringBuilder();
+        long now = Unix(DateTime.UtcNow);
+        if (m.ContainsKey("mission"))
+        {
+            var f = m["mission"].Split(new[] { '|' }, 5);
+            long till; long.TryParse(f.Length > 1 ? f[1] : "0", out till);
+            if (f.Length == 5 && till > now) sb.Append("\nMission: scare them while they " + f[4] + " (+" + f[2] + ", " + Span((int)(till - now)) + " left).");
+        }
+        if (m.ContainsKey("mission_last"))
+        {
+            var f = m["mission_last"].Split(new[] { '|' }, 4);
+            long t; long.TryParse(f[0], out t);
+            if (f.Length == 4 && now - t < 3600) sb.Append("\nLast mission: " + f[3] + (f[2] == "nobody" ? " (nobody did it)" : " (done by " + f[2] + ", +" + f[1] + ")") + ".");
+        }
+        if (poolKey != null && m.ContainsKey("bonus"))
+        {
+            var b = m["bonus"].Split(' ');
+            if (b.Length >= 6)
+            {
+                if (b[0] != "0")
+                {
+                    string st = m.ContainsKey("streak_" + poolKey) ? m["streak_" + poolKey] : null;
+                    int days = 0;
+                    if (st != null) { var p = st.Split(' '); if (p.Length > 1 && ((m.ContainsKey("today") && p[0] == m["today"]) || p[0] == DateTime.Now.AddDays(-1).ToString("yyyy-MM-dd"))) int.TryParse(p[1], out days); }
+                    sb.Append("\nYour streak: " + days + " day" + (days == 1 ? "" : "s") + " in a row (every 3rd day +" + b[1] + ").");
+                }
+                if (b[2] != "0") sb.Append("\nTeamwork: two friends scaring within " + b[3] + " s get +" + b[4] + " each.");
+                if (b[5] != "0") sb.Append("\nIf the player presses PANIC, points paid in the last minute come back.");
+            }
+        }
+        return sb.ToString();
+    }
+
     internal static string StatusText(string poolKey = null)
     {
         long age;
@@ -1873,7 +1949,9 @@ static class HauntBot
         // 1.9.7: who sent the scares that wait; the player himself (window, /haunt-iam) only gets how many
         var wl = new List<string>();
         lock (queue) foreach (var w in queue) wl.Add(w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name);
-        s += WaitingText(m, age, wl, poolKey == null || IsMe(poolKey.Substring(1)));
+        bool hideAll = poolKey == null || IsMe(poolKey.Substring(1));
+        s += WaitingText(m, age, wl, hideAll);
+        if (!hideAll) s += BonusText(m, poolKey);
         // cd_<scare>=<seconds left> when the status was written; minus its age = left now. Soonest first.
         var cds = m.Where(kv => kv.Key.StartsWith("cd_")).Select(kv =>
         {
@@ -2589,7 +2667,7 @@ class HauntForm : Form
         sb.Append("Your fear budget here: " + (r.Kv.ContainsKey(mine) ? r.Kv[mine] : v("budget_max")) + "/" + v("budget_max") + "\n");
         var rm = r.Kv.Where(kv => kv.Key.StartsWith("held_") || kv.Key == "queue_min").ToDictionary(kv => kv.Key, kv => kv.Value);
         var rw = r.Kv.Where(kv => kv.Key.StartsWith("wait_")).Select(kv => { var p = kv.Value.Split(new[] { ' ' }, 3); long t; long.TryParse(p.Length > 1 ? p[1] : "0", out t); return p[0] + " " + Math.Max(0, t - ago) + " " + (p.Length > 2 ? p[2] : "?"); });
-        string wt = HauntBot.WaitingText(rm, ago, rw, false);
+        string wt = HauntBot.WaitingText(rm, ago, rw, false) + HauntBot.BonusText(r.Kv, null);
         if (wt != "") sb.Append(wt.TrimStart('\n') + "\n");
         foreach (var kv in r.Kv.Where(kv => kv.Key.StartsWith("pot_"))) sb.Append("Open " + HauntBot.UnHex(kv.Value) + "\n  (join from your pot DM: /haunt-notify)\n");
         sb.Append("Last: " + v("last") + "\n");

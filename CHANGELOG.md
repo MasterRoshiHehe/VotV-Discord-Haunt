@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.12
+- **Bonuses for friends** (all on by default, settings in Haunt > Haunt: limits > Haunt: budget rules > Haunt: pots,
+  refill, daily > Bonuses and missions):
+  - Streak: a friend who scares you on 3 real days in a row gets +3 fear points (every 3rd day).
+  - Pair: two different friends scaring within 30 s both get +1.
+  - PANIC refund: when you press PANIC, fear points friends paid in the last minute come back.
+- **Missions**: every 20 min or so friends get a small challenge (scare them while they drive the ATV, sit on a
+  chair, are outside at night, read their mail...). HauntBot DMs it to friends who used `/haunt-notify`, never to
+  you. The first friend whose scare lands while you are in that situation gets extra points. 17 missions so far.
+- `/haunt-status` and the Player board show the mission, the last mission, your streak and the bonus rules (hidden
+  from the player). Update both the mod and HauntBot.
+
 ## 1.9.11
 - **Only the real pause counts**: scares now wait (and fear points refill faster) only while the game is really
   paused: the Esc menu and the server mini game. Terminals, keypads, the computer, ATM, safe and other mini games

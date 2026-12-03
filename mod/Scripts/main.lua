@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.11"
+local VERSION = "haunt 1.9.12"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -51,6 +51,15 @@ local DEFS = {
     { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
     { key = "pause_refill",  label = "Refill while paused (x)",    kind = "num", def = 2, min = 1, max = 5, step = 0.5 },
     { key = "daily_free",    label = "Daily free scare per friend", kind = "tog", def = 1 },
+    { key = "streak_on",     label = "Streak bonus (3 days)",      kind = "tog", def = 1 },
+    { key = "streak_pts",    label = "Streak bonus points",        kind = "num", def = 3, min = 1, max = 10, step = 1 },
+    { key = "pair_on",       label = "Pair bonus",                 kind = "tog", def = 1 },
+    { key = "pair_s",        label = "Pair bonus window (s)",      kind = "num", def = 30, min = 5, max = 120, step = 5 },
+    { key = "pair_pts",      label = "Pair bonus points",          kind = "num", def = 1, min = 1, max = 5, step = 1 },
+    { key = "panic_refund",  label = "PANIC gives points back",    kind = "tog", def = 1 },
+    { key = "mission_on",    label = "Missions",                   kind = "tog", def = 1 },
+    { key = "mission_min",   label = "New mission after (min)",    kind = "num", def = 20, min = 5, max = 120, step = 5 },
+    { key = "mission_pay",   label = "Mission pay (x)",            kind = "num", def = 1, min = 0.5, max = 3, step = 0.5 },
     { key = "sleep_refill",  label = "Sleeping through the night refills half", kind = "tog", def = 1 },
     { key = "sleep_streak",  label = "Nights in a row refill more (50/65/80%)", kind = "tog", def = 1 },
     { key = "quiet_min",     label = "Quiet debt after (min), 0=off", kind = "num", def = 60, min = 0, max = 240, step = 10 },
@@ -2347,6 +2356,135 @@ end
 
 -- source: "test" (test button: fixed placement, skips budget, cooldowns and the on/off switches), "random mode",
 -- "inbox", or "discord:<name>".
+-------------------------------------------------------------------------------- bonuses (1.9.12, the user's picks)
+-- Streak: a friend who scares on 3 real days in a row gets streak_pts on the 3rd (6th, 9th...) day. Pair: scares from
+-- two different friends within pair_s seconds give each pair_pts. PANIC refund: fear points paid in the last 60 s
+-- come back. Missions (docs/MISSIONS.md): the mod posts one situation at a time (HauntBot DMs it to friends with
+-- /haunt-notify, never to the player); a friend's scare that ARRIVES while the player is in it pays mission pay.
+-- One table, no new main-chunk locals beyond BON (Lua's 200 limit).
+local BON = { charges = {}, last = nil, mission = nil, next_at = os.time() + 120, done = nil, slept = false, woke = 0 }
+function BON.give(key, n, why)
+    local p = pool(key)
+    p.b = math.min(p.b + n, S.budget_max + S.quiet_extra)
+    log(string.format("bonus +%d for %s (%s), now %d", n, key, why, p.b))
+end
+function BON.hour() local h = 12; pcall(function() h = gamemode().daynightCycle.timeZ.X end); return h end
+function BON.night() local h = BON.hour(); return h >= 20 or h < 5 end
+function BON.speed() local v = 0; pcall(function() local x = player():GetVelocity(); v = math.sqrt(x.X * x.X + x.Y * x.Y) end); return v end
+function BON.pitch()
+    local p = 0
+    pcall(function() p = first("PlayerController").PlayerCameraManager:GetCameraRotation().Pitch end)
+    return p
+end
+-- { id, text (after "scare them while they"), window min, pay, check(name), when ("night"/"day"/nil) }
+BON.LIST = {
+    { 1, "use the computer or another screen", 30, 1, function() return valid(player().activeInterface) end },
+    { 2, "are in bed or asleep", 30, 2, function() local g = gamemode(); return g.isSleep or g.dreaming end },
+    { 3, "are outside at night", 20, 2, function() return BON.night() and not indoors() end, "night" },
+    { 4, "are outside in the day", 20, 2, function() return not BON.night() and not indoors() end, "day" },
+    { 13, "stand still", 15, 1, function() return BON.speed() < 5 end },
+    { 18, "hold an object", 20, 1, function() return held_addr() ~= nil end },
+    { 19, "drive the ATV", 25, 3, function() return valid(player().atv) end },
+    { 25, "have their flashlight on", 20, 1, function() return player().flashlight == true end },
+    { 29, "sit on a chair", 25, 1, function() local p = player(); return valid(p.sittingOn) and not valid(p.atv) end },
+    { 32, "look up at the sky", 20, 2, function() return BON.pitch() > 50 and not indoors() end },
+    { 37, "have just woken up (2 min)", 15, 2, function() return os.time() - BON.woke <= 120 end },
+    { 38, "are running", 15, 1, function() return BON.speed() > 450 end },
+    { 39, "are walking slowly", 20, 1, function() local v = BON.speed(); return v > 20 and v < 200 end },
+    { 40, "are crouching", 15, 2, function() return player().bIsCrouched == true end },
+    { 46, "have had no scare for 10 min", 30, 1, function() return os.time() - last_scare >= 600 end },
+    { 50, "are indoors at night", 25, 1, function() return BON.night() and indoors() end, "night" },
+    { 51, "read their mail: send the email scare (/spook email or /haunt-email) while they are inside", 30, 1,
+        function(name) return name == "email" and indoors() end },
+}
+-- every few seconds from the main loop: wake-up time, mission expiry, next mission
+function BON.tick()
+    local now = os.time()
+    local g = gamemode()
+    local asleep = g and (g.isSleep or g.dreaming) or false
+    if BON.slept and not asleep then BON.woke = now end
+    BON.slept = asleep
+    local m = BON.mission
+    if m and now >= m.till then
+        log("mission expired: " .. m.text); BON.done = { text = m.text, who = "nobody", pay = 0, t = now }
+        BON.mission = nil; BON.next_at = now + S.mission_min * 60
+    end
+    if not BON.mission and S.mission_on ~= 0 and S.enabled ~= 0 and S.allow_discord ~= 0 and now >= BON.next_at and player() then
+        local night, pick = BON.night(), {}
+        for _, x in ipairs(BON.LIST) do
+            if not x[6] or (x[6] == "night") == night then pick[#pick + 1] = x end
+        end
+        local x = pick[math.random(#pick)]
+        local pay = math.max(1, math.floor(x[4] * S.mission_pay + 0.5))
+        BON.mission = { id = x[1], text = x[2], till = now + x[3] * 60, pay = pay, check = x[5], n = (BON.n or 0) + 1 }
+        BON.n = BON.mission.n
+        log(string.format("mission %d posted: scare them while they %s (+%d, %d min)", x[1], x[2], pay, x[3]))
+    end
+end
+-- a friend's scare arrived (and was accepted or held): did it do the mission?
+function BON.arrived(key, who, name)
+    local m = BON.mission
+    if not m or S.mission_on == 0 then return nil end
+    local ok, yes = pcall(m.check, name)
+    if not (ok and yes) then return nil end
+    BON.give(key, m.pay, "mission " .. m.id)
+    BON.done = { text = m.text, who = who, pay = m.pay, t = os.time() }
+    BON.mission = nil; BON.next_at = os.time() + S.mission_min * 60
+    return string.format("; mission done: +%d fear points", m.pay)
+end
+-- a friend's scare happened and was paid: streak and pair bonus; remember the charge for a PANIC refund
+function BON.paid(key, cost, free)
+    local now = os.time()
+    if cost > 0 then BON.charges[#BON.charges + 1] = { k = key, n = cost, t = now } end
+    while #BON.charges > 0 and now - BON.charges[1].t > 60 do table.remove(BON.charges, 1) end
+    local extra = ""
+    if S.pair_on ~= 0 then
+        local l = BON.last
+        if l and l.k ~= key and now - l.t <= S.pair_s and not l.paired then
+            BON.give(l.k, S.pair_pts, "pair"); BON.give(key, S.pair_pts, "pair")
+            extra = string.format("; teamwork with another friend: +%d each", S.pair_pts)
+            BON.last = { k = key, t = now, paired = true }
+        else BON.last = { k = key, t = now } end
+    end
+    if S.streak_on ~= 0 then
+        pcall(function()   -- haunt_streak.txt: <key>=<last day> <days in a row>
+            local today, m, out = os.date("%Y-%m-%d"), {}, {}
+            local yday = os.date("%Y-%m-%d", now - 86400)
+            local f = io.open(base .. "haunt_streak.txt", "r")
+            if f then for l in f:lines() do local k, d, c = l:match("^(.-)=(%S+) (%d+)"); if k then m[k] = { d, tonumber(c) } end end f:close() end
+            local e = m[key]
+            if not e or e[1] ~= today then
+                local c = (e and e[1] == yday) and e[2] + 1 or 1
+                m[key] = { today, c }
+                if c % 3 == 0 then BON.give(key, S.streak_pts, c .. " days in a row"); extra = extra .. string.format("; %d days in a row: +%d", c, S.streak_pts) end
+            end
+            for k, v in pairs(m) do if v[1] == today or v[1] == yday then out[#out + 1] = k .. "=" .. v[1] .. " " .. v[2] end end
+            f = io.open(base .. "haunt_streak.txt", "w")
+            if f then f:write(table.concat(out, "\n") .. "\n"); f:close() end
+        end)
+    end
+    return extra
+end
+function BON.refund()
+    if S.panic_refund == 0 then BON.charges = {}; return end
+    local now, n = os.time(), 0
+    for _, c in ipairs(BON.charges) do
+        if now - c.t <= 60 then local p = pool(c.k); p.b = p.b + c.n; n = n + c.n end
+    end
+    BON.charges = {}
+    if n > 0 then log(string.format("PANIC refund: %d fear point(s) paid in the last 60 s given back", n)) end
+end
+function BON.status(f)
+    local m = BON.mission
+    if m then f:write(string.format("mission=%d|%d|%d|%d|%s\n", m.n, m.till, m.pay, m.id, m.text)) end
+    if BON.done then f:write(string.format("mission_last=%d|%d|%s|%s\n", BON.done.t, BON.done.pay, (BON.done.who:gsub("[|\r\n]", " ")), BON.done.text)) end
+    f:write(string.format("bonus=%d %d %d %d %d %d\n", S.streak_on, S.streak_pts, S.pair_on, S.pair_s, S.pair_pts, S.panic_refund))
+    pcall(function()
+        local df = io.open(base .. "haunt_streak.txt", "r")
+        if df then for l in df:lines() do if l:find("=") then f:write("streak_" .. l .. "\n") end end df:close() end
+    end)
+end
+
 -- payers (1.9.7, HauntBot's pots): { [pool key] = points } several friends put in; they pay the price (minus the
 -- teamwork discount) together, instead of the sender's own pool.
 local function run_effect(name, args, source, payers)
@@ -2390,10 +2528,13 @@ local function run_effect(name, args, source, payers)
     if not test then
         if payers then
             local left = math.ceil(e.cost * (100 - S.pot_discount) / 100)
-            for k, n in pairs(payers) do local c = math.min(n, left); pool(k).b = pool(k).b - c; left = left - c end
+            for k, n in pairs(payers) do
+                local c = math.min(n, left); pool(k).b = pool(k).b - c; left = left - c
+                if c > 0 then BON.charges[#BON.charges + 1] = { k = k, n = c, t = os.time() } end   -- PANIC refund
+            end
         elseif free then
             P.day = today
-            msg = msg .. " (your free scare of the day: no fear points used)"
+            msg = msg .. " (your free scare of the day: no fear points used)" .. BON.paid(key_of(source), 0)
             pcall(function()   -- keep only today's entries
                 local m, out = {}, {}
                 local f = io.open(base .. "haunt_daily.txt", "r")
@@ -2403,7 +2544,10 @@ local function run_effect(name, args, source, payers)
                 f = io.open(base .. "haunt_daily.txt", "w")
                 if f then f:write(table.concat(out, "\n") .. "\n"); f:close() end
             end)
-        else P.b = P.b - e.cost end
+        else
+            P.b = P.b - e.cost
+            if source:find("^discord:") and e.cost > 0 then msg = msg .. BON.paid(key_of(source), e.cost) end
+        end
         last_fx[name] = os.time()
         if e.cost >= 6 then last_big = os.time() end
         last_scare = os.time(); quiet_logged = false
@@ -2434,6 +2578,7 @@ end
 local stress_gen = 0   -- bumped by PANIC / level change: a running stress test stops
 local function panic()
     stress_gen = stress_gen + 1
+    BON.refund()
     restore_all("panic")
     S.enabled = 0; S.random = 0
     save_settings()
@@ -2607,6 +2752,11 @@ local function command(line)
         if rid and ok and last_place and (name == "soundboard" or name == "voice") then
             results[#results + 1] = string.format("place=%s %.0f %.0f %.0f", rid, last_place.X, last_place.Y, last_place.Z)
         end
+        if ok and from:find("^discord:") and not payers and from ~= "discord:ritual" then   -- 1.9.12 missions
+            local who = from:match("^discord:(.-)#%d+$") or from:match("^discord:board%-(.+)$") or from
+            local x = BON.arrived(key_of(from), who, name)
+            if x then msg = tostring(msg or "") .. x end
+        end
         if rid then
             if not ok then msg = tostring(msg or "") .. "; no fear points used" end   -- run_effect only charges after a scare happened
             results[#results + 1] = string.format("rpool=%s %d %d", rid, pool(key_of(from)).b, S.budget_max)   -- the asker's own budget
@@ -2630,6 +2780,7 @@ local function write_status()
         local df = io.open(base .. "haunt_daily.txt", "r")
         if df then for l in df:lines() do if l:find("=") then f:write("day_" .. l .. "\n") end end df:close() end
     end)
+    BON.status(f)
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
         local who = h.payers and "a pot" or h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from:gsub("^discord:", "")
@@ -2832,6 +2983,7 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             ticks = ticks + 1
             if ticks % 4 == 0 then load_settings(false); write_status() end
             refill()
+            if ticks % 4 == 0 then pcall(BON.tick) end
             sleep_check()
             -- take the inbox by renaming it first, so a line the companion or VR menu appends meanwhile is never lost
             local work = INBOX .. ".work"
