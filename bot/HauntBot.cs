@@ -31,13 +31,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.12.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.13.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.12";
+    internal const string Version = "1.9.13";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -205,19 +205,63 @@ static class HauntBot
         try { lock (fileLock) File.AppendAllText(LogFile, line + Environment.NewLine); } catch { }
     }
 
-    [STAThread]
-    static int Main()
+    // 1.9.13 "Start with the game": a visible Windows startup entry (HKCU Run, shown in Task Manager > Startup apps)
+    // runs "HauntBot.exe --tray". Tray mode waits hidden, connects to Discord only while the game runs.
+    public static bool StartWithGame = true, Tray = false, StartupNew = false;
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    internal static void ApplyStartup()
     {
+        if (Path.GetFileName(Application.ExecutablePath).Equals("HauntBot.old.exe", StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey))
+            {
+                if (StartWithGame) k.SetValue("HauntBot", "\"" + Application.ExecutablePath + "\" --tray");
+                else k.DeleteValue("HauntBot", false);
+            }
+        }
+        catch (Exception x) { Log("Could not change the Windows startup entry: " + x.Message); }
+    }
+    internal static bool GameRunning()
+    {
+        foreach (string n in new[] { "VotV-Win64-Shipping", "VotV" })
+        {
+            var ps = System.Diagnostics.Process.GetProcessesByName(n);
+            foreach (var x in ps) x.Dispose();
+            if (ps.Length > 0) return true;
+        }
+        return false;
+    }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        Tray = args.Any(a => a == "--tray");
+        // one HauntBot per PC: a second start shows the running one (an update's restart waits for the old one to quit)
+        bool mine;
+        var single = new Mutex(true, "HauntBot.single", out mine);
+        var showEv = new EventWaitHandle(false, EventResetMode.AutoReset, "HauntBot.show");
+        if (!mine)
+        {
+            showEv.Set();
+            try { mine = single.WaitOne(8000); } catch (AbandonedMutexException) { mine = true; }
+            if (!mine) return 0;
+        }
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         Directory.CreateDirectory(Dir);
         // left behind by "Update now" (a running exe can be renamed but not deleted)
         string oldExe = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "HauntBot.old.exe");
         if (!Application.ExecutablePath.Equals(oldExe, StringComparison.OrdinalIgnoreCase)) try { if (File.Exists(oldExe)) File.Delete(oldExe); } catch { }
         LoadConfig();
+        if (StartupNew) try { SaveConfig(); } catch { }
+        ApplyStartup();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new HauntForm());
+        var form = new HauntForm();
+        new Thread(() => { while (true) { showEv.WaitOne(); try { form.BeginInvoke((Action)form.ShowMe); } catch { } } }) { IsBackground = true }.Start();
+        Application.Run(form);
         Stop();
+        GC.KeepAlive(single);
         return 0;
     }
 
@@ -406,6 +450,7 @@ static class HauntBot
     // ---------------------------------------------------------------- config
     static void LoadConfig()
     {
+        StartupNew = true;
         if (!File.Exists(ConfigFile)) return;
         foreach (string raw in File.ReadAllLines(ConfigFile))
         {
@@ -422,6 +467,7 @@ static class HauntBot
             else if (k == "hide_names") HideNames = v != "0";
             else if (k == "check_updates") CheckUpdates = v == "1";
             else if (k == "player") PlayerName = v;
+            else if (k == "start_with_game") { StartWithGame = v != "0"; StartupNew = false; }
         }
         Log("Settings from " + ConfigFile + ": role=" + roleName + ", cooldown=" + cooldown + " s per friend, longest delay " + maxDelay + " s, " + perFriend + " waiting scares per friend, token " + (token == "" ? "missing" : "set"));
     }
@@ -433,6 +479,7 @@ static class HauntBot
             "token=" + token + "\r\nrole=" + roleName + "\r\ncooldown=" + cooldown + "\r\nsoundboard_cooldown=" + sbCooldown +
             "\r\nhide_names=" + (HideNames ? 1 : 0) +
             "\r\n# check_updates=1: ask github.com for the newest HauntBot version at start (nothing about you is sent)\r\ncheck_updates=" + (CheckUpdates ? 1 : 0) +
+            "\r\n# start_with_game=1: a Windows startup entry starts HauntBot hidden in the tray; it connects only while the game runs\r\nstart_with_game=" + (StartWithGame ? 1 : 0) +
             "\r\n# several players, one bot: player = this PC's player name (each PC adds its own name to /scare)\r\nplayer=" + PlayerName +
             "\r\n# max_delay: longest delay friends may give a scare, in seconds (at most 840)\r\nmax_delay=" + maxDelay + "\r\nqueue_per_friend=" + perFriend + "\r\n# voice_channel=<channel id>: only soundboard sounds played in that voice channel (empty = any)\r\nvoice_channel=" + voiceChannel + "\r\n");
     }
@@ -2254,7 +2301,37 @@ class HauntForm : Form
     readonly Label title, status, game, tokenMsg, waiting;
     readonly TextBox tokenBox, logBox;
     readonly Button btnStart, btnStop, btnInvite;
-    readonly CheckBox chkMute, chkHide, chkUpd;
+    readonly CheckBox chkMute, chkHide, chkUpd, chkGame;
+    NotifyIcon tray;
+    bool hideFirst = HauntBot.Tray, quitting = false, autoOn = false;
+    protected override void SetVisibleCore(bool value)
+    {
+        if (hideFirst) { hideFirst = false; value = false; if (!IsHandleCreated) CreateHandle(); }
+        base.SetVisibleCore(value);
+    }
+    internal void ShowMe() { Show(); WindowState = FormWindowState.Normal; Activate(); }
+    // tray mode: connect when the game starts, disconnect and hide when it closes (checked every 5 s)
+    void GameWatch()
+    {
+        bool g = false;
+        try { g = HauntBot.GameRunning(); } catch { }
+        if (g && !autoOn)
+        {
+            autoOn = true;
+            if (!HauntBot.HasToken) return;
+            HauntBot.Log("Voices of the Void started: HauntBot connects to Discord.");
+            HauntBot.Start();
+            tray.Text = "HauntBot: game running";
+        }
+        else if (!g && autoOn)
+        {
+            autoOn = false;
+            HauntBot.Log("Voices of the Void closed: HauntBot disconnected and waits in the tray.");
+            if (HauntBot.Running) HauntBot.Stop();
+            Hide();
+            tray.Text = "HauntBot: waiting for Voices of the Void";
+        }
+    }
     readonly Label updText;
     readonly Button btnUpd;
     HauntBot.UpdateInfo upd;
@@ -2376,7 +2453,17 @@ class HauntForm : Form
         // log
         L(this, "What is happening", 18, 540, 300, 20, Purple, F(10, FontStyle.Bold));
         L(this, "Waiting scares", 572, 236, 212, 20, Purple, F(10, FontStyle.Bold));
-        waiting = L(this, "", 572, 258, 212, 170, Dim, F(8.5f, FontStyle.Regular));
+        waiting = L(this, "", 572, 258, 212, 148, Dim, F(8.5f, FontStyle.Regular));
+        chkGame = new CheckBox { Text = "Start with the game", Left = 572, Top = 410, Width = 212, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.StartWithGame };
+        chkGame.CheckedChanged += (s, e) =>
+        {
+            HauntBot.StartWithGame = chkGame.Checked;
+            try { HauntBot.SaveConfig(); } catch { }
+            HauntBot.ApplyStartup();
+            HauntBot.Log(chkGame.Checked ? "Start with the game on: HauntBot starts hidden in the tray when Windows starts (Task Manager > Startup apps > HauntBot) and connects to Discord only while Voices of the Void runs."
+                                         : "Start with the game off: the Windows startup entry is removed. Start HauntBot yourself when you play.");
+        };
+        Controls.Add(chkGame);
         // updates: opt-in; green "Update available" text over the "Update now" button
         chkUpd = new CheckBox { Text = "Check for updates (github.com)", Left = 572, Top = 432, Width = 212, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.CheckUpdates };
         chkUpd.CheckedChanged += (s, e) =>
@@ -2418,11 +2505,25 @@ class HauntForm : Form
         poll.Tick += (s, e) => { RefreshGame(); waiting.Text = HauntBot.QueueText(); if (polls++ % 30 == 0) BugReport.RememberGame(); };
         poll.Start();
         RefreshGame();
-        FormClosing += (s, e) => { HauntBot.LogLine -= AddLog; HauntBot.Stop(); };
+        if (HauntBot.Tray)
+        {
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Open HauntBot", null, (s, e) => ShowMe());
+            menu.Items.Add("Quit HauntBot", null, (s, e) => { quitting = true; Close(); });
+            tray = new NotifyIcon { Icon = Icon ?? SystemIcons.Application, Text = "HauntBot: waiting for Voices of the Void", ContextMenuStrip = menu, Visible = true };
+            tray.DoubleClick += (s, e) => ShowMe();
+            FormClosing += (s, e) => { if (!quitting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
+            int watch = 0;
+            poll.Tick += (s, e) => { if (watch++ % 5 == 0) GameWatch(); };
+            HauntBot.Log("HauntBot started with Windows: it waits in the tray and connects only while Voices of the Void runs.");
+        }
+        if (HauntBot.StartupNew && HauntBot.StartWithGame)
+            HauntBot.Log("New: 'Start with the game' is on. HauntBot added itself to Windows startup (Task Manager > Startup apps > HauntBot); it waits hidden in the tray and only connects to Discord while the game runs. Untick 'Start with the game' to remove it.");
+        FormClosing += (s, e) => { if (e.Cancel) return; HauntBot.LogLine -= AddLog; HauntBot.Stop(); if (tray != null) tray.Visible = false; };
         Shown += (s, e) =>
         {
             HauntBot.Log("HauntBot " + "ready. Files: " + Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VotV"));
-            if (HauntBot.HasToken) HauntBot.Start();
+            if (HauntBot.HasToken && !HauntBot.Tray) HauntBot.Start();
             if (HauntBot.CheckUpdates) CheckUpdate();
         };
     }
@@ -2468,7 +2569,7 @@ class HauntForm : Form
             try
             {
                 HauntBot.InstallUpdate(u);
-                Ui(() => { HauntBot.Log("Restarting as HauntBot " + u.Version + "."); HauntBot.Stop(); System.Diagnostics.Process.Start(Application.ExecutablePath); Close(); });
+                Ui(() => { HauntBot.Log("Restarting as HauntBot " + u.Version + "."); HauntBot.Stop(); System.Diagnostics.Process.Start(Application.ExecutablePath); quitting = true; Close(); });
             }
             catch (Exception x)
             {

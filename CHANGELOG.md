@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.13
+- **HauntBot: Start with the game** (on by default, checkbox in HauntBot's window): HauntBot adds itself to Windows
+  startup (visible in Task Manager > Startup apps), waits hidden in the tray, connects to Discord when Voices of the
+  Void starts and disconnects and hides when it closes. Right-click the tray icon to open or quit. Untick the box to
+  remove the startup entry.
+- Starting HauntBot a second time now just shows the one that is already running.
+- The mod only changes its version number (HauntBot warns when the two don't match).
+
 ## 1.9.12
 - **Bonuses for friends** (all on by default, settings in Haunt > Haunt: limits > Haunt: budget rules > Haunt: pots,
   refill, daily > Bonuses and missions):

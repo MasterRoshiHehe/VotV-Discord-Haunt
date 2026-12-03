@@ -18,7 +18,13 @@ times. Every scare is time-limited, never hurts you, never touches story events 
   attach (from `cdn.discordapp.com`, cached in `%LOCALAPPDATA%\VotV\haunt_sounds\`) and plays them with
   Windows' own media player. It never joins a voice call and never hears anyone's live voice. While a soundboard sound plays it can mute
   Discord's own audio in the Windows volume mixer for those seconds (toggle in the Haunt menu); no other app is touched.
-  It asks for no Windows permissions and installs nothing. **Updates are off unless you tick "Check for updates"**:
+  It asks for no Windows permissions and installs nothing. **"Start with the game" is on by default** (untick it
+  in HauntBot's window): HauntBot then adds one visible Windows startup entry, `HauntBot` (see Task Manager >
+  Startup apps, where you can also turn it off), in your own user's Run list (`HKCU\...\CurrentVersion\Run`).
+  At Windows start it waits hidden in the tray with no network use, connects to Discord only while Voices of the
+  Void runs, and disconnects and hides again when the game closes. Right-click the tray icon to open or quit it.
+  The game mod never starts HauntBot. If you'd rather not have a startup entry, untick it and start HauntBot
+  yourself before playing. **Updates are off unless you tick "Check for updates"**:
   then it asks `api.github.com` for this project's newest version number once per start (nothing about you is
   sent), and only when you press *Update now* and say Yes does it download the new version from this project's
   GitHub releases, check its SHA-256, and restart. Its whole source is
