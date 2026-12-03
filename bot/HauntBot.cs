@@ -32,13 +32,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.21.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.22.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.21";
+    internal const string Version = "1.9.22";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -864,7 +864,17 @@ static class HauntBot
     }
 
     internal static string BoardKey(string player) { return "discord:board-" + Safe(player); }
-    internal static string[][] BoardScares() { return Scares.Where(s => s[0] != "voice" && s[0] != "soundboard").ToArray(); }
+    // 1.9.22 (user): the board's scare list uses the same price groups as /spook1../spook10 (Tiers, this game's prices);
+    // Discord's /spook2b splits are merged back into one price. Pool-only spooks need a pot, so they are not here.
+    internal static List<KeyValuePair<int, List<string[]>>> BoardTiers()
+    {
+        var p = Prices();
+        int c = 0;
+        return Tiers(p).SelectMany(t => t.Value).Where(x => x[0] != "voice" && x[0] != "soundboard")
+            .GroupBy(x => p.TryGetValue(x[0], out c) ? c : -1).OrderBy(g => g.Key)
+            .Select(g => new KeyValuePair<int, List<string[]>>(g.Key, g.ToList())).ToList();
+    }
+    internal static string Pts(int c) { return c < 0 ? "?" : c + (c == 1 ? " pt" : " pts"); }
     internal static string Label(string scare) { var s = Scares.FirstOrDefault(x => x[0] == scare); return s != null ? s[1] : scare; }
 
     // ---------------------------------------------------------------- ritual (scare 46, 1.9.6)
@@ -2889,7 +2899,11 @@ class HauntForm : Form
     Panel board;
     ListBox boardList;
     TextBox boardInfo, boardLog, mailSubj, mailText;
-    ComboBox boardScare;
+    ComboBox boardScare, boardTier;
+    TextBox boardFind;
+    readonly List<string> boardIds = new List<string>();
+    List<KeyValuePair<int, List<string[]>>> boardTiers;
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
     CheckBox boardMe;
     System.Windows.Forms.Timer boardTimer;
     readonly List<string> boardNames = new List<string>();
@@ -2898,7 +2912,7 @@ class HauntForm : Form
     {
         if (board == null) BuildBoard();
         board.Visible = on;
-        if (on) { board.BringToFront(); BoardRefresh(); boardTimer.Start(); } else boardTimer.Stop();
+        if (on) { board.BringToFront(); BoardTiersLoad(); BoardRefresh(); boardTimer.Start(); } else boardTimer.Stop();
     }
 
     void BuildBoard()
@@ -2916,18 +2930,25 @@ class HauntForm : Form
         boardInfo = new TextBox { Left = 248, Top = 78, Width = 536, Height = 300, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = CText, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9.5f) };
         board.Controls.Add(boardInfo);
 
-        L(board, "Scare:", 16, 396, 60, 22, Dim, F(9.5f, FontStyle.Regular));
-        boardScare = new ComboBox { Left = 80, Top = 392, Width = 410, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Card, ForeColor = CText, FlatStyle = FlatStyle.Flat };
-        foreach (var x in HauntBot.BoardScares()) boardScare.Items.Add(x[1]);
-        boardScare.SelectedIndex = 0;
+        // price (like /spook1../spook10), then the scare; typing in the search box searches every price
+        boardTier = new ComboBox { Left = 16, Top = 392, Width = 128, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Card, ForeColor = CText, FlatStyle = FlatStyle.Flat, MaxDropDownItems = 20 };
+        boardTier.SelectedIndexChanged += (s, e) => { if (boardFind.Text != "") boardFind.Text = ""; else BoardFill(); };
+        board.Controls.Add(boardTier);
+        boardScare = new ComboBox { Left = 150, Top = 392, Width = 236, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Card, ForeColor = CText, FlatStyle = FlatStyle.Flat, MaxDropDownItems = 25, DropDownWidth = 360 };
         board.Controls.Add(boardScare);
+        boardFind = new TextBox { Left = 392, Top = 393, Width = 100, BackColor = Color.FromArgb(8, 5, 12), ForeColor = Cyan, BorderStyle = BorderStyle.FixedSingle };
+        boardFind.TextChanged += (s, e) => BoardFill();
+        board.Controls.Add(boardFind);
+        SendMessage(boardFind.Handle, 0x1501, (IntPtr)1, "Search...");   // EM_SETCUEBANNER: grey hint while empty
+        BoardTiersLoad();
         B(board, "Send scare", 500, 389, 140, Ecto, (s, e) =>
         {
             string who = BoardTarget();
             if (who == null) return;
-            string id = HauntBot.BoardScares()[boardScare.SelectedIndex][0];
+            int i = boardScare.SelectedIndex;
+            if (i < 0 || i >= boardIds.Count) { BoardLog("Pick a scare first."); return; }
             BoardLog("To " + who + ": " + boardScare.SelectedItem + "...");
-            HauntBot.SendBoard(who, id);
+            HauntBot.SendBoard(who, boardIds[i]);
         });
         var pb = B(board, "PANIC", 650, 389, 134, Eye, (s, e) =>
         {
@@ -2963,6 +2984,43 @@ class HauntForm : Form
     }
 
     static string Hex(string text) { return BitConverter.ToString(Encoding.UTF8.GetBytes(text ?? "")).Replace("-", ""); }
+
+    // price list from this game's prices (the same ones Discord shows); keeps the picked price when it still exists
+    void BoardTiersLoad()
+    {
+        string was = boardTier.SelectedItem as string;
+        boardTiers = HauntBot.BoardTiers();
+        boardTier.BeginUpdate();
+        boardTier.Items.Clear();
+        foreach (var t in boardTiers) boardTier.Items.Add((t.Key < 0 ? "Other" : t.Key + (t.Key == 1 ? " point" : " points")) + " (" + t.Value.Count + ")");
+        boardTier.Items.Add("Random scare");
+        boardTier.EndUpdate();
+        int k = was != null ? boardTier.Items.IndexOf(was) : -1;
+        boardTier.SelectedIndex = k >= 0 ? k : 0;
+        BoardFill();
+    }
+    void BoardFill()
+    {
+        if (boardTiers == null) return;
+        string q = boardFind.Text.Trim();
+        var words = q.Split(new[] { ' ', ',', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
+        boardIds.Clear();
+        boardScare.BeginUpdate();
+        boardScare.Items.Clear();
+        foreach (var t in boardTiers)
+            foreach (var x in t.Value)
+            {
+                bool show = q == "" ? boardTier.SelectedIndex >= 0 && boardTier.SelectedIndex < boardTiers.Count && boardTiers[boardTier.SelectedIndex].Key == t.Key
+                                    : words.All(w => x[1].IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0 || x[0].IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0);
+                if (!show) continue;
+                boardIds.Add(x[0]);
+                boardScare.Items.Add(x[1] + "  (" + HauntBot.Pts(t.Key) + ")");
+            }
+        if (q == "" && boardTier.SelectedIndex == boardTiers.Count) { boardIds.Add("random"); boardScare.Items.Add("Random scare (varies)"); }
+        if (boardScare.Items.Count == 0) boardScare.Items.Add(q == "" ? "(none)" : "(nothing matches)");
+        boardScare.EndUpdate();
+        boardScare.SelectedIndex = 0;
+    }
 
     void BoardLog(string t) { boardLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + t + Environment.NewLine); }
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.22
+- HauntBot's *Player board* scare list is sorted by price like `/spook1` to `/spook10`: pick a price (1 point,
+  2 points ... with how many scares each), then the scare, which shows its price. Typing in the *Search...* box
+  next to it searches every price. *Random scare* is the last choice in the price list. It uses the same prices as
+  Discord (the game's own). Pool-only spooks need a fear pot, so they are not in it.
+- Update HauntBot (the mod only changes its version number).
+
 ## 1.9.21
 - HauntBot's *Mod folder...* now opens the normal Windows Explorer window, so you can paste a path into its address
   bar (it starts in r2modman's folder). Pick the profile folder and press *Select Folder*.
