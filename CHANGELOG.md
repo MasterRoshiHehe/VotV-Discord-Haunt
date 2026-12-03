@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.20
+- **HauntBot tells you loudly when it is out of date.** It checks GitHub at start and every 6 hours ("Check for
+  updates", now on by default; untick it to stop). If HauntBot or your Haunt mod is older than the newest release,
+  a red bar shows across the top of HauntBot's window (click it to update), plus a tray message when it waits in
+  the tray.
+- **Update now also updates the game mod.** HauntBot finds the Haunt mod in your r2modman (or Thunderstore Mod
+  Manager) profile by itself, or press *Mod folder...* and pick your profile folder (r2modman: Settings > Browse
+  profile folder). After you say Yes it downloads the release from GitHub, checks it against the release's SHA-256
+  list, keeps a backup of the old mod files (`%LOCALAPPDATA%\VotV\haunt_mod_backup`) and puts the new ones in.
+  Restart the game afterwards.
+- Update both the mod and HauntBot (this one time by hand; after this, Update now does both).
+
 ## 1.9.19
 - Fix: the shadow figure (scare 5) and the HUNT's figure no longer vanish the moment they appear. The game made them
   walk to the player and dissolve when no path was found; now they stand and watch, as intended.

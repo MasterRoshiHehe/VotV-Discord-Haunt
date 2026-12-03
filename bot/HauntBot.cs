@@ -6,9 +6,10 @@
 // the game mod itself has no network code. Replies come from %LOCALAPPDATA%\VotV\haunt_status.txt.
 //
 // Network: only Discord (gateway.discord.gg, discord.com, and cdn.discordapp.com for soundboard sounds and the voice
-// clips friends attach), only while this window is open. Only if you tick "Check for updates" (off by default): it
-// also asks api.github.com for this project's newest release number and changelog when it starts, and "Update now"
-// downloads that release from github.com. Nothing about you or your PC is sent (no token, no ids, no telemetry). With "Mute Discord during soundboard" on (Haunt menu) it
+// clips friends attach), only while this window is open. "Check for updates" (on by default since 1.9.20, untick to
+// stop): it asks api.github.com for this project's newest release number and changelog at start and every 6 hours;
+// only "Update now" + Yes downloads that release from github.com (HauntBot, and the Haunt mod in the mod manager
+// folder it found or you picked, after a backup; both checked against the release's SHA256SUMS.txt). Nothing about you or your PC is sent (no token, no ids, no telemetry). With "Mute Discord during soundboard" on (Haunt menu) it
 // mutes only Discord's own audio in the Windows volume mixer for the few seconds a soundboard sound plays. It never joins a voice call and never hears anyone's voice.
 // Token: kept in %LOCALAPPDATA%\VotV\haunt_discord.txt on this PC. Never logged, never sent anywhere but Discord.
 //
@@ -31,13 +32,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.18.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.20.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.18";
+    internal const string Version = "1.9.20";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -413,9 +414,53 @@ static class HauntBot
     // shortcut: the hash list comes from the same release, so it catches broken/swapped downloads, not a hijacked
     // GitHub account; code signing would cover that (docs/DISTRIBUTION.md).
     const string Repo = "MasterRoshiHehe/VotV-Discord-Haunt";
-    public static bool CheckUpdates = false;
+    public static bool CheckUpdates = true;
     public static string AppVersion { get { return Version; } }
-    public class UpdateInfo { public string Version, Notes, Page, ZipName, ZipUrl, SumsUrl; }
+    public static string FilesDir { get { return Dir; } }
+    public class UpdateInfo { public string Version, Notes, Page, ZipName, ZipUrl, SumsUrl, ModZipName, ModZipUrl, ModDir, ModVer; public bool BotOld; }
+
+    // ---- the Haunt mod's folder in a mod manager profile (has Scripts\main.lua with VERSION = "haunt x.y.z")
+    public static string ModDir = "";   // config mod_folder; empty = found automatically
+    public static string ModVersion(string dir)
+    {
+        try
+        {
+            string t = File.ReadAllText(Path.Combine(Path.Combine(dir, "Scripts"), "main.lua"));
+            int i = t.IndexOf("VERSION = \"haunt ");
+            if (i < 0) return null;
+            i += 17;
+            int j = t.IndexOf('"', i);
+            return j > i ? t.Substring(i, j - i) : null;
+        }
+        catch { return null; }
+    }
+    // Haunt mod folders under root: root itself, root\*, root\mod\*, root\shimloader\mod\*, root\profiles\*\shimloader\mod\*
+    public static List<string> FindModDirs(string root)
+    {
+        var res = new List<string>();
+        Action<string> look = d => { if (ModVersion(d) != null && !res.Contains(d)) res.Add(d); };
+        Action<string> kids = d => { try { if (Directory.Exists(d)) foreach (var x in Directory.GetDirectories(d)) look(x); } catch { } };
+        look(root); kids(root); kids(Path.Combine(root, "mod")); kids(Path.Combine(Path.Combine(root, "shimloader"), "mod"));
+        try { if (Directory.Exists(Path.Combine(root, "profiles"))) foreach (var pr in Directory.GetDirectories(Path.Combine(root, "profiles"))) kids(Path.Combine(Path.Combine(pr, "shimloader"), "mod")); } catch { }
+        return res;
+    }
+    // the most recently changed one of a list (several profiles: the one in use)
+    public static string Newest(List<string> dirs)
+    {
+        return dirs.OrderByDescending(d => { try { return File.GetLastWriteTimeUtc(Path.Combine(Path.Combine(d, "Scripts"), "main.lua")); } catch { return DateTime.MinValue; } }).FirstOrDefault();
+    }
+    // r2modman's and Thunderstore Mod Manager's default data folders
+    public static string AutoModDir()
+    {
+        string ad = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var all = new List<string>();
+        foreach (var r in new[] { Path.Combine(Path.Combine(ad, "r2modmanPlus-local"), "VotV"), Path.Combine(Path.Combine(Path.Combine(ad, "Thunderstore Mod Manager"), "DataFolder"), "VotV") })
+            all.AddRange(FindModDirs(r));
+        return Newest(all);
+    }
+    public static string CurrentModDir() { return ModDir != "" && ModVersion(ModDir) != null ? ModDir : AutoModDir(); }
+    static bool Older(string have, System.Version latest) { System.Version v; return have != null && System.Version.TryParse(have, out v) && v < latest; }
+    static bool Official(string url) { return url != null && url.StartsWith("https://github.com/" + Repo + "/releases/download/", StringComparison.OrdinalIgnoreCase); }
 
     static byte[] Download(string url)
     {
@@ -434,24 +479,30 @@ static class HauntBot
             return BitConverter.ToString(h.ComputeHash(b)).Replace("-", "").ToLowerInvariant();
     }
 
-    // Newer release, or null when this one is the newest.
+    // Newer release than this HauntBot or than the Haunt mod in the mod manager folder, or null when both are the newest.
     public static UpdateInfo CheckForUpdate()
     {
         var r = Json.DeserializeObject(Encoding.UTF8.GetString(Download("https://api.github.com/repos/" + Repo + "/releases/latest"))) as Dictionary<string, object>;
         System.Version latest;
-        if (!System.Version.TryParse((Str(r, "tag_name") ?? "").TrimStart('v', 'V'), out latest) || latest <= new System.Version(Version)) return null;
-        var u = new UpdateInfo { Version = latest.ToString(), Notes = Str(r, "body") ?? "", Page = Str(r, "html_url") ?? "https://github.com/" + Repo + "/releases" };
+        if (!System.Version.TryParse((Str(r, "tag_name") ?? "").TrimStart('v', 'V'), out latest)) return null;
+        string md = CurrentModDir(), mv = md != null ? ModVersion(md) : null;
+        bool botOld = latest > new System.Version(Version), modOld = Older(mv, latest);
+        if (!botOld && !modOld) return null;
+        var u = new UpdateInfo { Version = latest.ToString(), Notes = Str(r, "body") ?? "", Page = Str(r, "html_url") ?? "https://github.com/" + Repo + "/releases",
+                                 BotOld = botOld, ModDir = modOld ? md : null, ModVer = mv };
         foreach (object o in (r.ContainsKey("assets") ? r["assets"] as object[] : null) ?? new object[0])
         {
             var a = o as Dictionary<string, object>;
             string name = Str(a, "name") ?? "", url = Str(a, "browser_download_url");
+            if (!Official(url)) continue;   // only files of this project's own GitHub release
             if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase)) u.SumsUrl = url;
             else if (name.StartsWith("HauntBot-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { u.ZipName = name; u.ZipUrl = url; }
+            else if (name.StartsWith("VotV_Haunt-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { u.ModZipName = name; u.ModZipUrl = url; }
         }
         return u;
     }
 
-    public static void InstallUpdate(UpdateInfo u)
+    static Dictionary<string, string> Sums(UpdateInfo u)
     {
         var want = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (string l in Encoding.ASCII.GetString(Download(u.SumsUrl)).Split('\n'))
@@ -459,6 +510,55 @@ static class HauntBot
             string[] p = l.Trim().Split(new[] { ' ' }, 2, StringSplitOptions.RemoveEmptyEntries);
             if (p.Length == 2) want[p[1].Trim().TrimStart('*')] = p[0].ToLowerInvariant();
         }
+        return want;
+    }
+
+    // The Haunt mod: download VotV_Haunt-<ver>.zip, check it against SHA256SUMS.txt, copy the mod folder to
+    // %LOCALAPPDATA%\VotV\haunt_mod_backup\<old version>_<time>, then write the zip's mod\ files over it (enabled.txt
+    // is left alone). If writing fails half way, the backup is copied back. Returns the backup folder.
+    public static string InstallMod(UpdateInfo u)
+    {
+        var want = Sums(u);
+        byte[] zip = Download(u.ModZipUrl);
+        string h;
+        if (!want.TryGetValue(u.ModZipName, out h) || Sha256(zip) != h) throw new Exception("the mod download does not match the release's SHA256SUMS.txt");
+        var files = new List<KeyValuePair<string, byte[]>>();
+        using (var za = new System.IO.Compression.ZipArchive(new MemoryStream(zip)))
+            foreach (var e in za.Entries)
+            {
+                string n = e.FullName.Replace('\\', '/');   // PowerShell 5's Compress-Archive writes backslashes
+                if (!n.StartsWith("mod/", StringComparison.OrdinalIgnoreCase) || n.EndsWith("/")) continue;
+                n = n.Substring(4);
+                if (n.Contains("..") || n.Contains(":") || n.StartsWith("/") || n.Equals("enabled.txt", StringComparison.OrdinalIgnoreCase)) continue;
+                using (var st = e.Open()) using (var ms = new MemoryStream()) { st.CopyTo(ms); files.Add(new KeyValuePair<string, byte[]>(n.Replace('/', Path.DirectorySeparatorChar), ms.ToArray())); }
+            }
+        if (!files.Any(f => f.Key.Equals(Path.Combine("Scripts", "main.lua"), StringComparison.OrdinalIgnoreCase))) throw new Exception("the mod download has no Scripts\\main.lua");
+        string dir = u.ModDir;
+        string bak = Path.Combine(Path.Combine(Dir, "haunt_mod_backup"), (u.ModVer ?? "old") + "_" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        CopyDir(dir, bak);
+        try
+        {
+            foreach (var f in files)
+            {
+                string to = Path.Combine(dir, f.Key);
+                Directory.CreateDirectory(Path.GetDirectoryName(to));
+                File.WriteAllBytes(to, f.Value);
+            }
+        }
+        catch { try { CopyDir(bak, dir); } catch { } throw; }
+        Log("Haunt mod updated to " + u.Version + " in " + dir + " (SHA-256 " + h.Substring(0, 12) + ", matches the release list). Old files kept in " + bak + ". Restart the game to use it.");
+        return bak;
+    }
+    static void CopyDir(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
+        foreach (var d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
+    }
+
+    public static void InstallUpdate(UpdateInfo u)
+    {
+        var want = Sums(u);
         byte[] zip = Download(u.ZipUrl);
         string h;
         if (!want.TryGetValue(u.ZipName, out h) || Sha256(zip) != h) throw new Exception("the download does not match the release's SHA256SUMS.txt");
@@ -495,7 +595,8 @@ static class HauntBot
             else if (k == "max_delay") { int c; if (int.TryParse(v, out c)) maxDelay = Math.Max(0, Math.Min(840, c)); }
             else if (k == "queue_per_friend") { int c; if (int.TryParse(v, out c)) perFriend = Math.Max(1, c); }
             else if (k == "hide_names") HideNames = v != "0";
-            else if (k == "check_updates") CheckUpdates = v == "1";
+            else if (k == "update_check") CheckUpdates = v != "0";   // 1.9.20: on by default (the old check_updates key is ignored)
+            else if (k == "mod_folder") ModDir = v;
             else if (k == "player") PlayerName = v;
             else if (k == "start_with_game") { StartWithGame = v != "0"; StartupNew = false; }
         }
@@ -508,7 +609,8 @@ static class HauntBot
             "# HauntBot settings. Keep this file private: the token logs in as your bot.\r\n" +
             "token=" + token + "\r\nrole=" + roleName + "\r\ncooldown=" + cooldown + "\r\nsoundboard_cooldown=" + sbCooldown +
             "\r\nhide_names=" + (HideNames ? 1 : 0) +
-            "\r\n# check_updates=1: ask github.com for the newest HauntBot version at start (nothing about you is sent)\r\ncheck_updates=" + (CheckUpdates ? 1 : 0) +
+            "\r\n# update_check=1: ask github.com for the newest version at start and every 6 hours (nothing about you is sent)\r\nupdate_check=" + (CheckUpdates ? 1 : 0) +
+            "\r\n# mod_folder: the Haunt mod's folder in your mod manager profile (empty = found automatically)\r\nmod_folder=" + ModDir +
             "\r\n# start_with_game=1: a Windows startup entry starts HauntBot hidden in the tray; it connects only while the game runs\r\nstart_with_game=" + (StartWithGame ? 1 : 0) +
             "\r\n# several players, one bot: player = this PC's player name (each PC adds its own name to the /spook commands)\r\nplayer=" + PlayerName +
             "\r\n# max_delay: longest delay friends may give a scare, in seconds (at most 840)\r\nmax_delay=" + maxDelay + "\r\nqueue_per_friend=" + perFriend + "\r\n# voice_channel=<channel id>: only soundboard sounds played in that voice channel (empty = any)\r\nvoice_channel=" + voiceChannel + "\r\n");
@@ -2371,6 +2473,8 @@ class HauntForm : Form
     readonly TextBox tokenBox, logBox;
     readonly Button btnStart, btnStop, btnInvite;
     readonly CheckBox chkMute, chkHide, chkUpd, chkGame;
+    Label banner;
+    string warned;
     NotifyIcon tray;
     bool hideFirst = HauntBot.Tray, quitting = false, autoOn = false;
     protected override void SetVisibleCore(bool value)
@@ -2539,14 +2643,21 @@ class HauntForm : Form
         {
             HauntBot.CheckUpdates = chkUpd.Checked;
             try { HauntBot.SaveConfig(); } catch { }
-            if (chkUpd.Checked) { HauntBot.Log("Update check on: at start HauntBot asks github.com for its newest version number. Nothing about you is sent."); CheckUpdate(); }
-            else { updText.Visible = btnUpd.Visible = false; HauntBot.Log("Update check off: HauntBot only talks to Discord."); }
+            if (chkUpd.Checked) { HauntBot.Log("Update check on: at start and every 6 hours HauntBot asks github.com for the newest version number. Nothing about you is sent."); CheckUpdate(); }
+            else { updText.Visible = btnUpd.Visible = banner.Visible = false; HauntBot.Log("Update check off: HauntBot only talks to Discord."); }
         };
         Controls.Add(chkUpd);
         updText = L(this, "", 572, 454, 212, 18, Color.FromArgb(80, 230, 110), F(9.5f, FontStyle.Bold));
         updText.Visible = false;
-        btnUpd = B(this, "Update now", 572, 474, 212, Color.FromArgb(80, 230, 110), (s, e) => DoUpdate());
+        btnUpd = B(this, "Update now", 572, 474, 104, Color.FromArgb(80, 230, 110), (s, e) => DoUpdate());
         btnUpd.Visible = false;
+        B(this, "Mod folder...", 680, 474, 104, Purple, (s, e) => PickModDir());
+        // 1.9.20: out of date = a red bar over the top of the window (click = Update now)
+        banner = new Label { Left = 0, Top = 0, Width = 800, Height = 34, BackColor = Color.FromArgb(200, 20, 30), ForeColor = Color.White, Font = F(11, FontStyle.Bold),
+                             TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand, Visible = false };
+        banner.Click += (s, e) => DoUpdate();
+        Controls.Add(banner);
+        banner.BringToFront();
         B(this, "Player board", 680, 508, 104, Purple, (s, e) => ShowBoard(true));
         B(this, "Bug report", 572, 508, 104, Purple, (s, e) =>
         {
@@ -2555,7 +2666,7 @@ class HauntForm : Form
         });
         logBox =new TextBox { Left = 16, Top = 562, Width = 768, Height = 124, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = Ecto, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9) };
         Controls.Add(logBox);
-        L(this, "HauntBot " + "connects only to Discord (and github.com if updates are ticked), only while it runs. Logo: Haunter fan art by u/shadknight20 (reddit.com/user/shadknight20).", 16, 694, 770, 18, Color.FromArgb(110, 95, 130), F(8, FontStyle.Regular));
+        L(this, "HauntBot " + "connects only to Discord (and github.com while Check for updates is ticked), only while it runs. Logo: Haunter fan art by u/shadknight20 (reddit.com/user/shadknight20).", 16, 694, 770, 18, Color.FromArgb(110, 95, 130), F(8, FontStyle.Regular));
 
         HauntBot.LogLine += AddLog;
         System.Threading.Tasks.Task.Run(() => BugReport.Hint());
@@ -2571,7 +2682,7 @@ class HauntForm : Form
         flicker.Start();
         poll = new System.Windows.Forms.Timer { Interval = 1000 };
         int polls = 0;
-        poll.Tick += (s, e) => { RefreshGame(); waiting.Text = HauntBot.QueueText(); if (polls++ % 30 == 0) BugReport.RememberGame(); };
+        poll.Tick += (s, e) => { RefreshGame(); waiting.Text = HauntBot.QueueText(); if (polls++ % 30 == 0) BugReport.RememberGame(); if (polls % 21600 == 0 && HauntBot.CheckUpdates) CheckUpdate(); };
         poll.Start();
         RefreshGame();
         if (HauntBot.Tray)
@@ -2607,10 +2718,18 @@ class HauntForm : Form
                 Ui(() =>
                 {
                     upd = u;
-                    updText.Visible = btnUpd.Visible = u != null && chkUpd.Checked;
-                    if (u == null) { HauntBot.Log("HauntBot " + HauntBot.AppVersion + " is the newest version."); return; }
+                    updText.Visible = btnUpd.Visible = banner.Visible = u != null && chkUpd.Checked;
+                    if (u == null) { HauntBot.Log("HauntBot " + HauntBot.AppVersion + " and the Haunt mod are the newest version."); return; }
+                    string what = (u.BotOld ? "HauntBot " + HauntBot.AppVersion : "") + (u.BotOld && u.ModDir != null ? " and " : "") + (u.ModDir != null ? "the Haunt mod " + u.ModVer : "");
                     updText.Text = "Update available: " + u.Version;
-                    HauntBot.Log("HauntBot " + u.Version + " is out (you have " + HauntBot.AppVersion + "). Press Update now to see what's new first.");
+                    banner.Text = "OUT OF DATE: " + what + ". Version " + u.Version + " is out. Click here to update.";
+                    HauntBot.Log("OUT OF DATE: " + what + ". Version " + u.Version + " is out. Press Update now (or the red bar) to see what's new first.");
+                    if (warned != u.Version)
+                    {
+                        warned = u.Version;
+                        if (tray != null) tray.ShowBalloonTip(15000, "HauntBot is out of date", what + " is old. Version " + u.Version + " is out. Open HauntBot and press Update now.", ToolTipIcon.Warning);
+                        if (Visible) { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); }
+                    }
                 });
             }
             catch (Exception x) { HauntBot.Log("Could not check for updates (" + x.Message + "). Nothing changed; it tries again next start."); }
@@ -2621,35 +2740,69 @@ class HauntForm : Form
     {
         var u = upd;
         if (u == null) return;
-        if (u.ZipUrl == null || u.SumsUrl == null)
+        bool bot = u.BotOld && u.ZipUrl != null, mod = u.ModDir != null && u.ModZipUrl != null;
+        if (u.SumsUrl == null || (!bot && !mod))
         {
-            MessageBox.Show(this, "HauntBot " + u.Version + " has no download with a SHA256SUMS.txt list, so it can't be checked. The release page opens instead.", "Update HauntBot");
+            MessageBox.Show(this, "Version " + u.Version + " has no download with a SHA256SUMS.txt list, so it can't be checked. The release page opens instead.", "Update HauntBot");
             HauntBot.OpenUrl(u.Page);
             return;
         }
         string notes = u.Notes.Trim();
         if (notes.Length > 1500) notes = notes.Substring(0, 1500) + "\r\n...";
-        if (MessageBox.Show(this, "HauntBot " + u.Version + " (you have " + HauntBot.AppVersion + ")\r\n\r\nWhat's new:\r\n" + notes +
-            "\r\n\r\nDownload it from github.com, check it against the release's SHA-256 list, and restart HauntBot?",
-            "Update HauntBot", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        string plan = (bot ? "\r\n- HauntBot " + HauntBot.AppVersion + " to " + u.Version + " (then HauntBot restarts)" : "") +
+                      (mod ? "\r\n- the Haunt mod " + u.ModVer + " to " + u.Version + " in\r\n  " + u.ModDir + "\r\n  (the old files are copied to " + Path.Combine(HauntBot.FilesDir, "haunt_mod_backup") + " first)" : "");
+        if (MessageBox.Show(this, "Version " + u.Version + " is out.\r\n\r\nWhat's new:\r\n" + notes +
+            "\r\n\r\nUpdate these from this project's GitHub release, each checked against the release's SHA-256 list?" + plan +
+            (mod && HauntBot.GameRunning() ? "\r\n\r\nThe game is running: the new mod is used from the next game start." : ""),
+            "Update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         btnUpd.Enabled = false; btnUpd.Text = "Downloading...";
         new Thread(() =>
         {
             try
             {
-                HauntBot.InstallUpdate(u);
-                Ui(() => { HauntBot.Log("Restarting as HauntBot " + u.Version + "."); HauntBot.Stop(); System.Diagnostics.Process.Start(Application.ExecutablePath); quitting = true; Close(); });
+                if (mod) HauntBot.InstallMod(u);
+                if (bot) HauntBot.InstallUpdate(u);
+                Ui(() =>
+                {
+                    if (bot) { HauntBot.Log("Restarting as HauntBot " + u.Version + "."); HauntBot.Stop(); System.Diagnostics.Process.Start(Application.ExecutablePath); quitting = true; Close(); return; }
+                    btnUpd.Enabled = true; btnUpd.Text = "Update now";
+                    upd = null; updText.Visible = btnUpd.Visible = banner.Visible = false;
+                    MessageBox.Show(this, "The Haunt mod is now " + u.Version + ". Restart the game to use it.", "Update");
+                });
             }
             catch (Exception x)
             {
                 Ui(() =>
                 {
                     btnUpd.Enabled = true; btnUpd.Text = "Update now";
-                    HauntBot.Log("Update failed: " + x.Message + ". Your HauntBot is unchanged.");
-                    MessageBox.Show(this, "Update failed: " + x.Message + ".\r\n\r\nYour HauntBot is unchanged. You can also download it from the release page.", "Update HauntBot");
+                    HauntBot.Log("Update failed: " + x.Message + ". HauntBot is unchanged; the mod is unchanged or put back from its backup.");
+                    MessageBox.Show(this, "Update failed: " + x.Message + ".\r\n\r\nHauntBot is unchanged, and the mod is unchanged or put back from its backup. You can also download both from the release page.", "Update");
                 });
             }
         }) { IsBackground = true }.Start();
+    }
+
+    // Mod folder...: use the one found in r2modman / Thunderstore Mod Manager, or pick the profile folder (or the mod folder)
+    void PickModDir()
+    {
+        string auto = HauntBot.AutoModDir(), dir = null;
+        if (auto != null)
+        {
+            var r = MessageBox.Show(this, "Found the Haunt mod " + HauntBot.ModVersion(auto) + " here:\r\n" + auto + "\r\n\r\nUse this folder for updates? (No = pick another folder)", "Haunt mod folder", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (r == DialogResult.Cancel) return;
+            if (r == DialogResult.Yes) dir = auto;
+        }
+        if (dir == null)
+            using (var fb = new FolderBrowserDialog { Description = "Pick your Voices of the Void profile folder in your mod manager (r2modman: Settings > Browse profile folder), or the Haunt mod folder itself." })
+            {
+                if (fb.ShowDialog(this) != DialogResult.OK) return;
+                dir = HauntBot.Newest(HauntBot.FindModDirs(fb.SelectedPath));
+                if (dir == null) { MessageBox.Show(this, "No Haunt mod found in that folder. Pick the profile folder that has the shimloader folder in it.", "Haunt mod folder"); return; }
+            }
+        HauntBot.ModDir = dir;
+        try { HauntBot.SaveConfig(); } catch { }
+        HauntBot.Log("Haunt mod folder: " + dir + " (version " + HauntBot.ModVersion(dir) + "). Update now updates it too, after you say Yes.");
+        if (HauntBot.CheckUpdates) CheckUpdate();
     }
 
     static Bitmap Eyes()

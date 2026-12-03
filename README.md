@@ -24,10 +24,18 @@ times. Every scare is time-limited, never hurts you, never touches story events 
   At Windows start it waits hidden in the tray with no network use, connects to Discord only while Voices of the
   Void runs, and disconnects and hides again when the game closes. Right-click the tray icon to open or quit it.
   The game mod never starts HauntBot. If you'd rather not have a startup entry, untick it and start HauntBot
-  yourself before playing. **Updates are off unless you tick "Check for updates"**:
-  then it asks `api.github.com` for this project's newest version number once per start (nothing about you is
-  sent), and only when you press *Update now* and say Yes does it download the new version from this project's
-  GitHub releases, check its SHA-256, and restart. Its whole source is
+  yourself before playing. **Update check** ("Check for updates", on by default since 1.9.20, untick it to stop):
+  HauntBot asks `api.github.com` for this project's newest version number at start and every 6 hours (nothing
+  about you is sent). If HauntBot or the Haunt mod is older, a red bar shows across the top of its window (and a
+  tray message if it waits in the tray). Nothing is downloaded until you press *Update now* (or the red bar) and say
+  Yes. Then it downloads only from this project's own GitHub release, checks every file against the release's
+  `SHA256SUMS.txt`, and updates:
+  - HauntBot itself (then it restarts), and
+  - the Haunt mod in your mod manager profile. HauntBot finds it in r2modman's or Thunderstore Mod Manager's
+    usual folder, or you pick the profile with *Mod folder...* (r2modman: Settings > Browse profile folder).
+    The old mod files are copied to `%LOCALAPPDATA%\VotV\haunt_mod_backup` first, and put back if anything fails.
+    The game uses the new mod from its next start.
+  The game mod itself still has no network code: only HauntBot downloads. HauntBot's whole source is
   one file, `bot/HauntBot.cs`, and it is built with the C# compiler that comes with Windows.
   Its *Player board* opens no port, no web page and no new connection. If you make a private Discord channel named
   `haunt-bus`, every player's HauntBot keeps one message there with its game's state (online, Haunt on/off, fear
