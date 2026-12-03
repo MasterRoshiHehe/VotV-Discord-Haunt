@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.0"
+local VERSION = "haunt 1.9.1"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -765,7 +765,7 @@ local function cup_restore(why)
 end
 local function louder(comp)
     if not valid(comp) then return end
-    for _, l in ipairs(cup_loud) do if l[1]:GetAddress() == comp:GetAddress() then return end end
+    for _, l in ipairs(cup_loud) do if valid(l[1]) and l[1]:GetAddress() == comp:GetAddress() then return end end
     local v = comp.VolumeMultiplier
     local e = { comp, v }
     cup_loud[#cup_loud + 1] = e
@@ -790,7 +790,7 @@ local function swing(sw, to_closed, speed)
     local s = swing_sign[key] or 1
     if to_closed then s = -s end
     local ax = sw:getAxis()
-    local function push(k) m:AddAngularImpulseInDegrees({ X = ax.X * speed * k, Y = ax.Y * speed * k, Z = ax.Z * speed * k }, FName("None"), true) end
+    local function push(k) if not valid(m) then return end m:AddAngularImpulseInDegrees({ X = ax.X * speed * k, Y = ax.Y * speed * k, Z = ax.Z * speed * k }, FName("None"), true) end
     local c0 = swing_closed(sw)
     push(s)
     after(0.15, function()
@@ -1266,7 +1266,7 @@ local function fx_false_hunt(fixed) local ok, m = hunt_run(fixed, true); return 
 -------------------------------------------------------------------------------- big scares 29-38 (1.8.0, docs/HUNT-RESEARCH.md, spoilers)
 -- One big scare at a time (`big`). Everything they spawn, jam or switch is listed and put back by big_end()
 -- (normal end, PANIC, mod off). None of them damages the player or moves the camera.
-local big_end, fx_chase, fx_lockdown, fx_storm, fx_dont_look, fx_mannequin, fx_ceiling, fx_eyes, fx_presence, fx_fog_hunt   -- exported from the block below (Lua allows only 200 locals in the main chunk)
+local big_end, big_running, fx_chase, fx_lockdown, fx_storm, fx_dont_look, fx_mannequin, fx_ceiling, fx_eyes, fx_presence, fx_fog_hunt   -- exported from the block below (Lua allows only 200 locals in the main chunk)
 do
 local CORPSE = "/Game/objects/npc/npc_insanity_corpse.npc_insanity_corpse_C"
 local EYER = "/Game/objects/eyer.eyer_C"
@@ -1299,7 +1299,13 @@ local function big_kill(e)
     if not valid(e.a) then return end
     if e.kill then pcall(e.kill, e.a) else pcall(function() e.a:K2_DestroyActor() end) end
 end
-big_end = function(why)
+-- forget = the level is gone (main menu / another save): drop the lists, touch nothing in the world.
+big_end = function(why, forget)
+    if forget then
+        local had = big
+        big = nil; big_token = {}; big_actors = {}; jammed_doors = {}; alarm_lamps = {}
+        return had
+    end
     if not big and #big_actors == 0 and #jammed_doors == 0 and #alarm_lamps == 0 then return end
     local name = big or "?"
     big = nil; big_token = {}
@@ -1313,6 +1319,7 @@ big_end = function(why)
     lights_restore(name .. " " .. why)
     log(string.format("%s over (%s), %d door(s) unjammed by Haunt", name, why, n))
 end
+big_running = function() return big end
 local function big_start(name)
     if big then return false, big .. " is still running" end
     if hunt_busy then return false, "a hunt is already running" end
@@ -1418,7 +1425,7 @@ fx_chase = function(fixed)
             if not valid(a) or a.dissolved then big_end("it dissolved by itself"); return end
             t = t + 0.1
             local cam = camera()
-            if not cam then return end
+            if not cam then big_end("no camera"); return end
             local l = loc(a)
             local d = hdist(cam, l)
             if t >= moan then moan = t + rnd(3, 5); play_at(MOAN, l, 1.2) end
@@ -1523,7 +1530,7 @@ fx_dont_look = function(fixed)
         big_actors[#big_actors + 1] = { a = a, kill = function(x) x:dissolve() end }
         local function tick()
             local c, y = camera()
-            if not c then return end
+            if not c then big_end("no camera"); return end
             t = t + 0.1
             local gone = not valid(a) or a.dissolved
             if gone or view_off(c, y, loc(a)) < 35 then looked_s = looked_s + 0.1 end
@@ -1582,7 +1589,7 @@ fx_mannequin = function(fixed)
     local function tick()
         if not valid(m) then big_end("mannequin gone"); return end
         local c, y = camera()
-        if not c then return end
+        if not c then big_end("no camera"); return end
         t = t + 0.2
         local l = loc(m)
         local off = view_off(c, y, l)
@@ -1674,11 +1681,16 @@ local function eyes_kill(a) a:K2_DestroyActor() end
 local function eyes_spawn(d)
     local at = find_spot(d - 0.5, d + 0.5, -50, 50)
     if not at then return nil end
-    local a = spawn_facing(EYER, { X = at.X, Y = at.Y, Z = at.Z + 90 }, function(x) x.ignoreDaySpawn = true end)
+    -- eyer_C (blueprints/objects/eyer): BeginPlay sets blink/despawn/addAnger timers, then Delay(1) -> del every 0.5 s.
+    -- del = K2_DestroyActor when closer than distance/1.5 (5000/1.5 = 33 m) or daytime without ignoreDaySpawn, so
+    -- at 8 m it deleted itself 1.5 s after spawning and Haunt spawned a new one, over and over (2026-12-03 crash run).
+    -- distance = 0 + ignoreDaySpawn makes del keep it; addAnger (anger -> goAngry -> tryJump at the player) is cleared too.
+    local a = spawn_facing(EYER, { X = at.X, Y = at.Y, Z = at.Z + 90 }, function(x) x.ignoreDaySpawn = true; x.distance = 0 end)
     if not valid(a) then return nil end
     pcall(function() a.killsphere:SetCollisionEnabled(0) end)
     pcall(function() a:SetActorTickEnabled(false) end)
-    for _, fnn in ipairs({ "del", "dashTimer", "despawn", "blink" }) do pcall(function() ksl():K2_ClearTimer(a, fnn) end) end
+    for _, fnn in ipairs({ "del", "dashTimer", "despawn", "blink", "addAnger" }) do pcall(function() ksl():K2_ClearTimer(a, fnn) end) end
+    big_after(1.3, function() if valid(a) then pcall(function() ksl():K2_ClearTimer(a, "del") end) end end)   -- del exists only now
     pcall(function() a.CharacterMovement:Deactivate() end)
     pcall(function() a.eye1:SetVisibility(true, false); a.eye2:SetVisibility(true, false) end)
     big_actors[#big_actors + 1] = { a = a, kill = eyes_kill }
@@ -1690,22 +1702,20 @@ fx_eyes = function(fixed)
     local ok, why = big_start("eyes")
     if not ok then return false, why end
     run_lights(groups, { { false, 45 }, { true, 0 } }, "eyes")
-    -- No flashlight while the eyes watch (user), flat and VR, until the scare ends: the game's own switch-off, as
-    -- mainPlayer's flashlight input does it (.flashlight flipped, then "Flashlight Update": light_R, click, HUD icon).
-    local function no_flashlight()
-        local pl = player()
-        if pl and pl.flashlight then pcall(function() pl.flashlight = false; pl["Flashlight Update"](pl) end) end
-        big_after(0.05, no_flashlight)
-    end
-    no_flashlight()
     local dists = { 8, 5, 3 }
     local k, looked, t = 1, 0, 0
-    local a
+    local a, lost = nil, 0
     local function tick()
         local c, y = camera()
-        if not c then return end
+        if not c then big_end("no camera"); return end
         t = t + 0.1
-        if not valid(a) then
+        if a ~= nil and not valid(a) then   -- gone without Haunt removing it: never respawn it in a loop
+            lost = lost + 1
+            log(string.format("eyes: the eyes were removed by the game (%d time(s))", lost))
+            if lost >= 2 then big_end("the eyes kept vanishing"); return end
+            a = nil
+        end
+        if a == nil then
             a = eyes_spawn(dists[k])
             if not a then big_end("no spot for the eyes"); return end
             log(string.format("eyes: watching from %d m", dists[k]))
@@ -1736,9 +1746,10 @@ end
 -- 37 Presence: an invisible actor with the game's comp_paranormal (what the ghost detector prop_gdetec's comp_emf
 -- looks for, overlap sphere) follows 2-4 m behind the player for 60 s; breaths and flashlight blinks; ends with a door.
 fx_presence = function(fixed)
+    local cam, yaw = camera()
+    if not cam then return false, "no camera" end
     local ok, why = big_start("presence")
     if not ok then return false, why end
-    local cam, yaw = camera()
     local a = spawn_facing("/Script/Engine.Actor", around(cam, yaw + 180, 300, -60), nil)
     local comp_ok = false
     if valid(a) then
@@ -2080,7 +2091,11 @@ local function run_effect(name, args, source)
     end
     if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
     local ok, done, msg = pcall(e.run, args or {}, test)
-    if not ok then status = name .. " failed (see haunt.log)"; log("ERROR in " .. name .. ": " .. tostring(done)); return false, "error" end
+    if not ok then
+        status = name .. " failed (see haunt.log)"; log("ERROR in " .. name .. ": " .. tostring(done))
+        if big_running() == name then pcall(big_end, "error") end
+        return false, "error"
+    end
     if not done then status = name .. ": " .. msg; log("could not do " .. name .. " (" .. source .. "): " .. msg); return false, msg end
     if not test then
         budget = budget - e.cost
@@ -2109,7 +2124,9 @@ local function restore_all(why)
     big_end(why)
 end
 
+local stress_gen = 0   -- bumped by PANIC / level change: a running stress test stops
 local function panic()
+    stress_gen = stress_gen + 1
     restore_all("panic")
     S.enabled = 0; S.random = 0
     save_settings()
@@ -2179,6 +2196,38 @@ local TESTS = {
     { id = "asmongold", label = "Asmongold", fx = "asmongold", num = 43 },
 }
 
+-- Stress test (crash audit 1.9.1): test scares back to back, 1 s apart once the one before is done (big scares and
+-- hunts finish first, at most 120 s each). PANIC stops it. Results go to haunt.log as "stress k/n: ...".
+function stress(what, times)
+    local ids = {}
+    for _, t in ipairs(TESTS) do
+        local big = t.num and t.num >= 29 and t.num <= 38
+        if t.fx ~= "random" and t.fx ~= "interf_reset" and not DISCORD_ONLY[t.fx]
+            and (what == "all" or (what == "big" and big) or what == t.id) then ids[#ids + 1] = t end
+    end
+    local n = math.max(1, math.floor(tonumber(times) or (what == "big" and 2 or 1)))
+    local list = {}
+    for _ = 1, n do for _, t in ipairs(ids) do list[#list + 1] = t end end
+    if #list == 0 then log("stress: nothing matches '" .. tostring(what) .. "'"); return end
+    stress_gen = stress_gen + 1
+    local gen, i, waited = stress_gen, 0, 0
+    log(string.format("stress: %d scare run(s) start in 3 s (%s x%d)", #list, tostring(what), n))
+    status = "stress test running"
+    local function nxt()
+        if gen ~= stress_gen then return end
+        local busy = hunt_busy or stalker_busy or big_running() or lights_busy or (INTERF and INTERF.busy())
+        if busy and waited < 120 then waited = waited + 1; after(1, nxt); return end
+        waited = 0
+        i = i + 1
+        local t = list[i]
+        if not t then log("stress: done, " .. #list .. " run(s), game still running"); status = "stress test done"; return end
+        local ok, msg = run_effect(t.fx, t.args, "test")
+        log(string.format("stress %d/%d %s: %s", i, #list, t.id, ok and "ok" or ("refused: " .. tostring(msg))))
+        after(1, nxt)
+    end
+    after(3, nxt)
+end
+
 local function run_test(id)
     for i, t in ipairs(TESTS) do
         if t.id == id then
@@ -2210,6 +2259,7 @@ local function command(line)
     end
     if w[1] == "test" then run_test(w[2])
     elseif w[1] == "panic" then panic()
+    elseif w[1] == "stress" then stress(w[2] or "all", w[3])
     elseif w[1] == "reload" then settings_text = nil; load_settings(true)
     elseif w[1] == "fx" then
         local name = w[2]
@@ -2256,6 +2306,8 @@ end
 local MENU = {}
 for _, d in ipairs(DEFS) do MENU[#MENU + 1] = { def = d } end
 for i, t in ipairs(TESTS) do MENU[#MENU + 1] = { test = t, n = i } end
+MENU[#MENU + 1] = { stress = "all", label = "Stress test: every scare once, one by one" }
+MENU[#MENU + 1] = { stress = "big", label = "Stress test: scares 29-38 twice" }
 MENU[#MENU + 1] = { panic = true, label = "PANIC: stop and turn everything off" }
 local menu_open, sel, widget = false, 1, nil
 
@@ -2326,18 +2378,36 @@ local function menu_press()
     local m = MENU[sel]
     if m.def then menu_change(1)
     elseif m.test then run_test(m.test.id)
+    elseif m.stress then stress(m.stress)
     elseif m.panic then panic() end
 end
 
-local function on_key(fn)
-    return safe("menu", function() ExecuteInGameThread(safe("menu", function() fn(); menu_draw() end)) end)
+-- Keys are read on the game thread (PlayerController.IsInputKeyDown every 50 ms, edge = press). RegisterKeyBind ran
+-- its callback on UE4SS's own thread: Lua on two threads at once, the same kind of fault as the friend's PANIC (1.9.1).
+do
+    local KEYS = {
+        { name = "F7", always = true, fn = function() menu_toggle() end },
+        { name = "Up", fn = function() sel = (sel - 2) % #MENU + 1 end },
+        { name = "Down", fn = function() sel = sel % #MENU + 1 end },
+        { name = "Left", fn = function() menu_change(-1) end },
+        { name = "Right", fn = function() menu_change(1) end },
+        { name = "Enter", fn = function() menu_press() end },
+    }
+    for _, k in ipairs(KEYS) do k.key = { KeyName = FName(k.name) }; k.down = false end
+    local pc, failed = nil, false
+    LoopInGameThreadWithDelay(50, safe("keys", function()
+        if failed then return end
+        if not valid(pc) then pc = FindFirstOf("PlayerController"); if not valid(pc) then return end end
+        for _, k in ipairs(KEYS) do
+            if k.always or menu_open then
+                local ok, d = pcall(function() return pc:IsInputKeyDown(k.key) end)
+                if not ok then failed = true; log("flat menu keys off: IsInputKeyDown failed: " .. tostring(d)); return end
+                if d and not k.down then k.fn(); menu_draw() end
+                k.down = d and true or false
+            else k.down = false end
+        end
+    end))
 end
-RegisterKeyBind(Key.F7, on_key(menu_toggle))
-RegisterKeyBind(Key.UP_ARROW, on_key(function() if menu_open then sel = (sel - 2) % #MENU + 1 end end))
-RegisterKeyBind(Key.DOWN_ARROW, on_key(function() if menu_open then sel = sel % #MENU + 1 end end))
-RegisterKeyBind(Key.LEFT_ARROW, on_key(function() if menu_open then menu_change(-1) end end))
-RegisterKeyBind(Key.RIGHT_ARROW, on_key(function() if menu_open then menu_change(1) end end))
-RegisterKeyBind(Key.RETURN, on_key(function() if menu_open then menu_press() end end))
 
 -------------------------------------------------------------------------------- sleep refill
 -- Sleeping through the night is punished: going to sleep at night (18:00-04:59) and waking in daytime (06:00-17:59)
@@ -2382,9 +2452,32 @@ end
 local next_random = nil
 local ticks = 0
 local was_enabled = false
+-- The level went away (main menu, another save loaded): everything Haunt was doing there is dropped without touching
+-- the new level. Before, pending timers ran into the new level and a big scare that lost its camera stayed "running".
+local world = { addr = nil, gone = 0 }
+local function forget_world(why)
+    local n = #timers
+    timers = {}
+    local b = big_end(why, true)
+    if INTERF then pcall(INTERF.stop, why) end
+    hunt_busy, stalker_busy, remote_until = false, false, 0
+    lights_busy, power_busy, flash_busy, trip_busy = nil, nil, nil, false
+    cup_gen = cup_gen + 1; cup_loud = {}; turned_on = {}; spawned = {}
+    stress_gen = stress_gen + 1
+    log(string.format("level changed (%s): %d pending timer(s) dropped, big scare %s forgotten, nothing in the new level touched", why, n, tostring(b or "none")))
+end
 LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (see after())
     do
         local ok, e = pcall(function()
+            local g = gamemode()
+            local ga = g and g:GetAddress() or nil
+            if ga then
+                if world.addr and ga ~= world.addr then forget_world("another level loaded") end
+                world.addr, world.gone = ga, 0
+            elseif world.addr then
+                world.gone = world.gone + 1
+                if world.gone >= 2 then forget_world("left the level"); world.addr = nil end
+            end
             ticks = ticks + 1
             if ticks % 4 == 0 then load_settings(false); write_status() end
             refill()
