@@ -20,6 +20,7 @@ foreach ($r in $roots) {
         Copy-Item (Join-Path $src 'Scripts\more.lua') (Join-Path $dst 'Scripts\more.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\reactive.lua') (Join-Path $dst 'Scripts\reactive.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\tease.lua') (Join-Path $dst 'Scripts\tease.lua') -Force
+        Copy-Item (Join-Path $src 'Scripts\nightfall.lua') (Join-Path $dst 'Scripts\nightfall.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\heat.lua') (Join-Path $dst 'Scripts\heat.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\caught.lua') (Join-Path $dst 'Scripts\caught.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\stakes.lua') (Join-Path $dst 'Scripts\stakes.lua') -Force

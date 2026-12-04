@@ -19,6 +19,7 @@ Copy-Item (Join-Path $root 'mod\Scripts\interference_mesh.lua') (Join-Path $pkg 
 Copy-Item (Join-Path $root 'mod\Scripts\more.lua') (Join-Path $pkg 'mod\Scripts\more.lua')
 Copy-Item (Join-Path $root 'mod\Scripts\reactive.lua') (Join-Path $pkg 'mod\Scripts\reactive.lua')
 Copy-Item (Join-Path $root 'mod\Scripts\tease.lua') (Join-Path $pkg 'mod\Scripts\tease.lua')
+Copy-Item (Join-Path $root 'mod\Scripts\nightfall.lua') (Join-Path $pkg 'mod\Scripts\nightfall.lua')
 Copy-Item (Join-Path $root 'mod\Scripts\heat.lua') (Join-Path $pkg 'mod\Scripts\heat.lua')
 Copy-Item (Join-Path $root 'mod\Scripts\caught.lua') (Join-Path $pkg 'mod\Scripts\caught.lua')
 Copy-Item (Join-Path $root 'mod\Scripts\stakes.lua') (Join-Path $pkg 'mod\Scripts\stakes.lua')

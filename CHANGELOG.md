@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.9.34
+- **Nightfall scares (pool-only, friends buy them together with `/haunt-pot`):** the day sky turns into a night sky
+  for a while. Only the sky changes: the game's clock, events, spawns and night creatures stay as by day.
+  - Nightfall (15): day to night over 10 s, dark for 10 min (or until the real evening comes), then a 20 s sunrise.
+  - Lights out + nightfall (18): lit rooms with a wall switch within 10 m switch off (real switch flips, they stay off),
+    then the nightfall.
+  - Blackout (20): the base generator really breaks down (repair it at the generator the normal way), then the night
+    falls in 3 s. At night only the breakdown happens.
+- PANIC, mod off, sleep, dreams, loading a save or leaving the level bring the real sky back at once. PANIC can't undo
+  the breakdown or the switch flips (they are the game's own, like real ones).
+- Settings: F7 "Nightfall:", "Lights + nightfall:", "Blackout:" rows; tests: F7 "Test: nightfall...", "Test: blackout...".
+  VR menu rows are in the VR mod's source (Haunt > Scare types 53-60 > Nightfall scares), not built yet.
+- Update the mod and HauntBot.
+
 ## 1.9.33
 - **Find any scare in Discord:** new `/spook` command. Type a word (light, door, steps...) and pick from the list; it
   searches every price at once and shows the price next to each scare. Small typos are fine. `/spook1` to `/spook10`

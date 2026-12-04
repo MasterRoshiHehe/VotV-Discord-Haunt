@@ -10,7 +10,7 @@
 --   haunt_status.txt    fear budget and last result, for the Discord companion's replies
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.33"
+local VERSION = "haunt 1.9.34"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -2311,6 +2311,19 @@ do
         if ok2 then FXF.tease = m else print("[Haunt] tease.lua init failed: " .. tostring(e2) .. "\n") end
     else print("[Haunt] tease.lua not loaded: " .. tostring(m) .. "\n") end
 end
+-- 1.9.34 nightfall (nightfall.lua, docs/NIGHTFALL.md): darkness without touching the clock. Pool-only, test buttons.
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "nightfall.lua")
+    if ok and type(m) == "table" then
+        local ok2, e2 = pcall(m.init, { S = S, log = log, safe = safe, valid = valid, gamemode = gamemode, player = player, gps = gps,
+            after = after, camera = camera, dist = dist, loc = loc, lights_out = FXF.lights_out,
+            power_busy = function() return power_busy ~= nil end }, DEFS, EFFECTS)
+        if ok2 then
+            FXF.nightfall = m
+            if MORE then MORE.POOL.nightfall, MORE.POOL.nightfall_lights, MORE.POOL.blackout = true, true, true end
+        else print("[Haunt] nightfall.lua init failed: " .. tostring(e2) .. "\n") end
+    else print("[Haunt] nightfall.lua not loaded: " .. tostring(m) .. "\n") end
+end
 
 -------------------------------------------------------------------------------- scares 44-46 (1.9.6, the user's picks)
 -- Kept in EFFECTS only (no new main-chunk locals: Lua's 200 limit). e.stop(why, forget) runs on PANIC / mod off and
@@ -2823,6 +2836,7 @@ local TESTS = {
 }
 
 if FXF.tease then for _, t in ipairs(FXF.tease.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.29 tease test buttons
+if FXF.nightfall then for _, t in ipairs(FXF.nightfall.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.34 nightfall test buttons
 
 -- Stress test (crash audit 1.9.1): test scares back to back, 1 s apart once the one before is done (big scares and
 -- hunts finish first, at most 120 s each). PANIC stops it. Results go to haunt.log as "stress k/n: ...".
@@ -2961,6 +2975,7 @@ local function write_status()
     if FXF.stakes then pcall(FXF.stakes.status, f) end   -- 1.9.27 stakes=on pct big_pct, stakes_last=time|text
     if MORE then pcall(MORE.status, f) end
     if FXF.tease then pcall(FXF.tease.status, f) end   -- 1.9.29 tease prices, armed themes
+    if FXF.nightfall then pcall(FXF.nightfall.status, f) end   -- 1.9.34 nightfall=idle|fall|hold|rise
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
         local who = h.payers and "a pot" or h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from:gsub("^discord:", "")

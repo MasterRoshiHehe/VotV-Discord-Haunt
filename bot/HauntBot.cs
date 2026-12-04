@@ -32,13 +32,13 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HauntBot")]
 [assembly: System.Reflection.AssemblyDescription("Discord companion for the Haunt mod (Voices of the Void). Writes scare commands to a local file.")]
 [assembly: System.Reflection.AssemblyProduct("Haunt")]
-[assembly: System.Reflection.AssemblyVersion("1.9.33.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.34.0")]
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.33";
+    internal const string Version = "1.9.34";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -82,6 +82,8 @@ static class HauntBot
         new[] { "lurker", "Lurker: a far figure comes and goes (10-15 min)" }, new[] { "lurker_now", "Lurker: show it now (lurker running)" },
         new[] { "lurker_end", "Lurker: end it now" }, new[] { "fake_out", "Fake-out: a HUNT build-up, then nothing" },
         new[] { "long_night", "POOL: The Long Night (about 5 min, ends with a HUNT)" }, new[] { "lurker_finale", "POOL: Lurker Finale (it comes for them)" },
+        new[] { "nightfall", "POOL: Nightfall (the day turns to night for a while)" }, new[] { "nightfall_lights", "POOL: Lights out + nightfall" },
+        new[] { "blackout", "POOL: Blackout (base power breaks down + nightfall)" },
         new[] { "random", "Random scare" },
     };
     // Prices (fear budget points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -95,7 +97,7 @@ static class HauntBot
         { "spawn", 2 }, { "sting", 2 }, { "switch", 2 }, { "throw", 2 }, { "tip", 2 }, { "voice", 2 },
         { "water", 2 }, { "figure", 3 }, { "ghost", 3 }, { "power", 3 }, { "stalker", 3 }, { "doorside", 4 },
         { "lights_out", 4 }, { "cupboards", 5 }, { "false_hunt", 5 }, { "presence", 5 }, { "ceiling", 6 }, { "dont_look", 6 },
-        { "mannequin", 7 }, { "storm", 13 }, { "long_night", 18 }, { "lurker_finale", 16 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 1 }, { "rearrange", 2 }, { "quiet", 2 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 2 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 5 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
+        { "mannequin", 7 }, { "storm", 13 }, { "long_night", 18 }, { "lurker_finale", 16 }, { "nightfall", 15 }, { "nightfall_lights", 18 }, { "blackout", 20 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 1 }, { "rearrange", 2 }, { "quiet", 2 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 2 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 5 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
         { "chase", 9 }, { "lockdown", 15 } };
 
     static Dictionary<string, int> Prices()
@@ -181,7 +183,7 @@ static class HauntBot
         return l;
     }
     // 1.9.17 pool-only spooks (cost 13-18): only through /haunt-pot, a second friend confirms, the mod runs one at a time
-    internal static readonly string[] Pooled = { "long_night", "lurker_finale", "lockdown", "storm" };
+    internal static readonly string[] Pooled = { "long_night", "lurker_finale", "lockdown", "storm", "nightfall", "nightfall_lights", "blackout" };   // 1.9.34 nightfalls
     // 1.9.29 teases (mod tease.lua, docs/TEASES.md): tease_<theme> = a harmless sound from one of the base's machines
     // (sometimes the real scare follows), payoff_<theme> = that real scare (cheaper while the theme is armed),
     // spook_<theme> = both in one purchase. Own commands /spook-tease, /spook-payoff, /spook-bundle, not /spook1..10:
