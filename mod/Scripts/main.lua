@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.36"
+local VERSION = "haunt 1.9.37"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -44,6 +44,7 @@ local DEFS = {
     { key = "random",        label = "Random scares (no Discord)", kind = "tog", def = 0 },
     { key = "random_min",    label = "Random scare every (min)",   kind = "num", def = 12, min = 1, max = 60, step = 1 },
     { key = "surprise",      label = "Surprise mode (hide names)", kind = "tog", def = 1 },
+    { key = "menu_rows",     label = "F7 menu rows shown",         kind = "num", def = 10, min = 4, max = 30, step = 1 },
     { key = "volume",        label = "Scare volume",               kind = "num", def = 1,  min = 0, max = 2, step = 0.1 },
     { key = "snd_near",      label = "Sounds nearest (m)",         kind = "num", def = 2,  min = 1, max = 20, step = 1 },
     { key = "snd_far",       label = "Sounds farthest (m)",        kind = "num", def = 25, min = 2, max = 60, step = 1 },
@@ -3047,7 +3048,7 @@ function FM.page_of(d)
     local k = d.key
     if d.scare then return d.scare <= 20 and "sc_a" or d.scare <= 40 and "sc_b" or "sc_c" end
     if k:find("^fx_") then return "sc_d" end
-    local MAIN = { enabled = 1, random = 1, random_min = 1, surprise = 1,
+    local MAIN = { enabled = 1, random = 1, random_min = 1, surprise = 1, menu_rows = 1,
         per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, react_on = 1, tease_on = 1, update_notice = 1 }
     local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, remote_volume = 1, mute_discord = 1 }
     local BUDGET = { budget_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1 }
@@ -3073,11 +3074,129 @@ end
 
 -- Test buttons: the first 19 (sounds 1-4, scares 2-15, HUNT, random) and numbered ones by scare number; the rest
 -- (heat, teases, nightfall) on "Other tests".
-function FM.test_page(t, n)
-    if t.fx == "random" then return "tests" end
-    if t.num then return t.num <= 20 and "tests_a" or t.num <= 40 and "tests_b" or "tests_c" end
-    if n <= 19 then return "tests_a" end
-    return "tests_d"
+-- Scare names exactly as HauntBot shows them in Discord (bot/HauntBot.cs Scares + Teases), for the F7 test rows.
+FM.BOT_NAME = {
+    sound = "Sound from a random direction",
+    flicker = "Flicker the lights",
+    door = "Slam or open a door",
+    spawn = "Creepy item behind them",
+    figure = "Shadow figure watching",
+    ghost = "Ghost walks past",
+    sting = "Jump sting",
+    breath = "Breath in their ear",
+    stalker = "Footsteps walk up behind them",
+    switch = "Light switch flips off",
+    power = "Power cut",
+    throw = "Throw a nearby item",
+    knock = "Knocking or the doorbell",
+    email = "Creepy email",
+    hunt = "HUNT (the big one)",
+    lights_out = "Lights out (whole base)",
+    trip = "Trip them over",
+    flashlight_flicker = "Flicker their flashlight",
+    tip = "Knock an item off a shelf",
+    moved = "Move an item while they look away",
+    bang = "Loud bang from another room",
+    cupboard = "Open or slam a cupboard",
+    cupboards = "Cupboards and lockers go crazy",
+    water = "Turn on a tap or the shower",
+    light_on = "Switch on a light in a dark room",
+    doorside = "Leave something behind a closed door",
+    chase = "BIG: it comes for them (chase)",
+    false_hunt = "BIG: false hunt, then loud knocks",
+    lockdown = "POOL: Lockdown: doors jam, alarms, HUNT",
+    storm = "POOL: Storm reveal (only in a storm)",
+    dont_look = "BIG: it stands behind them, don't look",
+    mannequin = "BIG: mannequin moves when unseen",
+    ceiling = "BIG: something in the ceiling (indoors only)",
+    eyes = "BIG: eyes in the dark",
+    presence = "BIG: invisible presence follows them",
+    fog_hunt = "BIG: fog hunt (fog only)",
+    atv_light = "ATV: headlights cut out (while riding)",
+    atv_moved = "ATV: parked ATV rolls a bit (far away)",
+    atv_engine = "ATV: a second engine behind them (while riding)",
+    interference = "BIG: something tall watches them (gets closer each time)",
+    asmongold = "Asmongold (roaches)",
+    rearrange = "Moved things (shift while they're away)",
+    quiet = "Dead quiet, then one noise",
+    watcher = "Watcher outside a window (night, indoors)",
+    vent_doll = "Doll head in a vent above them",
+    mimic_steps = "Footsteps that copy theirs",
+    fake_safe = "Fake safe: scare, long quiet, small scare",
+    lights_toward = "Lights go out room by room toward them",
+    dont_move = "Don't move: heartbeat, moving is punished",
+    infrasound = "Infrasound: a low rumble",
+    red_light = "Red light with uneasy music",
+    shadow_corner = "Shadow in the corner (seen only in flickers)",
+    jerky = "Jerky figure: closer each blink",
+    lurker = "Lurker: a far figure comes and goes (10-15 min)",
+    lurker_now = "Lurker: show it now (lurker running)",
+    lurker_end = "Lurker: end it now",
+    fake_out = "Fake-out: a HUNT build-up, then nothing",
+    long_night = "POOL: The Long Night (about 5 min, ends with a HUNT)",
+    lurker_finale = "POOL: Lurker Finale (it comes for them)",
+    nightfall = "POOL: Nightfall (the day turns to night for a while)",
+    nightfall_lights = "POOL: Lights out + nightfall",
+    blackout = "POOL: Blackout (base power breaks down + nightfall)",
+    random = "Random scare",
+    tease_servers = "Tease: the server hum dips",
+    payoff_servers = "Payoff (servers): power cut",
+    spook_servers = "Tease + payoff (servers): the server hum dips, later power cut",
+    tease_terminal = "Tease: clicks at an empty computer",
+    payoff_terminal = "Payoff (terminal): power cut",
+    spook_terminal = "Tease + payoff (terminal): clicks at an empty computer, later power cut",
+    tease_clock = "Tease: a clock ticks where there is none",
+    payoff_clock = "Payoff (clock): a bang",
+    spook_clock = "Tease + payoff (clock): a clock ticks where there is none, later a bang",
+    tease_kitchen = "Tease: a fridge door slams",
+    payoff_kitchen = "Payoff (kitchen): a tap turns on",
+    spook_kitchen = "Tease + payoff (kitchen): a fridge door slams, later a tap turns on",
+    tease_door = "Tease: a knock, then the door tries to open",
+    payoff_door = "Payoff (door): something left behind a door",
+    spook_door = "Tease + payoff (door): a knock, then the door tries to open, later something left behind a door",
+    tease_atv = "Tease: a second ATV engine far behind",
+    payoff_atv = "Payoff (atv): ATV scare",
+    spook_atv = "Tease + payoff (atv): a second ATV engine far behind, later ATV scare",
+    tease_insanity = "Tease: a hallucination sound",
+    payoff_insanity = "Payoff (insanity): footsteps walk up behind them",
+    spook_insanity = "Tease + payoff (insanity): a hallucination sound, later footsteps walk up behind them",
+}
+-- Test pages by Spook Points price (user 2026-12-04). Price = the live EFFECTS[fx].cost (the same number
+-- haunt_status.txt gives HauntBot; tease prices follow tease_cost), so the pages are filled again on every F7 open.
+FM.COST_PAGES = { { 1, 1, "1 point" }, { 2, 2, "2 points" }, { 3, 3, "3 points" }, { 4, 5, "4-5 points" },
+    { 6, 8, "6-8 points" }, { 9, 12, "9-12 points" }, { 13, 9999, "13+ points" } }
+function FM.test_cost(t)
+    local e = EFFECTS[t.fx]
+    local ok, c = pcall(function() return e and e.cost end)
+    return (ok and type(c) == "number" and c > 0) and c or nil
+end
+function FM.fill_tests()
+    local P = FM.pages
+    local rows = { { back = true } }
+    for i, b in ipairs(FM.COST_PAGES) do P["tc" .. i].rows = { { back = true } } end
+    P.tc_other.rows = { { back = true } }
+    local random_row
+    for n, t in ipairs(TESTS) do
+        if t.fx == "random" then random_row = { test = t, n = n }
+        else
+            local c, id = FM.test_cost(t), "tc_other"
+            if c then for i, b in ipairs(FM.COST_PAGES) do if c >= b[1] and c <= b[2] then id = "tc" .. i; break end end end
+            local r = P[id].rows; r[#r + 1] = { test = t, n = n, cost = c }
+        end
+    end
+    for i, b in ipairs(FM.COST_PAGES) do
+        local pg = P["tc" .. i]
+        table.sort(pg.rows, function(x, y)
+            if x.back or y.back then return x.back and not y.back end
+            if x.cost ~= y.cost then return x.cost < y.cost end
+            return x.n < y.n
+        end)
+        if #pg.rows > 1 then rows[#rows + 1] = { go = "tc" .. i, label = b[3] .. "  (" .. (#pg.rows - 1) .. ")" } end
+    end
+    if #P.tc_other.rows > 1 then rows[#rows + 1] = { go = "tc_other", label = "No price (heat, resets, test-only)  (" .. (#P.tc_other.rows - 1) .. ")" } end
+    if random_row then rows[#rows + 1] = random_row end
+    P.tests.rows = rows
+    for _, pg in pairs(P) do if pg.sel > #pg.rows then pg.sel = #pg.rows end end
 end
 
 function FM.build()
@@ -3093,10 +3212,8 @@ function FM.build()
     page("audio", "Audio", true)
     page("debug", "Debug [SPOILERS]", true)
     page("tests", "Tests", true)
-    page("tests_a", "Tests: scares 1-20", true)
-    page("tests_b", "Tests: scares 21-40", true)
-    page("tests_c", "Tests: scares 41-60", true)
-    page("tests_d", "Tests: other", true)
+    for i, b in ipairs(FM.COST_PAGES) do page("tc" .. i, "Tests: " .. b[3], true) end
+    page("tc_other", "Tests: no price", true)
     page("scares", "Scares on/off", true)
     page("sc_a", "Scares 1-20 on/off", true)
     page("sc_b", "Scares 21-40 on/off", true)
@@ -3130,18 +3247,13 @@ function FM.build()
     for _, id in ipairs({ "sc_a", "sc_b", "sc_c", "sc_d" }) do link("scares", id, P[id].title) end
     for _, id in ipairs({ "c_heat", "c_stakes", "c_house", "c_caught" }) do link("cons", id, P[id].title) end
     for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_other" }) do link("tune", id, P[id].title) end
-    link("tests", "tests_a", "Scares 1-20")
-    link("tests", "tests_b", "Scares 21-40")
-    link("tests", "tests_c", "Scares 41-60")
-    link("tests", "tests_d", "Other (heat, teases, nightfall)")
     for _, d in ipairs(DEFS) do add(FM.page_of(d), { def = d }) end
-    for i, t in ipairs(TESTS) do add(FM.test_page(t, i), { test = t, n = i }) end
     add("debug", { stress = "all", label = "Stress test: every scare once, one by one" })
     add("debug", { stress = "big", label = "Stress test: scares 29-38 twice" })
     -- drop links to empty pages (a module that did not load)
     for _, pg in pairs(P) do
         local keep = {}
-        for _, r in ipairs(pg.rows) do if not r.go or #P[r.go].rows > 1 then keep[#keep + 1] = r end end
+        for _, r in ipairs(pg.rows) do if not r.go or r.go == "tests" or #P[r.go].rows > 1 then keep[#keep + 1] = r end end   -- Tests is filled on F7 open (FM.fill_tests), empty here
         pg.rows = keep
     end
     FM.pages = P
@@ -3169,9 +3281,14 @@ function FM.row_text(m)
         local label = hide and (d.hidden or (d.scare and hidden_no(d.scare) and ("Scare " .. d.scare))) or d.label
         return label .. ":  " .. shown
     elseif m.test then
-        if m.test.fx == "random" then return "Test: random scare" end
-        local num = m.test.num or (m.n >= 8 and m.n <= 19 and m.n - 3)
-        return (hide and num and hidden_no(num)) and ("Test scare " .. num) or ("Test: " .. m.test.label)
+        -- Debug is the spoiler area: real names, as in the Discord bot (user 2026-12-04), plus the price.
+        local t = m.test
+        if t.fx == "random" then return "Test: random scare" end
+        local name, same = FM.BOT_NAME[t.fx], 0
+        for _, o in ipairs(TESTS) do if o.fx == t.fx then same = same + 1 end end
+        if not name then name = t.label elseif same > 1 then name = name .. " (" .. t.label .. ")" end
+        local c = m.cost or FM.test_cost(t)
+        return "Test: " .. name .. (c and ("   - " .. c .. (c == 1 and " pt" or " pts")) or "")
     elseif m.back then return "<  Back"
     elseif m.go then return m.label .. "  >" end
     return m.label
@@ -3181,13 +3298,16 @@ function FM.text()
     refill()
     local p, names = FM.cur(), {}
     for _, q in ipairs(FM.stack) do names[#names + 1] = q.title end
-    local out = { table.concat(names, " > "),
-        "Up/Down pick   Right open/raise   Left back/lower   Enter press   F7 close",
-        string.format("Spook Points %d/%d   %s", pool("host").b, S.budget_max, VERSION), "" }
-    local first = math.max(1, math.min(p.sel - 10, #p.rows - 21))
-    for i = first, math.min(#p.rows, first + 21) do out[#out + 1] = (i == p.sel and ">> " or "     ") .. FM.row_text(p.rows[i]) end
-    if #p.rows > 22 then out[#out + 1] = string.format("     (%d of %d)", p.sel, #p.rows) end
-    out[#out + 1] = ""
+    local out = { table.concat(names, " > ") .. string.format("      Spook Points %d/%d   %s", pool("host").b, S.budget_max, VERSION),
+        "Up/Down pick   Right open/raise   Left back/lower   Enter press   F7 close" }
+    -- Only menu_rows rows (Haunt settings > F7 menu rows shown) so the menu stays on screen; the window scrolls
+    -- with the selection and says how many rows are above/below (user 2026-12-04: rows ran off the bottom).
+    local n = math.max(4, math.floor(S.menu_rows or 10))
+    local first = math.max(1, math.min(p.sel - math.floor(n / 2), #p.rows - n + 1))
+    local last = math.min(#p.rows, first + n - 1)
+    out[#out + 1] = first > 1 and string.format("     ^ %d more above", first - 1) or ""
+    for i = first, last do out[#out + 1] = (i == p.sel and ">> " or "     ") .. FM.row_text(p.rows[i]) end
+    out[#out + 1] = last < #p.rows and string.format("     v %d more below  (%d of %d)", #p.rows - last, p.sel, #p.rows) or ""
     out[#out + 1] = "Last: " .. ((S.surprise ~= 0 and status:find("^test") == nil and status ~= "ready") and "done" or status)
     return table.concat(out, "\n")
 end
@@ -3201,7 +3321,10 @@ function FM.draw()
         FM.widget = cdo("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(pc, cls, pc)
         if not valid(FM.widget) then log("menu: could not create the widget"); FM.open = false; return end
         FM.widget:AddToViewport(500)
-        FM.widget:SetPositionInViewport({ X = 80, Y = 60 }, true)
+        -- Render scale grows around the pivot. The default pivot is the centre, so the 1.4x text spilled left/up
+        -- by 0.2 x its size (cut off on the left, header under the hotbar). Top-left pivot: it grows right/down only.
+        pcall(function() FM.widget:SetRenderTransformPivot({ X = 0, Y = 0 }) end)
+        FM.widget:SetPositionInViewport({ X = 40, Y = 140 }, true)   -- below the hotbar row at the top
         FM.widget:SetRenderScale({ X = 1.4, Y = 1.4 })
         pcall(function()
             FM.widget.text_help:SetShadowOffset({ X = 2, Y = 2 })
@@ -3215,6 +3338,7 @@ end
 function FM.toggle()
     if not FM.pages then FM.build() end
     FM.open = not FM.open
+    if FM.open then local ok, e = pcall(FM.fill_tests); if not ok then log("menu: test pages by price failed: " .. tostring(e)) end end
     if FM.open then FM.draw(); log("flat menu opened on page " .. FM.cur().title)
     elseif valid(FM.widget) then FM.widget:SetVisibility(1); log("flat menu closed") end   -- 1 = Collapsed
 end

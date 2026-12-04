@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.36";
+    internal const string Version = "1.9.37";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -884,6 +884,7 @@ static class HauntBot
         foreach (var k in new[] { "enabled", "allow_discord", "budget", "budget_max", "state", "held", "version", "last" })
             if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("day_discord:board-") || kv.Key.StartsWith("streak_discord:board-") ||
+                                         kv.Key.StartsWith("pool_u") || kv.Key.StartsWith("day_u") || kv.Key.StartsWith("streak_u") ||
                                          kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker" || kv.Key == "pooled" ||
                                          kv.Key == "bonus" || kv.Key == "today" || kv.Key == "daily_free" || kv.Key == "heat" || kv.Key == "heat_on" || kv.Key == "heat_band" || kv.Key == "caught_on" || kv.Key == "caught_last")) sb.Append(kv.Key + "=" + kv.Value + "\n");
         lock (queue) { int wi = 0; foreach (var w in queue) sb.Append("wait_" + (++wi) + "=" + w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name.Replace("\n", " ") + "\n"); }
@@ -1015,7 +1016,7 @@ static class HauntBot
                 {
                     if (Nm(h[3]) != Nm(Me) && h[3] != "everyone") return;
                     lock (busDone) if (!busDone.Add(h[2])) return;
-                    string text = RunBoard(rest, h[4]);
+                    string text = RunBoard(rest, h[4], h.Length >= 6 ? h[5] : null);   // h[5]: the sender's Discord id (1.9.37)
                     Http("POST", BusUrl(""), BusText("HB1 res " + h[2] + " " + Nm(Me) + "\n" + text), true);
                 }
                 else if (h.Length >= 4 && h[1] == "res")   // HB1 res <rid> <player>
@@ -1030,7 +1031,7 @@ static class HauntBot
     }
 
     // A board command for this PC's game: the same path as a friend's /scare (budget, cooldowns, waiting while asleep).
-    static string RunBoard(string line, string from)
+    static string RunBoard(string line, string from, string uid = null)
     {
         // trust boundary: one line, a known scare, arguments only hex (the email words)
         if (!System.Text.RegularExpressions.Regex.IsMatch(line, "^[a-z0-9_]+( [0-9A-F]{0,2000}){0,3}$")) return "Not a scare I know.";   // 1.9.33: email sender = 3rd
@@ -1046,7 +1047,8 @@ static class HauntBot
         }
         if (!Known(line.Split(' ')[0])) return "Not a scare I know.";
         int rid = Interlocked.Increment(ref requestId);
-        WriteInbox("fx " + line + " from=" + BoardKey(from) + " id=" + rid);   // the board user's own Spook Points
+        string payer = uid != null && System.Text.RegularExpressions.Regex.IsMatch(uid, "^[0-9]{5,25}$") ? "discord:" + Safe(from) + "#" + uid : BoardKey(from);
+        WriteInbox("fx " + line + " from=" + payer + " id=" + rid);   // the board user's own Spook Points (their Discord wallet once linked)
         string answer = null;
         for (int i = 0; i < 16 && answer == null; i++) { Thread.Sleep(250); answer = FindResult(rid); }
         string text = answer ?? "Sent, but the game did not answer yet (loading or a long pause?).";
@@ -1065,7 +1067,7 @@ static class HauntBot
         ThreadPool.QueueUserWorkItem(_ =>
         {
             string mid = null;
-            try { mid = Str(Json.DeserializeObject(Http("POST", BusUrl(""), BusText("HB1 cmd " + rid + " " + Nm(target) + " " + Nm(Me) + "\n" + line), true)) as Dictionary<string, object>, "id"); }
+            try { mid = Str(Json.DeserializeObject(Http("POST", BusUrl(""), BusText("HB1 cmd " + rid + " " + Nm(target) + " " + Nm(Me) + (MyWalletKey().StartsWith("u") ? " " + MyWalletKey().Substring(1) : "") + "\n" + line), true)) as Dictionary<string, object>, "id"); }
             catch (Exception e) { BoardSay("Not sent: " + e.Message); }
             Thread.Sleep(30000);   // answers come within a few seconds; then the command is removed from the channel
             lock (myCmds) myCmds.Remove(rid);
@@ -1233,6 +1235,13 @@ static class HauntBot
         return (bar >= 0 ? p.Substring(0, bar) : p).Equals(Me, StringComparison.OrdinalIgnoreCase);
     }
     internal static bool Linked() { return KvFile(IamFile, null, null).Keys.Any(IsMe); }
+    // 1.9.37: the wallet this PC's player board pays from: the player's own Discord wallet ("u<id>") once /haunt-iam linked
+    // them, so the board and Discord share ONE wallet and ONE daily free scare; before /haunt-iam the board's own one.
+    internal static string MyWalletKey()
+    {
+        foreach (var k in KvFile(IamFile, null, null).Keys) if (k.Length > 0 && k.All(char.IsDigit) && IsMe(k)) return "u" + k;
+        return BoardKey(Me);
+    }
     // user's choice: until the player typed /haunt-iam we can't tell their account apart, so no pot/vote/mission DMs at all
     static bool dmHintLogged;
     static void DmHint()
@@ -3751,13 +3760,13 @@ class HauntForm : Form
         sb.Append(r.Name + "   (updated " + ago + " s ago, mod " + v("version") + ")\n\n");
         sb.Append("Haunt: " + (v("enabled") == "1" ? "ON" : "OFF (scares are refused)") + (v("allow_discord") == "0" ? ", friends' scares turned off" : "") + "\n");
         sb.Append("Right now: " + v("state") + "\n");
-        string mine = "pool_" + HauntBot.BoardKey(HauntBot.Me);
+        string mine = "pool_" + HauntBot.MyWalletKey();
         sb.Append("Your Spook Points here: " + (r.Kv.ContainsKey(mine) ? r.Kv[mine] : v("budget_max")) + "/" + v("budget_max") + "\n");
-        string free = HauntBot.FreeText(r.Kv, HauntBot.BoardKey(HauntBot.Me)).Trim();
+        string free = HauntBot.FreeText(r.Kv, HauntBot.MyWalletKey()).Trim();
         if (free != "") sb.Append(free + "\n");
         var rm = r.Kv.Where(kv => kv.Key.StartsWith("held_") || kv.Key == "queue_min").ToDictionary(kv => kv.Key, kv => kv.Value);
         var rw = r.Kv.Where(kv => kv.Key.StartsWith("wait_")).Select(kv => { var p = kv.Value.Split(new[] { ' ' }, 3); long t; long.TryParse(p.Length > 1 ? p[1] : "0", out t); return p[0] + " " + Math.Max(0, t - ago) + " " + (p.Length > 2 ? p[2] : "?"); });
-        string wt = HauntBot.WaitingText(rm, ago, rw, false) + HauntBot.BonusText(r.Kv, HauntBot.BoardKey(HauntBot.Me));
+        string wt = HauntBot.WaitingText(rm, ago, rw, false) + HauntBot.BonusText(r.Kv, HauntBot.MyWalletKey());
         if (wt != "") sb.Append(wt.TrimStart('\n') + "\n");
         string heat = (HauntBot.HeatText(r.Kv) + HauntBot.CaughtText(r.Kv) + HauntBot.TeaseText(new Dictionary<string, string>(r.Kv), ago)).Trim();
         if (heat != "") sb.Append(heat + "\n");

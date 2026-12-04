@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.37
+- **Fixed: a friend had two wallets.** Scares from a friend's Player board paid from a separate board wallet, while
+  /spook and /haunt-status used their Discord wallet, so a board scare didn't show in Discord (free scare still
+  there). Once the friend has typed `/haunt-iam` (their own name), the board pays from their Discord wallet: one
+  wallet, one daily free scare. Friends who send from the board need HauntBot 1.9.37.
+
 ## 1.9.36
 - **Fear points are now Spook Points** (bot, app, F7 menu, docs).
 - **One wallet per haunter, for every player.** Your Spook Points are the same whichever player you haunt, and they
