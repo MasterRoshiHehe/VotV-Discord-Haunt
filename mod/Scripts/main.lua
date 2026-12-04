@@ -2994,17 +2994,115 @@ end
 
 -------------------------------------------------------------------------------- flat menu (F7)
 -- Drawn with the game's own small text widget (uicomp_helpText_C: one TextBlock + setText), added to the
--- viewport. Keys while open: Up/Down pick, Left/Right change, Enter = press, F7 = close.
--- Surprise mode (default on) shows "Scare N" instead of what scares 5-15 are (1-4 were already tested by the player).
-local MENU = {}
-for _, d in ipairs(DEFS) do MENU[#MENU + 1] = { def = d } end
-for i, t in ipairs(TESTS) do MENU[#MENU + 1] = { test = t, n = i } end
-MENU[#MENU + 1] = { stress = "all", label = "Stress test: every scare once, one by one" }
-MENU[#MENU + 1] = { stress = "big", label = "Stress test: scares 29-38 twice" }
-MENU[#MENU + 1] = { panic = true, label = "PANIC: stop and turn everything off" }
-local menu_open, sel, widget = false, 1, nil
+-- viewport. 1.9.36: pages instead of one long list (docs/MENU.md has the row-to-page table).
+-- Keys while open: Up/Down pick, Right = open a page / raise a value, Left = back / lower a value,
+-- Enter = press (opens pages, fires buttons), Backspace = back, F7 = close (the place is kept).
+-- Spoilers (per-scare switches, scare tuning, test buttons) live only under Debug. Surprise mode (default on) still
+-- shows "Scare N" instead of what the hidden scares are.
+-- All menu state sits in one table (FM): the main chunk is near Lua's 200-local limit.
+local FM = { open = false, widget = nil, stack = nil, pages = nil }
 
-local function row_text(m)
+-- Which page a setting goes on. Unknown keys from a new module land on Debug > Scare tuning > Other, never lost.
+function FM.page_of(d)
+    local k = d.key
+    if d.scare or k:find("^fx_") then return "scares" end
+    local MAIN = { enabled = 1, random = 1, random_min = 1, surprise = 1, volume = 1, snd_near = 1, snd_far = 1,
+        per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1,
+        react_on = 1, tease_on = 1, heat_on = 1, stakes_on = 1, house_on = 1, caught_on = 1 }
+    local BUDGET = { budget_max = 1, budget_refill = 1, big_gap = 1, pause_refill = 1, sleep_refill = 1, sleep_streak = 1,
+        quiet_min = 1, quiet_extra = 1 }
+    local DISCORD = { allow_discord = 1, remote_volume = 1, mute_discord = 1, voice_seconds = 1, panic_refund = 1 }
+    local FRIENDS = { daily_free = 1, streak_on = 1, streak_pts = 1, pair_on = 1, pair_s = 1, pair_pts = 1,
+        mission_on = 1, mission_min = 1, mission_pay = 1, ritual_min = 1, ritual_cd = 1, pot_discount = 1, pot_min = 1, pooled_cd = 1 }
+    if MAIN[k] then return "main" elseif BUDGET[k] then return "budget"
+    elseif DISCORD[k] then return "discord" elseif FRIENDS[k] then return "friends"
+    elseif k == "stakes_always" then return "debug"
+    elseif k:find("^flicker_") or k:find("^power_") or k == "lightsout_radius" or k == "eyes_power_snd" then return "t_lights"
+    elseif k:find("^interf_") then return "t_42"
+    elseif k:find("^react_") then return "t_react"
+    elseif k:find("^heat_") or k:find("^stakes_") or k:find("^house_") or k:find("^caught_") or k == "safe_heat" then return "t_heat"
+    elseif k:find("^tease_") then return "t_tease"
+    elseif k:find("^nightfall") then return "t_night"
+    elseif k:find("^figure_") or k:find("^items_gone_") or k == "spawn_max" or k == "email_from" or k == "reveal_light"
+        or k:find("^dontmove_") or k:find("^fakesafe_") then return "t_details" end
+    return "t_other"
+end
+
+-- Test buttons: the first 19 (sounds 1-4, scares 2-15, HUNT, random) and numbered ones by scare number; the rest
+-- (heat, teases, nightfall) on "Other tests".
+function FM.test_page(t, n)
+    if t.fx == "random" then return "tests" end
+    if t.num then return t.num <= 20 and "tests_a" or t.num <= 40 and "tests_b" or "tests_c" end
+    if n <= 19 then return "tests_a" end
+    return "tests_d"
+end
+
+function FM.build()
+    local P = {}
+    local function page(id, title, parent) P[id] = { id = id, title = title, rows = {}, sel = 1 }; if parent then P[id].rows[1] = { back = true } end end
+    local function add(id, row) local r = P[id].rows; r[#r + 1] = row end
+    local function link(from, to, label) add(from, { go = to, label = label }) end
+    page("top", "HAUNT")
+    page("main", "Haunt settings", true)
+    page("budget", "Fear points", true)
+    page("discord", "Discord friends", true)
+    page("friends", "Friend bonuses", true)
+    page("debug", "Debug (spoilers)", true)
+    page("tests", "Tests (spoilers)", true)
+    page("tests_a", "Tests: scares 1-20", true)
+    page("tests_b", "Tests: scares 21-40", true)
+    page("tests_c", "Tests: scares 41-60", true)
+    page("tests_d", "Tests: other", true)
+    page("scares", "Scares on/off", true)
+    page("tune", "Scare tuning", true)
+    page("t_lights", "Lights and power", true)
+    page("t_details", "Scare details", true)
+    page("t_42", "Scare 42", true)
+    page("t_react", "Reactive scares", true)
+    page("t_heat", "Heat and consequences", true)
+    page("t_tease", "Teases", true)
+    page("t_night", "Nightfall", true)
+    page("t_other", "Other", true)
+    -- top page: PANIC first, then the three categories
+    add("top", { panic = true, label = "PANIC: stop and turn everything off" })
+    link("top", "main", "Haunt settings")
+    link("top", "discord", "Discord bot")
+    link("top", "debug", "Debug")
+    link("main", "budget", "Fear points (budget, refill, sleep)")
+    link("discord", "friends", "Friend bonuses (free scare, streak, missions, pots)")
+    link("debug", "tests", "Tests")
+    link("debug", "scares", "Scares on/off")
+    link("debug", "tune", "Scare tuning")
+    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_heat", "t_tease", "t_night", "t_other" }) do link("tune", id, P[id].title) end
+    link("tests", "tests_a", "Scares 1-20")
+    link("tests", "tests_b", "Scares 21-40")
+    link("tests", "tests_c", "Scares 41-60")
+    link("tests", "tests_d", "Other (heat, teases, nightfall)")
+    for _, d in ipairs(DEFS) do add(FM.page_of(d), { def = d }) end
+    for i, t in ipairs(TESTS) do add(FM.test_page(t, i), { test = t, n = i }) end
+    add("debug", { stress = "all", label = "Stress test: every scare once, one by one" })
+    add("debug", { stress = "big", label = "Stress test: scares 29-38 twice" })
+    -- drop empty tuning pages (a module that did not load)
+    local keep = {}
+    for _, r in ipairs(P.tune.rows) do if not r.go or #P[r.go].rows > 1 then keep[#keep + 1] = r end end
+    P.tune.rows = keep
+    FM.pages = P
+    FM.stack = { P.top }
+    local n = 0
+    for _ in pairs(P) do n = n + 1 end
+    log(string.format("flat menu: %d pages, %d settings, %d tests", n, #DEFS, #TESTS))
+end
+
+function FM.cur() return FM.stack[#FM.stack] end
+function FM.row() local p = FM.cur(); return p.rows[p.sel] end
+function FM.back() if #FM.stack > 1 then FM.stack[#FM.stack] = nil end end
+function FM.go(id)
+    local p = FM.pages[id]
+    if p then p.sel = (#p.rows > 1 and p.rows[1].back) and 2 or 1; FM.stack[#FM.stack + 1] = p end
+end
+function FM.move(dirn) local p = FM.cur(); p.sel = (p.sel - 1 + dirn) % #p.rows + 1 end
+
+function FM.row_text(m)
     local hide = S.surprise ~= 0
     if m.def then
         local d, v = m.def, S[m.def.key]
@@ -3014,52 +3112,56 @@ local function row_text(m)
         return label .. ":  " .. shown
     elseif m.test then
         if m.test.fx == "random" then return "Test: random scare" end
-        local num = m.test.num or (m.n >= 8 and m.n - 3)
+        local num = m.test.num or (m.n >= 8 and m.n <= 19 and m.n - 3)
         return (hide and num and hidden_no(num)) and ("Test scare " .. num) or ("Test: " .. m.test.label)
-    end
+    elseif m.back then return "<  Back"
+    elseif m.go then return m.label .. "  >" end
     return m.label
 end
 
-local function menu_text()
+function FM.text()
     refill()
-    local out = { "HAUNT  (F7 close, arrows pick/change, Enter press)", string.format("Fear budget %d/%d   %s", pool("host").b, S.budget_max, VERSION), "" }
-    local first = math.max(1, math.min(sel - 10, #MENU - 21))
-    for i = first, math.min(#MENU, first + 21) do out[#out + 1] = (i == sel and ">> " or "     ") .. row_text(MENU[i]) end
+    local p, names = FM.cur(), {}
+    for _, q in ipairs(FM.stack) do names[#names + 1] = q.title end
+    local out = { table.concat(names, " > "),
+        "Up/Down pick   Right open/raise   Left back/lower   Enter press   F7 close",
+        string.format("Fear budget %d/%d   %s", pool("host").b, S.budget_max, VERSION), "" }
+    local first = math.max(1, math.min(p.sel - 10, #p.rows - 21))
+    for i = first, math.min(#p.rows, first + 21) do out[#out + 1] = (i == p.sel and ">> " or "     ") .. FM.row_text(p.rows[i]) end
+    if #p.rows > 22 then out[#out + 1] = string.format("     (%d of %d)", p.sel, #p.rows) end
     out[#out + 1] = ""
     out[#out + 1] = "Last: " .. ((S.surprise ~= 0 and status:find("^test") == nil and status ~= "ready") and "done" or status)
     return table.concat(out, "\n")
 end
 
-local function menu_draw()
-    if not menu_open then return end
-    if not valid(widget) then
+function FM.draw()
+    if not FM.open then return end
+    if not valid(FM.widget) then
         local cls = asset("/Game/umg/interfaces/uicomp_helpText.uicomp_helpText_C")
         local pc = FindFirstOf("PlayerController")
-        if not cls or not valid(pc) then status = "menu: game UI not ready"; log("menu: helpText widget class or controller missing"); menu_open = false; return end
-        widget = cdo("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(pc, cls, pc)
-        if not valid(widget) then log("menu: could not create the widget"); menu_open = false; return end
-        widget:AddToViewport(500)
-        widget:SetPositionInViewport({ X = 80, Y = 60 }, true)
-        widget:SetRenderScale({ X = 1.4, Y = 1.4 })
+        if not cls or not valid(pc) then status = "menu: game UI not ready"; log("menu: helpText widget class or controller missing"); FM.open = false; return end
+        FM.widget = cdo("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(pc, cls, pc)
+        if not valid(FM.widget) then log("menu: could not create the widget"); FM.open = false; return end
+        FM.widget:AddToViewport(500)
+        FM.widget:SetPositionInViewport({ X = 80, Y = 60 }, true)
+        FM.widget:SetRenderScale({ X = 1.4, Y = 1.4 })
         pcall(function()
-            widget.text_help:SetShadowOffset({ X = 2, Y = 2 })
-            widget.text_help:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 })
+            FM.widget.text_help:SetShadowOffset({ X = 2, Y = 2 })
+            FM.widget.text_help:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 })
         end)
     end
-    widget:SetVisibility(4)   -- SelfHitTestInvisible: never steals the mouse
-    widget:setText(FText(menu_text()))
+    FM.widget:SetVisibility(4)   -- SelfHitTestInvisible: never steals the mouse
+    FM.widget:setText(FText(FM.text()))
 end
 
-local function menu_toggle()
-    menu_open = not menu_open
-    if menu_open then menu_draw(); log("flat menu opened")
-    elseif valid(widget) then widget:SetVisibility(1); log("flat menu closed") end   -- 1 = Collapsed
+function FM.toggle()
+    if not FM.pages then FM.build() end
+    FM.open = not FM.open
+    if FM.open then FM.draw(); log("flat menu opened on page " .. FM.cur().title)
+    elseif valid(FM.widget) then FM.widget:SetVisibility(1); log("flat menu closed") end   -- 1 = Collapsed
 end
 
-local function menu_change(dirn)
-    local m = MENU[sel]
-    if not m.def then return end
-    local d = m.def
+function FM.change(d, dirn)
     if d.kind == "tog" then S[d.key] = (S[d.key] ~= 0) and 0 or 1
     elseif d.kind == "choice" then S[d.key] = (math.floor(S[d.key]) + dirn) % #d.names
     else S[d.key] = math.max(d.min, math.min(d.max, math.floor((S[d.key] + dirn * d.step) * 100 + 0.5) / 100)) end
@@ -3067,9 +3169,20 @@ local function menu_change(dirn)
     log("menu: " .. d.key .. "=" .. fmt(S[d.key]))
 end
 
-local function menu_press()
-    local m = MENU[sel]
-    if m.def then menu_change(1)
+-- Right: open a page or raise a value (never fires a button). Left: lower a value, else go back.
+function FM.right()
+    local m = FM.row()
+    if m.go then FM.go(m.go) elseif m.back then FM.back() elseif m.def then FM.change(m.def, 1) end
+end
+function FM.left()
+    local m = FM.row()
+    if m.def then FM.change(m.def, -1) else FM.back() end
+end
+function FM.press()
+    local m = FM.row()
+    if m.go then FM.go(m.go)
+    elseif m.back then FM.back()
+    elseif m.def then FM.change(m.def, 1)
     elseif m.test then run_test(m.test.id)
     elseif m.stress then stress(m.stress)
     elseif m.panic then panic() end
@@ -3079,12 +3192,13 @@ end
 -- its callback on UE4SS's own thread: Lua on two threads at once, the same kind of fault as the friend's PANIC (1.9.1).
 do
     local KEYS = {
-        { name = "F7", always = true, fn = function() menu_toggle() end },
-        { name = "Up", fn = function() sel = (sel - 2) % #MENU + 1 end },
-        { name = "Down", fn = function() sel = sel % #MENU + 1 end },
-        { name = "Left", fn = function() menu_change(-1) end },
-        { name = "Right", fn = function() menu_change(1) end },
-        { name = "Enter", fn = function() menu_press() end },
+        { name = "F7", always = true, fn = function() FM.toggle() end },
+        { name = "Up", fn = function() FM.move(-1) end },
+        { name = "Down", fn = function() FM.move(1) end },
+        { name = "Left", fn = function() FM.left() end },
+        { name = "Right", fn = function() FM.right() end },
+        { name = "Enter", fn = function() FM.press() end },
+        { name = "BackSpace", fn = function() FM.back() end },
     }
     for _, k in ipairs(KEYS) do k.key = { KeyName = FName(k.name) }; k.down = false end
     local pc, failed = nil, false
@@ -3092,10 +3206,10 @@ do
         if failed then return end
         if not valid(pc) then pc = FindFirstOf("PlayerController"); if not valid(pc) then return end end
         for _, k in ipairs(KEYS) do
-            if k.always or menu_open then
+            if k.always or FM.open then
                 local ok, d = pcall(function() return pc:IsInputKeyDown(k.key) end)
                 if not ok then failed = true; log("flat menu keys off: IsInputKeyDown failed: " .. tostring(d)); return end
-                if d and not k.down then k.fn(); menu_draw() end
+                if d and not k.down then k.fn(); FM.draw() end
                 k.down = d and true or false
             else k.down = false end
         end
@@ -3223,7 +3337,7 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
                 if not next_random then next_random = now + math.floor(S.random_min * 60 * (0.5 + math.random())) end
                 if now >= next_random then next_random = nil; random_scare("random mode") end
             else next_random = nil end
-            if menu_open and ticks % 2 == 0 then menu_draw() end
+            if FM.open and ticks % 2 == 0 then FM.draw() end
         end)
         if not ok then log("loop ERROR: " .. tostring(e)) end
     end

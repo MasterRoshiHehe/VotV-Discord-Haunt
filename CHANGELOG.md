@@ -1,5 +1,10 @@
 # Changelog
 
+## Next (unreleased)
+- **F7 menu in pages:** the top page has PANIC, Haunt settings, Discord bot and Debug. Right arrow opens a page,
+  Left goes back (on a value row Left/Right still change the value), Backspace goes back from anywhere. Scare names,
+  per-scare switches, tuning and test buttons are only under Debug (Tests has its own pages). Table: docs/MENU.md.
+
 ## 1.9.34
 - **Nightfall scares (pool-only, friends buy them together with `/haunt-pot`):** the day sky turns into a night sky
   for a while. Only the sky changes: the game's clock, events, spawns and night creatures stay as by day.
