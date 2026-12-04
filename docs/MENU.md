@@ -1,6 +1,6 @@
 # F7 menu pages (flat menu)
 
-Built 2026-12-04 (not yet deployed or tested in game). Code: `mod/Scripts/main.lua`, section "flat menu (F7)" (`FM` table).
+Built + deployed 2026-12-04 (v2 with the user's answers), awaiting in-game test. Code: `mod/Scripts/main.lua`, section "flat menu (F7)" (`FM` table).
 
 ## Keys
 - **Up / Down**: pick a row.
@@ -11,44 +11,45 @@ Built 2026-12-04 (not yet deployed or tested in game). Code: `mod/Scripts/main.l
 - Every page starts with `< Back`. Settings still autosave on every change.
 
 ## Pages
+User's choices 2026-12-04: Fear points and Audio on the top page; heat/stakes/house/caught switches only under
+Debug [SPOILERS]; F7 reopens on the last page; no confirm step.
 ```
 HAUNT
   PANIC: stop and turn everything off
   Haunt settings >
-    Fear points (budget, refill, sleep) >
+  Fear points >
   Discord bot >
     Friend bonuses (free scare, streak, missions, pots) >
-  Debug >                       (spoilers)
-    Tests >
-      Scares 1-20 > / Scares 21-40 > / Scares 41-60 > / Other (heat, teases, nightfall) >
-      Test: random scare
-    Scares on/off >
-    Scare tuning >
-      Lights and power / Scare details / Scare 42 / Reactive scares / Heat and consequences / Teases / Nightfall / Other
-    Stakes: always roll (testing)
-    Stress test x2
+  Audio >
+  Debug [SPOILERS] >
+    Tests >  Scares 1-20 / 21-40 / 41-60 / Other (heat, teases, nightfall), Test: random scare
+    Scares on/off >  Scares 1-20 / 21-40 / 41-60 / Other (nightfall)
+    Heat and consequences >  Heat meter / Consequence roll (stakes) / House remembers / Caught or safe
+    Scare tuning >  Lights and power / Scare details / Scare 42 / Reactive scares / Teases / Nightfall / Other
+    Stakes: always roll (testing), Stress test x2
 ```
-Surprise mode still hides scare names as "Scare N" on Debug pages.
+Surprise mode still hides scare names as "Scare N". Links to empty pages (module not loaded) are hidden.
 
 ## Row-to-page table
 | Page | Settings (keys) |
 |---|---|
 | Top | PANIC |
-| Haunt settings | enabled, random, random_min, surprise, volume, snd_near, snd_far, per_minute, queue_on, queue_max, queue_min; master switches react_on, tease_on, heat_on, stakes_on, house_on, caught_on |
-| Haunt settings > Fear points | budget_max, budget_refill, big_gap, pause_refill, sleep_refill, sleep_streak, quiet_min, quiet_extra |
-| Discord bot | allow_discord, panic_refund, remote_volume, mute_discord, voice_seconds |
+| Haunt settings | enabled, random, random_min, surprise, per_minute, queue_on, queue_max, queue_min, react_on, tease_on |
+| Fear points | budget_max, budget_refill, big_gap, pause_refill, sleep_refill, sleep_streak, quiet_min, quiet_extra |
+| Discord bot | allow_discord, panic_refund, voice_seconds |
 | Discord bot > Friend bonuses | daily_free, streak_on/pts, pair_on/s/pts, mission_on/min/pay, ritual_min/cd, pot_discount, pot_min, pooled_cd |
+| Audio | volume, snd_near, snd_far, remote_volume, mute_discord |
 | Debug | stakes_always, stress tests |
-| Debug > Tests | every test button, split by scare number; heat/tease/nightfall tests on "Other" |
-| Debug > Scares on/off | every fx_* switch (scares 1-60, nightfall 15/18/20) |
+| Debug > Tests | every test button, split by scare number |
+| Debug > Scares on/off | fx_* switches split by scare number; nightfall 15/18/20 on Other |
+| Debug > Heat and consequences | heat_* (incl. heat_on), stakes_* (incl. stakes_on), house_*, caught_* + safe_heat |
 | Debug > Scare tuning > Lights and power | flicker_*, power_*, lightsout_radius, eyes_power_snd |
 | ... > Scare details | figure_*, items_gone_*, spawn_max, email_from, reveal_light, dontmove_*, fakesafe_* |
 | ... > Scare 42 | interf_* |
 | ... > Reactive scares | react_* (except react_on) |
-| ... > Heat and consequences | heat_*, stakes_*, house_*, caught_*, safe_heat |
 | ... > Teases | tease_* (except tease_on) |
 | ... > Nightfall | nightfall* |
-| ... > Other | any key a future module adds that no rule matches (page hidden while empty) |
+| ... > Other | any key a future module adds that no rule matches |
 
 Rules live in `FM.page_of` / `FM.test_page`: a new setting needs a line there or it lands in Other.
 

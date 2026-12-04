@@ -3002,25 +3002,30 @@ end
 -- All menu state sits in one table (FM): the main chunk is near Lua's 200-local limit.
 local FM = { open = false, widget = nil, stack = nil, pages = nil }
 
--- Which page a setting goes on. Unknown keys from a new module land on Debug > Scare tuning > Other, never lost.
+-- Which page a setting goes on (user 2026-12-04: Fear points and Audio on the top page, heat/stakes/house/caught
+-- switches under Debug [SPOILERS], reopen on the last page, no confirm step). Unknown keys from a new module land on Debug > Scare tuning > Other, never lost.
 function FM.page_of(d)
     local k = d.key
-    if d.scare or k:find("^fx_") then return "scares" end
-    local MAIN = { enabled = 1, random = 1, random_min = 1, surprise = 1, volume = 1, snd_near = 1, snd_far = 1,
-        per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1,
-        react_on = 1, tease_on = 1, heat_on = 1, stakes_on = 1, house_on = 1, caught_on = 1 }
+    if d.scare then return d.scare <= 20 and "sc_a" or d.scare <= 40 and "sc_b" or "sc_c" end
+    if k:find("^fx_") then return "sc_d" end
+    local MAIN = { enabled = 1, random = 1, random_min = 1, surprise = 1,
+        per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, react_on = 1, tease_on = 1 }
+    local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, remote_volume = 1, mute_discord = 1 }
     local BUDGET = { budget_max = 1, budget_refill = 1, big_gap = 1, pause_refill = 1, sleep_refill = 1, sleep_streak = 1,
         quiet_min = 1, quiet_extra = 1 }
-    local DISCORD = { allow_discord = 1, remote_volume = 1, mute_discord = 1, voice_seconds = 1, panic_refund = 1 }
+    local DISCORD = { allow_discord = 1, voice_seconds = 1, panic_refund = 1 }
     local FRIENDS = { daily_free = 1, streak_on = 1, streak_pts = 1, pair_on = 1, pair_s = 1, pair_pts = 1,
         mission_on = 1, mission_min = 1, mission_pay = 1, ritual_min = 1, ritual_cd = 1, pot_discount = 1, pot_min = 1, pooled_cd = 1 }
-    if MAIN[k] then return "main" elseif BUDGET[k] then return "budget"
+    if MAIN[k] then return "main" elseif BUDGET[k] then return "budget" elseif AUDIO[k] then return "audio"
     elseif DISCORD[k] then return "discord" elseif FRIENDS[k] then return "friends"
     elseif k == "stakes_always" then return "debug"
     elseif k:find("^flicker_") or k:find("^power_") or k == "lightsout_radius" or k == "eyes_power_snd" then return "t_lights"
     elseif k:find("^interf_") then return "t_42"
     elseif k:find("^react_") then return "t_react"
-    elseif k:find("^heat_") or k:find("^stakes_") or k:find("^house_") or k:find("^caught_") or k == "safe_heat" then return "t_heat"
+    elseif k:find("^heat_") then return "c_heat"
+    elseif k:find("^stakes_") then return "c_stakes"
+    elseif k:find("^house_") then return "c_house"
+    elseif k:find("^caught_") or k == "safe_heat" then return "c_caught"
     elseif k:find("^tease_") then return "t_tease"
     elseif k:find("^nightfall") then return "t_night"
     elseif k:find("^figure_") or k:find("^items_gone_") or k == "spawn_max" or k == "email_from" or k == "reveal_light"
@@ -3045,35 +3050,48 @@ function FM.build()
     page("top", "HAUNT")
     page("main", "Haunt settings", true)
     page("budget", "Fear points", true)
-    page("discord", "Discord friends", true)
+    page("discord", "Discord bot", true)
     page("friends", "Friend bonuses", true)
-    page("debug", "Debug (spoilers)", true)
-    page("tests", "Tests (spoilers)", true)
+    page("audio", "Audio", true)
+    page("debug", "Debug [SPOILERS]", true)
+    page("tests", "Tests", true)
     page("tests_a", "Tests: scares 1-20", true)
     page("tests_b", "Tests: scares 21-40", true)
     page("tests_c", "Tests: scares 41-60", true)
     page("tests_d", "Tests: other", true)
     page("scares", "Scares on/off", true)
+    page("sc_a", "Scares 1-20 on/off", true)
+    page("sc_b", "Scares 21-40 on/off", true)
+    page("sc_c", "Scares 41-60 on/off", true)
+    page("sc_d", "Other scares on/off", true)
+    page("cons", "Heat and consequences", true)
+    page("c_heat", "Heat meter", true)
+    page("c_stakes", "Consequence roll (stakes)", true)
+    page("c_house", "House remembers", true)
+    page("c_caught", "Caught or safe", true)
     page("tune", "Scare tuning", true)
     page("t_lights", "Lights and power", true)
     page("t_details", "Scare details", true)
     page("t_42", "Scare 42", true)
     page("t_react", "Reactive scares", true)
-    page("t_heat", "Heat and consequences", true)
     page("t_tease", "Teases", true)
     page("t_night", "Nightfall", true)
     page("t_other", "Other", true)
     -- top page: PANIC first, then the three categories
     add("top", { panic = true, label = "PANIC: stop and turn everything off" })
     link("top", "main", "Haunt settings")
+    link("top", "budget", "Fear points")
     link("top", "discord", "Discord bot")
-    link("top", "debug", "Debug")
-    link("main", "budget", "Fear points (budget, refill, sleep)")
+    link("top", "audio", "Audio")
+    link("top", "debug", "Debug [SPOILERS]")
     link("discord", "friends", "Friend bonuses (free scare, streak, missions, pots)")
     link("debug", "tests", "Tests")
     link("debug", "scares", "Scares on/off")
+    link("debug", "cons", "Heat and consequences")
     link("debug", "tune", "Scare tuning")
-    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_heat", "t_tease", "t_night", "t_other" }) do link("tune", id, P[id].title) end
+    for _, id in ipairs({ "sc_a", "sc_b", "sc_c", "sc_d" }) do link("scares", id, P[id].title) end
+    for _, id in ipairs({ "c_heat", "c_stakes", "c_house", "c_caught" }) do link("cons", id, P[id].title) end
+    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_other" }) do link("tune", id, P[id].title) end
     link("tests", "tests_a", "Scares 1-20")
     link("tests", "tests_b", "Scares 21-40")
     link("tests", "tests_c", "Scares 41-60")
@@ -3082,10 +3100,12 @@ function FM.build()
     for i, t in ipairs(TESTS) do add(FM.test_page(t, i), { test = t, n = i }) end
     add("debug", { stress = "all", label = "Stress test: every scare once, one by one" })
     add("debug", { stress = "big", label = "Stress test: scares 29-38 twice" })
-    -- drop empty tuning pages (a module that did not load)
-    local keep = {}
-    for _, r in ipairs(P.tune.rows) do if not r.go or #P[r.go].rows > 1 then keep[#keep + 1] = r end end
-    P.tune.rows = keep
+    -- drop links to empty pages (a module that did not load)
+    for _, pg in pairs(P) do
+        local keep = {}
+        for _, r in ipairs(pg.rows) do if not r.go or #P[r.go].rows > 1 then keep[#keep + 1] = r end end
+        pg.rows = keep
+    end
     FM.pages = P
     FM.stack = { P.top }
     local n = 0
