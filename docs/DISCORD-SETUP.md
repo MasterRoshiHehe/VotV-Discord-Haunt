@@ -27,7 +27,7 @@ game. Friends need nothing but Discord.
 
 ## Friends
 
-- One command per price: `/spook1 type:<scare>` lists the scares that cost 1 fear point, `/spook2` the 2-point ones,
+- One command per price: `/spook1 type:<scare>` lists the scares that cost 1 Spook Point, `/spook2` the 2-point ones,
   and so on up to `/spook10` for the most expensive (a price with more than 25 scares gets `/spook2b` and so on).
   Each command's description shows what's in it. `/spook-random` sends a random scare. Or press a button on the
   panel. Only you see the answer ("Done", "Did not happen: fear
@@ -41,14 +41,14 @@ game. Friends need nothing but Discord.
   play from a random spot in the player's game.
 - `/haunt-email subject:<line> text:<your words>`: the player gets an email in the game's own mail, from no
   sender. Type `
-` in the text for a new line. Counts as a scare (fear budget, cooldown, can be delayed).
+` in the text for a new line. Counts as a scare (Spook Points, cooldown, can be delayed).
 - **Delay:** add `delay:` to any `/spook` command, `/voice` or `/haunt-email` (`30s`, `2m`, `1m30s`, up to 10 min) and it happens later instead
-  of right away. The fear budget is checked when it happens. Up to 3 waiting scares per friend; `/haunt-cancel`
+  of right away. Spook Points is checked when it happens. Up to 3 waiting scares per friend; `/haunt-cancel`
   cancels yours; PANIC cancels all. Change the limits with `max_delay=` (seconds, at most 840) and
   `queue_per_friend=` in `haunt_discord.txt`.
 - `/haunt-email subject: text: [from:]`: `from:` picks which of the game's 10 email senders it shows (e.g. Dr_Bao,
   the boss, with his photo). Empty = the player's menu setting.
-- `/haunt-pot type:<scare>`: open a fear pot. Friends press **+1 point** to chip in their own fear points; the
+- `/haunt-pot type:<scare>`: open a fear pot. Friends press **+1 point** to chip in their own Spook Points; the
   scare happens as soon as the price is reached. `/haunt-vote first: second: [third:]`: friends put points on one
   scare; when time is up the one with the most points that reached its price happens. Nobody pays unless it happens.
   **Pool-only spooks** (marked POOL, 13-18 points) are bought only with `/haunt-pot`: when the price is reached a
@@ -58,10 +58,10 @@ game. Friends need nothing but Discord.
   once**: you then never get pot DMs about your own game, can't join pots for yourself, and `/haunt-status` doesn't
   tell you who sent your waiting scares.
 - `/haunt-ritual`: start a ritual. Everyone with the Haunter role can press **Join** within 30 s; enough friends
-  unlock one big scare (which one stays a surprise). No fear points; it has its own cooldown.
-- `/haunt-status`: is the game running, how much of **your** fear budget is left. Every friend has his own
-  fear budget (same size and refill for everyone); cooldowns per scare are shared.
-- Each friend can scare once every 10 seconds (change `cooldown=` in `haunt_discord.txt`). The fear budget,
+  unlock one big scare (which one stays a surprise). No Spook Points; it has its own cooldown.
+- `/haunt-status`: is the game running, how much of **your** Spook Points is left. Every friend has his own
+  Spook Points (same size and refill for everyone); cooldowns per scare are shared.
+- Each friend can scare once every 10 seconds (change `cooldown=` in `haunt_discord.txt`). Spook Points,
   cooldowns and "max per minute" in the player's menu still apply to everyone.
 - Admins only: `/haunt-panel`, `/haunt-panic` (stops everything and turns Haunt off).
 

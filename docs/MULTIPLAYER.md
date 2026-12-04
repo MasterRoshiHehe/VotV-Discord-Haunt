@@ -27,9 +27,10 @@ knows its own name.
   HauntBot is running does. Each answer starts with `[name]`.
 - `/haunt-panel player:<name or everyone>` posts a button panel for that player (or for everyone).
 - `/voice`, `/haunt-status` and `/haunt-panic` have the same player option (empty = everyone for status and panic).
-- Fear budget, cooldowns, the surprise log, PANIC, soundboard muting and the game's test buttons stay separate per PC.
+- Spook Points are per haunter, not per player (1.9.36): one wallet for every player you haunt, shared through
+  `#haunt-bus` (newest wins) and kept across restarts. Cooldowns, the surprise log, PANIC, soundboard muting and the game's test buttons stay separate per PC.
 - The host doesn't need to be online.
-- A player drops out of the list about 40 s after their HauntBot stops. Renaming replaces the old name (each PC has a
+- A player drops out of the board about 40 s and out of Discord's `player:` list about 2 min after their HauntBot stops (1.9.35). Renaming replaces the old name (each PC has a
   fixed id, `player_id` in hauntbot.txt). Picking someone who is not online says so and lists who is.
 
 ## Player board (HauntBot 1.9.4)

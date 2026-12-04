@@ -23,7 +23,7 @@ M.DEFS = {
     { key = "heat_extra",      label = "Heat: second piece when hot (%)",   kind = "num", def = 60, min = 0, max = 100, step = 10 },
 }
 
--- Points per scare (docs/STAKES.md). Scares not listed: 2 + 2 x their fear price, at most 25.
+-- Points per scare (docs/STAKES.md). Scares not listed: 2 + 2 x their Spook Points price, at most 25.
 local ADD = { sound = 3, breath = 3, knock = 3, soundboard = 3, voice = 3, bang = 3, flicker = 4, flashlight_flicker = 4,
     figure = 8, ghost = 8, stalker = 10, mimic_steps = 8, hunt = 25, chase = 25, lockdown = 25, fog_hunt = 25,
     long_night = 25, lurker_finale = 25, false_hunt = 15 }
@@ -106,7 +106,7 @@ function M.on_scare(name, source, cost)
     local p = PIECES[math.random(#PIECES)]
     local wait = 3 + math.random() * 6
     local gen = V.gen
-    log(string.format("hot: a second piece (%s) follows %s in %.0f s, no fear points", p[1] .. (p[2][1] and (" " .. p[2][1]) or ""), name, wait))
+    log(string.format("hot: a second piece (%s) follows %s in %.0f s, no Spook Points", p[1] .. (p[2][1] and (" " .. p[2][1]) or ""), name, wait))
     H.after(wait, function()
         if gen ~= V.gen then return end
         if S.enabled == 0 and source ~= "test" then return end

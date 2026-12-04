@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.9.36
+- **Fear points are now Spook Points** (bot, app, F7 menu, docs).
+- **One wallet per haunter, for every player.** Your Spook Points are the same whichever player you haunt, and they
+  are kept when the game or HauntBot restarts (`haunt_wallets.txt`). With `#haunt-bus`, HauntBot shares wallets
+  between players: the newest spend or bonus wins. Missions, streaks and teamwork bonuses go into that one wallet.
+- **Recharge: 1 point every 10 min** (was 260 s), in real time, also while nobody plays; still up to 10 points.
+- **Daily free scare: only scares up to 4 points** (new setting `daily_free_max`).
+- **Sleep refill is always half**: when the player sleeps through the night, every friend who scared them that
+  session gets half of their missing points back (2/10 -> 6/10). Nights in a row no longer give 65 %/80 % (switch
+  `sleep_streak`, now off).
+- Removed: quiet debt (wallets could go 4 past the top after an hour without scares) and the double refill while the
+  player is paused: wallets are shared by all players now. Bonuses and the PANIC refund no longer go past the top.
+- Settings files from before move to the new defaults once (`balance=3`).
+- Update both the mod and HauntBot.
+- **F7 menu in pages:** the top page has PANIC, Haunt settings, Discord bot and Debug. Right arrow opens a page,
+  Left goes back (on a value row Left/Right still change the value), Backspace goes back from anywhere. Scare names,
+  per-scare switches, tuning and test buttons are only under Debug (Tests has its own pages). Table: docs/MENU.md.
+
+## 1.9.35
+- **Fixed: `player:` showed a list of scares.** In 1.9.33-1.9.34 the player list was filled in live by HauntBot, and
+  every HauntBot in the server answers that; an older HauntBot (1.9.32 or before, on a friend's PC) answered with the
+  scare list, and Discord shows whichever answer comes first. `player:` is a fixed list again, kept up to date by one
+  HauntBot: players whose HauntBot has been off for 2 minutes drop out, new ones are added (within about 30 s).
+- Friends who run HauntBot should still update: an old HauntBot also puts old names back when it starts (fixed again
+  within 30 s) and searches `/spook` the old way.
+- Update HauntBot (the mod only changes its version number).
+
 ## 1.9.34
 - **Nightfall scares (pool-only, friends buy them together with `/haunt-pot`):** the day sky turns into a night sky
   for a while. Only the sky changes: the game's clock, events, spawns and night creatures stay as by day.

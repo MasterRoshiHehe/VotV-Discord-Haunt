@@ -7,10 +7,11 @@
 -- Files, all in %LOCALAPPDATA%\VotV\ (the game's own save folder):
 --   haunt_settings.txt  key=value, autosaved on every change (flat menu, VR menu)
 --   haunt_inbox.txt     one command per line: "test <id>", "panic", "fx <scare> [args] from=<who>"; read + emptied every 0.5 s
---   haunt_status.txt    fear budget and last result, for the Discord companion's replies
+--   haunt_status.txt    Spook Points and last result, for the Discord companion's replies
+--   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.34"
+local VERSION = "haunt 1.9.36"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -46,11 +47,11 @@ local DEFS = {
     { key = "volume",        label = "Scare volume",               kind = "num", def = 1,  min = 0, max = 2, step = 0.1 },
     { key = "snd_near",      label = "Sounds nearest (m)",         kind = "num", def = 2,  min = 1, max = 20, step = 1 },
     { key = "snd_far",       label = "Sounds farthest (m)",        kind = "num", def = 25, min = 2, max = 60, step = 1 },
-    { key = "budget_max",    label = "Fear budget (points)",       kind = "num", def = 10, min = 2, max = 40, step = 1 },
-    { key = "budget_refill", label = "Seconds per budget point",   kind = "num", def = 260, min = 30, max = 1200, step = 10 },
+    { key = "budget_max",    label = "Spook Points wallet size",   kind = "num", def = 10, min = 2, max = 40, step = 1 },
+    { key = "budget_refill", label = "Seconds per Spook Point",    kind = "num", def = 600, min = 30, max = 3600, step = 30 },
     { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
-    { key = "pause_refill",  label = "Refill while paused (x)",    kind = "num", def = 2, min = 1, max = 5, step = 0.5 },
     { key = "daily_free",    label = "Daily free scare per friend", kind = "tog", def = 1 },
+    { key = "daily_free_max", label = "Daily free scare: up to (points)", kind = "num", def = 4, min = 1, max = 20, step = 1 },
     { key = "streak_on",     label = "Streak bonus (3 days)",      kind = "tog", def = 1 },
     { key = "streak_pts",    label = "Streak bonus points",        kind = "num", def = 3, min = 1, max = 10, step = 1 },
     { key = "pair_on",       label = "Pair bonus",                 kind = "tog", def = 1 },
@@ -61,9 +62,7 @@ local DEFS = {
     { key = "mission_min",   label = "New mission after (min)",    kind = "num", def = 20, min = 5, max = 120, step = 5 },
     { key = "mission_pay",   label = "Mission pay (x)",            kind = "num", def = 1, min = 0.5, max = 3, step = 0.5 },
     { key = "sleep_refill",  label = "Sleeping through the night refills half", kind = "tog", def = 1 },
-    { key = "sleep_streak",  label = "Nights in a row refill more (50/65/80%)", kind = "tog", def = 1 },
-    { key = "quiet_min",     label = "Quiet debt after (min), 0=off", kind = "num", def = 60, min = 0, max = 240, step = 10 },
-    { key = "quiet_extra",   label = "Quiet debt extra points",    kind = "num", def = 4,  min = 1, max = 20, step = 1 },
+    { key = "sleep_streak",  label = "Nights in a row refill more (50/65/80%)", kind = "tog", def = 0 },
     { key = "per_minute",    label = "Max scares per minute",      kind = "num", def = 6,  min = 1, max = 20, step = 1 },
     { key = "queue_on",      label = "Scares wait while asleep/paused", kind = "tog", def = 1 },
     { key = "queue_max",     label = "Waiting scares at most",     kind = "num", def = 5,  min = 1, max = 20, step = 1 },
@@ -87,6 +86,7 @@ local DEFS = {
     { key = "power_min",     label = "Power cut shortest (s)",     kind = "num", def = 5,  min = 2, max = 60, step = 1, hidden = "Scare 11 shortest (s)" },
     { key = "remote_volume", label = "Discord sounds volume",      kind = "num", def = 0.8, min = 0, max = 2, step = 0.1 },
     { key = "mute_discord",  label = "Mute Discord during soundboard", kind = "tog", def = 1 },
+    { key = "update_notice", label = "Out-of-date notice in game", kind = "tog", def = 1 },
     { key = "voice_seconds", label = "Discord voice clip max (s)", kind = "num", def = 10, min = 3, max = 30, step = 1 },
     { key = "power_max",     label = "Power cut longest (s)",      kind = "num", def = 20, min = 2, max = 120, step = 1, hidden = "Scare 11 longest (s)" },
     { key = "lightsout_radius", label = "Lights out reach (m)",    kind = "num", def = 30, min = 5, max = 100, step = 5, hidden = "Scare 18 reach (m)" },
@@ -158,7 +158,7 @@ local function fmt(v) if v == math.floor(v) then return string.format("%d", v) e
 local function save_settings()
     local out = { "# Haunt settings (autosaved by the Haunt menu: F7 in game, or VR menu > Haunt)" }
     for _, d in ipairs(DEFS) do out[#out + 1] = d.key .. "=" .. fmt(S[d.key]) end
-    out[#out + 1] = "balance=2"
+    out[#out + 1] = "balance=3"
     local text = table.concat(out, "\n") .. "\n"
     local f = io.open(SETTINGS, "w")
     if f then f:write(text); f:close(); settings_text = text else log("could not write " .. SETTINGS) end
@@ -182,6 +182,13 @@ local function load_settings(force)
         if S.budget_refill == 20 then S.budget_refill = 260 end
         if S.random_min == 4 then S.random_min = 12 end
         log("balance 2 (slow burn): old fast defaults moved to budget_refill=260 s, random_min=12 min (values the player set stay)")
+        missing = true
+    end
+    -- 1.9.36 Spook Points (user 2026-12-04): 1 point per 10 min, sleep refill always half; old defaults move over
+    if (tonumber(text:match("balance%s*=%s*(%d+)")) or 0) < 3 then
+        if S.budget_refill == 260 or S.budget_refill == 20 then S.budget_refill = 600 end
+        S.sleep_streak = 0
+        log("balance 3 (Spook Points): budget_refill=" .. fmt(S.budget_refill) .. " s, sleep refill always half (sleep_streak=0)")
         missing = true
     end
     local eff = {}
@@ -2159,7 +2166,7 @@ if MORE then
 end
 
 -------------------------------------------------------------------------------- scare table
--- cost = fear budget points, cd = seconds before the same scare can run again (not for tests).
+-- cost = Spook Points, cd = seconds before the same scare can run again (not for tests).
 local EFFECTS = {
     sound   = { cost = 1, cd = 120,   run = function(a, fx) return FXF.sound(a[1], fx and a[2] or nil) end },
     flicker = { cost = 2, cd = 300,  run = function() return FXF.flicker() end },
@@ -2275,21 +2282,52 @@ if FXF.stakes_ok and type(FXF.stakes) == "table" then
 else print("[Haunt] stakes.lua not loaded: " .. tostring(FXF.stakes) .. "\n"); FXF.stakes = nil end
 
 -------------------------------------------------------------------------------- budget, cooldowns, caps
--- Fear budget per haunter (1.9.5, user): every friend who sends scares has his own pool (budget_max points, one back
--- every budget_refill s, quiet debt and sleep refill alike). Key: "u<Discord user id>" (HauntBot writes
--- from=discord:<name>#<id>), "discord:board-<name>" for HauntBot's player board, "host" for everything else (random
--- mode, F7 / VR menu, inbox). A new haunter starts full. Pools live while the game runs, like the old single budget.
+-- Spook Points wallets (1.9.36, user 2026-12-04; per haunter since 1.9.5). Every haunter has ONE wallet for every
+-- player they haunt: key "u<Discord user id>" (HauntBot writes from=discord:<name>#<id>), "discord:board-<name>" for a
+-- player board, "host" for everything else (random mode, F7 / VR menu, inbox; never shared). A wallet is
+-- { b = points, at = time the next point started, v = version (time of the last spend/bonus), day = free scare date }.
+-- It fills in real time (1 point per budget_refill s up to budget_max), also while the game is closed, and is kept in
+-- haunt_wallets.txt. HauntBot shares wallets between players through #haunt-bus: it writes "wallet <key> <b> <at> <v>
+-- <day>" into the inbox when another player's copy is newer (higher v wins). here = paid on this PC this session.
 local POOLS = {}
+function FXF.wal_now(p)
+    local now, per, cap = os.time(), math.max(1, S.budget_refill), S.budget_max
+    if p.b >= cap then p.at = now; return p end
+    local n = math.floor((now - p.at) / per)
+    if n > 0 then p.b = math.min(cap, p.b + n); p.at = p.b >= cap and now or p.at + n * per end
+    return p
+end
+function FXF.wal_save()
+    local out = { "# Spook Points wallets (Haunt mod): key=points next_point_time version free_scare_day" }
+    for k, p in pairs(POOLS) do out[#out + 1] = string.format("%s=%d %d %d %s", k, p.b, p.at, p.v or 0, p.day or "-") end
+    local f = io.open(base .. "haunt_wallets.txt", "w")
+    if f then f:write(table.concat(out, "\n") .. "\n"); f:close() end
+end
+-- a spend, bonus or refill: new version, saved at once
+function FXF.wal_touch(p) p.v = math.max(os.time(), (p.v or 0) + 1); pcall(FXF.wal_save) end
+-- another player's copy of a wallet (HauntBot, inbox): taken when its version is newer
+function FXF.wal_merge(key, b, at, v, day)
+    b, at, v = tonumber(b), tonumber(at), tonumber(v)
+    if not (key and b and at and v) or key == "host" then return end
+    local p = POOLS[key]
+    if p and (p.v or 0) >= v then return end
+    POOLS[key] = { b = b, at = at, v = v, day = day or "-", here = p and p.here }
+    pcall(FXF.wal_save)
+    log(string.format("Spook Points of %s from another player's game: %d (was %s)", key, b, p and tostring(p.b) or "new"))
+end
+pcall(function()
+    local f = io.open(base .. "haunt_wallets.txt", "r")
+    if not f then return end
+    for l in f:lines() do
+        local k, b, at, v, day = l:match("^([^#=][^=]*)=(%-?%d+) (%d+) (%d+) (%S+)")
+        if k then POOLS[k] = { b = tonumber(b), at = tonumber(at), v = tonumber(v), day = day } end
+    end
+    f:close()
+end)
 local function pool(key)
     local p = POOLS[key]
-    if not p then
-        p = { b = S.budget_max, t = os.time() }; POOLS[key] = p
-        pcall(function()   -- 1.9.10: was the daily free scare already used (also before a restart)?
-            local f = io.open(base .. "haunt_daily.txt", "r")
-            if f then for l in f:lines() do local k, v = l:match("^(.-)=(%S+)"); if k == key then p.day = v end end f:close() end
-        end)
-    end
-    return p
+    if not p then p = { b = S.budget_max, at = os.time(), v = 0, day = "-" }; POOLS[key] = p end   -- a new haunter starts full
+    return FXF.wal_now(p)
 end
 local function key_of(source)
     if not tostring(source):find("^discord") then return "host" end
@@ -2442,7 +2480,7 @@ EFFECTS.quiet = { cost = 2, cd = 900, stop = quiet_off, run = function(_, fixed)
 end }
 
 -- 46 Ritual (Discord only): HauntBot posts a Join button; if enough friends join within 30 s it sends "ritual <n>".
--- No fear points (its own cooldown, ritual_cd min). 4+ joined = the HUNT; else one random big scare (29-38) that is
+-- No Spook Points (its own cooldown, ritual_cd min). 4+ joined = the HUNT; else one random big scare (29-38) that is
 -- on and off cooldown. The big-scare gap still applies.
 local RITUAL_BIG = { "chase", "false_hunt", "dont_look", "mannequin", "ceiling", "eyes", "presence", "fog_hunt" }
 EFFECTS.ritual = setmetatable({ cost = 0, run = function(args, fixed)
@@ -2468,64 +2506,24 @@ EFFECTS.ritual = setmetatable({ cost = 0, run = function(args, fixed)
 end }, { __index = function(_, k) if k == "cd" then return S.ritual_cd * 60 end end })   -- cooldown from the menu
 end
 
--- Quiet debt: after quiet_min minutes with no scare fired, the budget keeps refilling past budget_max up to
--- budget_max + quiet_extra (friends can chain two big ones). Once a scare fires the cap is budget_max again;
--- points above it stay until spent.
+-- (1.9.36: quiet debt and the faster refill while paused are gone: wallets are shared by all players now.)
 local last_scare = os.time()
-local quiet_logged = false
-local function budget_cap()
-    if S.quiet_min > 0 and os.time() - last_scare >= S.quiet_min * 60 then return S.budget_max + S.quiet_extra end
-    return S.budget_max
-end
--- 1.9.9: while the game is paused (Esc menu, server mini game; 1.9.11: not other screens) friends can't scare,
--- so every pool refills pause_refill times as fast. Not while asleep/dreaming: sleeping has its own refill rule.
+-- Every wallet fills in real time (FXF.wal_now); this brings them all up to date (menu, status).
 local refill
-do
-local last_t, was, acc = nil, false, 0
-refill = function()
-    local now = os.time()
-    local per = math.max(1, S.budget_refill)
-    -- the time since the last call counts at the speed of the state it was in (also if no call came while paused)
-    if was and last_t and now > last_t then   -- extra time: every pool's clock moves back by (x - 1) * elapsed
-        acc = acc + (now - last_t) * (S.pause_refill - 1)
-        local extra = math.floor(acc)
-        acc = acc - extra
-        if extra > 0 then for _, p in pairs(POOLS) do p.t = p.t - extra end end
-    end
-    last_t = now
-    local okb, why = pcall(blocked)
-    local paused = okb and why == "game is paused" and S.pause_refill > 1 or false
-    if paused ~= was then
-        if paused then log(string.format("refill x%.1f while %s", S.pause_refill, why)) else log("refill back to normal speed (x1)") end
-        was = paused
-    end
-    local cap = budget_cap()
-    if cap > S.budget_max and not quiet_logged then
-        quiet_logged = true
-        log(string.format("quiet debt: no scare for %d min, budget may now refill to %d", S.quiet_min, cap))
-    end
-    for _, p in pairs(POOLS) do
-        while now - p.t >= per do
-            p.t = p.t + per
-            if p.b < cap then p.b = p.b + 1 end
-        end
-        if p.b > S.budget_max + S.quiet_extra then p.b = S.budget_max + S.quiet_extra end
-    end
-end
-end
+refill = function() for _, p in pairs(POOLS) do FXF.wal_now(p) end end
 
 -- source: "test" (test button: fixed placement, skips budget, cooldowns and the on/off switches), "random mode",
 -- "inbox", or "discord:<name>".
 -------------------------------------------------------------------------------- bonuses (1.9.12, the user's picks)
 -- Streak: a friend who scares on 3 real days in a row gets streak_pts on the 3rd (6th, 9th...) day. Pair: scares from
--- two different friends within pair_s seconds give each pair_pts. PANIC refund: fear points paid in the last 60 s
+-- two different friends within pair_s seconds give each pair_pts. PANIC refund: Spook Points paid in the last 60 s
 -- come back. Missions (docs/MISSIONS.md): the mod posts one situation at a time (HauntBot DMs it to friends with
 -- /haunt-notify, never to the player); a friend's scare that ARRIVES while the player is in it pays mission pay.
 -- One table, no new main-chunk locals beyond BON (Lua's 200 limit).
 local BON = { charges = {}, last = nil, mission = nil, next_at = os.time() + 120, done = nil, slept = false, woke = 0 }
 function BON.give(key, n, why)
     local p = pool(key)
-    p.b = math.min(p.b + n, S.budget_max + S.quiet_extra)
+    p.b = math.min(p.b + n, S.budget_max); FXF.wal_touch(p)
     log(string.format("bonus +%d for %s (%s), now %d", n, key, why, p.b))
 end
 function BON.hour() local h = 12; pcall(function() h = gamemode().daynightCycle.timeZ.X end); return h end
@@ -2591,7 +2589,7 @@ function BON.arrived(key, who, name)
     BON.give(key, m.pay, "mission " .. m.id)
     BON.done = { text = m.text, who = who, pay = m.pay, t = os.time() }
     BON.mission = nil; BON.next_at = os.time() + S.mission_min * 60
-    return string.format("; mission done: +%d fear points", m.pay)
+    return string.format("; mission done: +%d Spook Points", m.pay)
 end
 -- a friend's scare happened and was paid: streak and pair bonus; remember the charge for a PANIC refund
 function BON.paid(key, cost, free)
@@ -2630,10 +2628,10 @@ function BON.refund()
     if S.panic_refund == 0 then BON.charges = {}; return end
     local now, n = os.time(), 0
     for _, c in ipairs(BON.charges) do
-        if now - c.t <= 60 then local p = pool(c.k); p.b = p.b + c.n; n = n + c.n end
+        if now - c.t <= 60 then local p = pool(c.k); p.b = math.min(S.budget_max, p.b + c.n); FXF.wal_touch(p); n = n + c.n end
     end
     BON.charges = {}
-    if n > 0 then log(string.format("PANIC refund: %d fear point(s) paid in the last 60 s given back", n)) end
+    if n > 0 then log(string.format("PANIC refund: %d Spook Point(s) paid in the last 60 s given back", n)) end
 end
 function BON.status(f)
     local m = BON.mission
@@ -2656,7 +2654,7 @@ local function run_effect(name, args, source, payers)
     local P = pool(key_of(source))
     -- 1.9.10 daily bonus: a friend's first scare of each real day (this PC's date) costs nothing; rules still apply
     local today = os.date("%Y-%m-%d")
-    local free = not test and not payers and S.daily_free ~= 0 and e.cost > 0 and source:find("^discord:") and key_of(source) ~= "discord:pot" and P.day ~= today
+    local free = not test and not payers and S.daily_free ~= 0 and e.cost > 0 and e.cost <= S.daily_free_max and source:find("^discord:") and key_of(source) ~= "discord:pot" and P.day ~= today
     if not why and not test then
         local now = os.time()
         if S.enabled == 0 then why = "Haunt mod is off"
@@ -2674,7 +2672,7 @@ local function run_effect(name, args, source, payers)
             for k, n in pairs(payers) do have = have + n; if not why and pool(k).b < n then why = "a friend in the pot no longer has the points he put in" end end
             local need = math.ceil(e.cost * (100 - S.pot_discount) / 100)
             if not why and have < need then why = string.format("the pot has %d points, needs %d", have, need) end
-        elseif not why and not free and P.b < e.cost then why = string.format("your fear budget is too low (%d, needs %d)", P.b, e.cost) end
+        elseif not why and not free and P.b < e.cost then why = string.format("not enough Spook Points (you have %d, it needs %d)", P.b, e.cost) end
     end
     if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
     local t0 = os.clock()
@@ -2692,34 +2690,26 @@ local function run_effect(name, args, source, payers)
         if payers then
             local left = math.ceil(e.cost * (100 - S.pot_discount) / 100)
             for k, n in pairs(payers) do
-                local c = math.min(n, left); pool(k).b = pool(k).b - c; left = left - c
+                local c = math.min(n, left); local pk = pool(k); pk.b = pk.b - c; pk.here = true; FXF.wal_touch(pk); left = left - c
                 if c > 0 then BON.charges[#BON.charges + 1] = { k = k, n = c, t = os.time() } end   -- PANIC refund
             end
         elseif free then
-            P.day = today
-            msg = msg .. " (your free scare of the day: no fear points used)" .. BON.paid(key_of(source), 0)
-            pcall(function()   -- keep only today's entries
-                local m, out = {}, {}
-                local f = io.open(base .. "haunt_daily.txt", "r")
-                if f then for l in f:lines() do local k, v = l:match("^(.-)=(%S+)"); if k and v == today then m[k] = v end end f:close() end
-                m[key_of(source)] = today
-                for k, v in pairs(m) do out[#out + 1] = k .. "=" .. v end
-                f = io.open(base .. "haunt_daily.txt", "w")
-                if f then f:write(table.concat(out, "\n") .. "\n"); f:close() end
-            end)
+            P.day = today; P.here = true; FXF.wal_touch(P)
+            msg = msg .. " (your free scare of the day: no Spook Points used)" .. BON.paid(key_of(source), 0)
         else
             P.b = P.b - e.cost
+            if e.cost > 0 then P.here = true; FXF.wal_touch(P) end
             if source:find("^discord:") and e.cost > 0 then msg = msg .. BON.paid(key_of(source), e.cost) end
         end
         last_fx[name] = os.time()
         if MORE and MORE.POOL[name] then MORE.pool_started(name) end
         if e.cost >= 6 then last_big = os.time() end
-        last_scare = os.time(); quiet_logged = false
+        last_scare = os.time()
         recent[#recent + 1] = os.time()
     end
     if FXF.heat then pcall(FXF.heat.on_scare, name, source, e.cost) end   -- 1.9.26 heat meter
     status = msg
-    log(source .. ": " .. msg .. string.format(" [budget of %s %d/%d]", key_of(source), P.b, S.budget_max))
+    log(source .. ": " .. msg .. string.format(" [Spook Points of %s %d/%d]", key_of(source), P.b, S.budget_max))
     return true, msg
 end
 
@@ -2833,6 +2823,7 @@ local TESTS = {
     { id = "lurker_finale", label = "lurker finale (first one in 2 s)", fx = "lurker_finale", num = 60 },
     { id = "heat_up", label = "heat meter +20", fx = "heat" },   -- 1.9.26
     { id = "heat_reset", label = "heat meter back to 0", fx = "heat" },
+    { id = "update_notice", label = "out-of-date popup (needs game Popups on)", fx = "notice" },   -- 1.9.37
 }
 
 if FXF.tease then for _, t in ipairs(FXF.tease.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.29 tease test buttons
@@ -2844,7 +2835,7 @@ function stress(what, times)
     local ids = {}
     for _, t in ipairs(TESTS) do
         local big = t.num and t.num >= 29 and t.num <= 38
-        if t.fx ~= "random" and t.fx ~= "interf_reset" and t.fx ~= "heat" and not DISCORD_ONLY[t.fx]
+        if t.fx ~= "random" and t.fx ~= "interf_reset" and t.fx ~= "heat" and t.fx ~= "notice" and not DISCORD_ONLY[t.fx]
             and (what == "all" or (what == "big" and big) or what == t.id) then ids[#ids + 1] = t end
     end
     local n = math.max(1, math.floor(tonumber(times) or (what == "big" and 2 or 1)))
@@ -2874,6 +2865,7 @@ local function run_test(id)
     for i, t in ipairs(TESTS) do
         if t.id == id then
             if t.fx == "heat" then status = FXF.heat and FXF.heat.test(t.id) or "heat.lua is missing"; return end   -- 1.9.26
+            if t.fx == "notice" then FXF.notice_add({ "notice", "update", VERSION:match("[%d%.]+") or "0" }, true); status = "out-of-date popup shows when you are back in the game"; return end   -- 1.9.37
             if t.fx == "interf_reset" then
                 if INTERF then INTERF.reset("reset button") end
                 status = "scare 42 progress reset"
@@ -2886,6 +2878,54 @@ local function run_test(id)
         end
     end
     log("unknown test '" .. tostring(id) .. "'")
+end
+
+-- Game popups for update alerts: the game's own hint (lib_C.addHint(text, enum_notifyType, debug, duration, ctx),
+-- type 1 as the game's own "Not yet!" hints; the game only shows it when its Popups setting is on). HauntBot writes
+-- "notice update <ver>" or "notice mismatch <mod ver> <bot ver>" into the inbox; fixed texts only, never a friend's
+-- words. Kept until the player is in a level and not paused/asleep, max 3, no repeats. Relay (Thunderstore) has no
+-- notification API, so this needs nothing extra installed.
+FXF.notices = {}
+-- 1.9.37 (user 2026-12-04): the popup starts with the player's name from HauntBot ("name=<hex>", its player name)
+-- and then a spooky line; one popup per game session (the Test row always shows one); off with update_notice=0.
+FXF.NOTICE_LINES = {
+    "%s, something newer is crawling out of the dark. Your Haunt is old: %s is out. Open HauntBot and press Update now.",
+    "%s, the haunting grew stronger while you were away. Haunt %s is waiting for you. Open HauntBot and press Update now.",
+    "%s, your ghosts are getting old and tired. Haunt %s is out. Open HauntBot and press Update now.",
+    "%s, they learned new tricks without you. Haunt %s is out. Open HauntBot and press Update now.",
+}
+FXF.notice_name, FXF.notice_done = nil, false
+function FXF.notice_add(w, test)
+    local function v(x) return x and x:match("^[%d%.]+$") and x:sub(1, 12) or nil end
+    for k = #w, 3, -1 do
+        local h = w[k]:match("^name=(%x+)$")
+        if h then
+            local n = h:gsub("%x%x", function(x) return string.char(tonumber(x, 16)) end):gsub("[%c,]", ""):sub(1, 24)
+            if n:match("%S") then FXF.notice_name = n end
+            table.remove(w, k)
+        end
+    end
+    local who = FXF.notice_name or "You"
+    local t
+    if w[2] == "update" and v(w[3]) then t = string.format(FXF.NOTICE_LINES[math.random(#FXF.NOTICE_LINES)], who, v(w[3]))
+    elseif w[2] == "mismatch" and v(w[3]) and v(w[4]) then
+        t = string.format("%s, the mod and the app no longer speak the same tongue. Haunt mod %s, HauntBot %s. Update the older one (HauntBot says which).", who, v(w[3]), v(w[4]))
+    end
+    if not t then log("ignored notice: " .. table.concat(w, " ")); return end
+    if not test then
+        if S.update_notice == 0 then log("out-of-date popup not shown: update_notice=0 (" .. w[2] .. ")"); return end
+        if FXF.notice_done then log("out-of-date popup not shown: one per session already shown (" .. w[2] .. ")"); return end
+        FXF.notice_done = true
+    end
+    if #FXF.notices < 3 then FXF.notices[#FXF.notices + 1] = t; log("game popup waiting: " .. t) end
+end
+function FXF.notice_tick()
+    if #FXF.notices == 0 or blocked() or not valid(player()) then return end
+    local lib = StaticFindObject("/Game/main/lib.Default__lib_C")
+    if not valid(lib) then return end
+    local t = table.remove(FXF.notices, 1)
+    lib:addHint(FText(t), 1, false, 12, player())
+    log("showed game popup (shown only if the game's Popups setting is on): " .. t)
 end
 
 -- Inbox commands: "test <id>", "panic", "reload", "fx <scare> [args...] [from=<who>] [id=<n>]"
@@ -2913,6 +2953,8 @@ local function command(line)
     elseif w[1] == "panic" then panic()
     elseif w[1] == "stress" then stress(w[2] or "all", w[3])
     elseif w[1] == "reload" then settings_text = nil; load_settings(true)
+    elseif w[1] == "notice" then FXF.notice_add(w)   -- HauntBot update alerts as a game popup
+    elseif w[1] == "wallet" then FXF.wal_merge(w[2], w[3], w[4], w[5], w[6])   -- 1.9.36: HauntBot, another player's copy
     elseif w[1] == "fx" then
         local name = w[2]
         local args = {}
@@ -2934,7 +2976,7 @@ local function command(line)
         if wait and #HELD.list < S.queue_max then
             HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, t = os.time(), payers = payers }
             ok, code = true, 2
-            msg = string.format("waiting: %s, it plays when that is over (%d waiting, kept %d min, fear budget is checked then)", why, #HELD.list, S.queue_min)
+            msg = string.format("waiting: %s, it plays when that is over (%d waiting, kept %d min, Spook Points are checked then)", why, #HELD.list, S.queue_min)
             log("queued " .. name .. " from " .. from .. ": " .. why .. " (" .. #HELD.list .. " waiting)")
         elseif wait then ok, msg = false, why .. ", and already " .. #HELD.list .. " scares are waiting (max " .. S.queue_max .. ")"
         elseif name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from, payers) end
@@ -2947,7 +2989,7 @@ local function command(line)
             if x then msg = tostring(msg or "") .. x end
         end
         if rid then
-            if not ok then msg = tostring(msg or "") .. "; no fear points used" end   -- run_effect only charges after a scare happened
+            if not ok then msg = tostring(msg or "") .. "; no Spook Points used" end   -- run_effect only charges after a scare happened
             results[#results + 1] = string.format("rpool=%s %d %d", rid, pool(key_of(from)).b, S.budget_max)   -- the asker's own budget
             results[#results + 1] = string.format("result=%s %d %s", rid, code or (ok and 1 or 0), (tostring(msg or ""):gsub("[\r\n]", " ")))
             while #results > 40 do table.remove(results, 1) end
@@ -2965,10 +3007,7 @@ local function write_status()
     f:write("ritual_min=" .. S.ritual_min .. "\n")   -- HauntBot's ritual needs this many friends
     f:write("state=" .. ((okb and why) or (okb and "playing") or "?") .. "\nheld=" .. #HELD.list .. "\n")
     f:write("today=" .. os.date("%Y-%m-%d") .. "\ndaily_free=" .. S.daily_free .. "\n")
-    pcall(function()
-        local df = io.open(base .. "haunt_daily.txt", "r")
-        if df then for l in df:lines() do if l:find("=") then f:write("day_" .. l .. "\n") end end df:close() end
-    end)
+    for k, P in pairs(POOLS) do if P.day and P.day ~= "-" then f:write("day_" .. k .. "=" .. P.day .. "\n") end end   -- free scare used
     BON.status(f)
     if FXF.heat then pcall(FXF.heat.status, f) end   -- 1.9.26: friends see the heat
     if FXF.caught then pcall(FXF.caught.status, f) end   -- 1.9.31: and the last caught/safe verdict
@@ -2981,7 +3020,7 @@ local function write_status()
         local who = h.payers and "a pot" or h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from:gsub("^discord:", "")
         f:write(string.format("held_%d=%s %d %s\n", i, h.name, os.time() - h.t, (who:gsub("[\r\n]", " "))))
     end
-    for k, P in pairs(POOLS) do if k ~= "host" then f:write("pool_" .. k .. "=" .. P.b .. "\n") end end   -- each haunter's points
+    for k, P in pairs(POOLS) do if k ~= "host" then f:write("pool_" .. k .. "=" .. FXF.wal_now(P).b .. "\n") end end   -- each haunter's points
     local now = os.time()
     for _, n in ipairs(SCARE_ORDER) do
         f:write("cost_" .. n .. "=" .. EFFECTS[n].cost .. "\n")   -- HauntBot shows these prices
@@ -2994,17 +3033,134 @@ end
 
 -------------------------------------------------------------------------------- flat menu (F7)
 -- Drawn with the game's own small text widget (uicomp_helpText_C: one TextBlock + setText), added to the
--- viewport. Keys while open: Up/Down pick, Left/Right change, Enter = press, F7 = close.
--- Surprise mode (default on) shows "Scare N" instead of what scares 5-15 are (1-4 were already tested by the player).
-local MENU = {}
-for _, d in ipairs(DEFS) do MENU[#MENU + 1] = { def = d } end
-for i, t in ipairs(TESTS) do MENU[#MENU + 1] = { test = t, n = i } end
-MENU[#MENU + 1] = { stress = "all", label = "Stress test: every scare once, one by one" }
-MENU[#MENU + 1] = { stress = "big", label = "Stress test: scares 29-38 twice" }
-MENU[#MENU + 1] = { panic = true, label = "PANIC: stop and turn everything off" }
-local menu_open, sel, widget = false, 1, nil
+-- viewport. 1.9.36: pages instead of one long list (docs/MENU.md has the row-to-page table).
+-- Keys while open: Up/Down pick, Right = open a page / raise a value, Left = back / lower a value,
+-- Enter = press (opens pages, fires buttons), Backspace = back, F7 = close (the place is kept).
+-- Spoilers (per-scare switches, scare tuning, test buttons) live only under Debug. Surprise mode (default on) still
+-- shows "Scare N" instead of what the hidden scares are.
+-- All menu state sits in one table (FM): the main chunk is near Lua's 200-local limit.
+local FM = { open = false, widget = nil, stack = nil, pages = nil }
 
-local function row_text(m)
+-- Which page a setting goes on (user 2026-12-04: Spook Points and Audio on the top page, heat/stakes/house/caught
+-- switches under Debug [SPOILERS], reopen on the last page, no confirm step). Unknown keys from a new module land on Debug > Scare tuning > Other, never lost.
+function FM.page_of(d)
+    local k = d.key
+    if d.scare then return d.scare <= 20 and "sc_a" or d.scare <= 40 and "sc_b" or "sc_c" end
+    if k:find("^fx_") then return "sc_d" end
+    local MAIN = { enabled = 1, random = 1, random_min = 1, surprise = 1,
+        per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, react_on = 1, tease_on = 1, update_notice = 1 }
+    local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, remote_volume = 1, mute_discord = 1 }
+    local BUDGET = { budget_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1 }
+    local DISCORD = { allow_discord = 1, voice_seconds = 1, panic_refund = 1 }
+    local FRIENDS = { streak_on = 1, streak_pts = 1, pair_on = 1, pair_s = 1, pair_pts = 1,
+        mission_on = 1, mission_min = 1, mission_pay = 1, ritual_min = 1, ritual_cd = 1, pot_discount = 1, pot_min = 1, pooled_cd = 1 }
+    if MAIN[k] then return "main" elseif BUDGET[k] then return "budget" elseif AUDIO[k] then return "audio"
+    elseif DISCORD[k] then return "discord" elseif FRIENDS[k] then return "friends"
+    elseif k == "stakes_always" then return "debug"
+    elseif k:find("^flicker_") or k:find("^power_") or k == "lightsout_radius" or k == "eyes_power_snd" then return "t_lights"
+    elseif k:find("^interf_") then return "t_42"
+    elseif k:find("^react_") then return "t_react"
+    elseif k:find("^heat_") then return "c_heat"
+    elseif k:find("^stakes_") then return "c_stakes"
+    elseif k:find("^house_") then return "c_house"
+    elseif k:find("^caught_") or k == "safe_heat" then return "c_caught"
+    elseif k:find("^tease_") then return "t_tease"
+    elseif k:find("^nightfall") then return "t_night"
+    elseif k:find("^figure_") or k:find("^items_gone_") or k == "spawn_max" or k == "email_from" or k == "reveal_light"
+        or k:find("^dontmove_") or k:find("^fakesafe_") then return "t_details" end
+    return "t_other"
+end
+
+-- Test buttons: the first 19 (sounds 1-4, scares 2-15, HUNT, random) and numbered ones by scare number; the rest
+-- (heat, teases, nightfall) on "Other tests".
+function FM.test_page(t, n)
+    if t.fx == "random" then return "tests" end
+    if t.num then return t.num <= 20 and "tests_a" or t.num <= 40 and "tests_b" or "tests_c" end
+    if n <= 19 then return "tests_a" end
+    return "tests_d"
+end
+
+function FM.build()
+    local P = {}
+    local function page(id, title, parent) P[id] = { id = id, title = title, rows = {}, sel = 1 }; if parent then P[id].rows[1] = { back = true } end end
+    local function add(id, row) local r = P[id].rows; r[#r + 1] = row end
+    local function link(from, to, label) add(from, { go = to, label = label }) end
+    page("top", "HAUNT")
+    page("main", "Haunt settings", true)
+    page("budget", "Spook Points", true)
+    page("discord", "Discord bot", true)
+    page("friends", "Friend bonuses", true)
+    page("audio", "Audio", true)
+    page("debug", "Debug [SPOILERS]", true)
+    page("tests", "Tests", true)
+    page("tests_a", "Tests: scares 1-20", true)
+    page("tests_b", "Tests: scares 21-40", true)
+    page("tests_c", "Tests: scares 41-60", true)
+    page("tests_d", "Tests: other", true)
+    page("scares", "Scares on/off", true)
+    page("sc_a", "Scares 1-20 on/off", true)
+    page("sc_b", "Scares 21-40 on/off", true)
+    page("sc_c", "Scares 41-60 on/off", true)
+    page("sc_d", "Other scares on/off", true)
+    page("cons", "Heat and consequences", true)
+    page("c_heat", "Heat meter", true)
+    page("c_stakes", "Consequence roll (stakes)", true)
+    page("c_house", "House remembers", true)
+    page("c_caught", "Caught or safe", true)
+    page("tune", "Scare tuning", true)
+    page("t_lights", "Lights and power", true)
+    page("t_details", "Scare details", true)
+    page("t_42", "Scare 42", true)
+    page("t_react", "Reactive scares", true)
+    page("t_tease", "Teases", true)
+    page("t_night", "Nightfall", true)
+    page("t_other", "Other", true)
+    -- top page: PANIC first, then the three categories
+    add("top", { panic = true, label = "PANIC: stop and turn everything off" })
+    link("top", "main", "Haunt settings")
+    link("top", "budget", "Spook Points")
+    link("top", "discord", "Discord bot")
+    link("top", "audio", "Audio")
+    link("top", "debug", "Debug [SPOILERS]")
+    link("discord", "friends", "Friend bonuses (free scare, streak, missions, pots)")
+    link("debug", "tests", "Tests")
+    link("debug", "scares", "Scares on/off")
+    link("debug", "cons", "Heat and consequences")
+    link("debug", "tune", "Scare tuning")
+    for _, id in ipairs({ "sc_a", "sc_b", "sc_c", "sc_d" }) do link("scares", id, P[id].title) end
+    for _, id in ipairs({ "c_heat", "c_stakes", "c_house", "c_caught" }) do link("cons", id, P[id].title) end
+    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_other" }) do link("tune", id, P[id].title) end
+    link("tests", "tests_a", "Scares 1-20")
+    link("tests", "tests_b", "Scares 21-40")
+    link("tests", "tests_c", "Scares 41-60")
+    link("tests", "tests_d", "Other (heat, teases, nightfall)")
+    for _, d in ipairs(DEFS) do add(FM.page_of(d), { def = d }) end
+    for i, t in ipairs(TESTS) do add(FM.test_page(t, i), { test = t, n = i }) end
+    add("debug", { stress = "all", label = "Stress test: every scare once, one by one" })
+    add("debug", { stress = "big", label = "Stress test: scares 29-38 twice" })
+    -- drop links to empty pages (a module that did not load)
+    for _, pg in pairs(P) do
+        local keep = {}
+        for _, r in ipairs(pg.rows) do if not r.go or #P[r.go].rows > 1 then keep[#keep + 1] = r end end
+        pg.rows = keep
+    end
+    FM.pages = P
+    FM.stack = { P.top }
+    local n = 0
+    for _ in pairs(P) do n = n + 1 end
+    log(string.format("flat menu: %d pages, %d settings, %d tests", n, #DEFS, #TESTS))
+end
+
+function FM.cur() return FM.stack[#FM.stack] end
+function FM.row() local p = FM.cur(); return p.rows[p.sel] end
+function FM.back() if #FM.stack > 1 then FM.stack[#FM.stack] = nil end end
+function FM.go(id)
+    local p = FM.pages[id]
+    if p then p.sel = (#p.rows > 1 and p.rows[1].back) and 2 or 1; FM.stack[#FM.stack + 1] = p end
+end
+function FM.move(dirn) local p = FM.cur(); p.sel = (p.sel - 1 + dirn) % #p.rows + 1 end
+
+function FM.row_text(m)
     local hide = S.surprise ~= 0
     if m.def then
         local d, v = m.def, S[m.def.key]
@@ -3014,52 +3170,56 @@ local function row_text(m)
         return label .. ":  " .. shown
     elseif m.test then
         if m.test.fx == "random" then return "Test: random scare" end
-        local num = m.test.num or (m.n >= 8 and m.n - 3)
+        local num = m.test.num or (m.n >= 8 and m.n <= 19 and m.n - 3)
         return (hide and num and hidden_no(num)) and ("Test scare " .. num) or ("Test: " .. m.test.label)
-    end
+    elseif m.back then return "<  Back"
+    elseif m.go then return m.label .. "  >" end
     return m.label
 end
 
-local function menu_text()
+function FM.text()
     refill()
-    local out = { "HAUNT  (F7 close, arrows pick/change, Enter press)", string.format("Fear budget %d/%d   %s", pool("host").b, S.budget_max, VERSION), "" }
-    local first = math.max(1, math.min(sel - 10, #MENU - 21))
-    for i = first, math.min(#MENU, first + 21) do out[#out + 1] = (i == sel and ">> " or "     ") .. row_text(MENU[i]) end
+    local p, names = FM.cur(), {}
+    for _, q in ipairs(FM.stack) do names[#names + 1] = q.title end
+    local out = { table.concat(names, " > "),
+        "Up/Down pick   Right open/raise   Left back/lower   Enter press   F7 close",
+        string.format("Spook Points %d/%d   %s", pool("host").b, S.budget_max, VERSION), "" }
+    local first = math.max(1, math.min(p.sel - 10, #p.rows - 21))
+    for i = first, math.min(#p.rows, first + 21) do out[#out + 1] = (i == p.sel and ">> " or "     ") .. FM.row_text(p.rows[i]) end
+    if #p.rows > 22 then out[#out + 1] = string.format("     (%d of %d)", p.sel, #p.rows) end
     out[#out + 1] = ""
     out[#out + 1] = "Last: " .. ((S.surprise ~= 0 and status:find("^test") == nil and status ~= "ready") and "done" or status)
     return table.concat(out, "\n")
 end
 
-local function menu_draw()
-    if not menu_open then return end
-    if not valid(widget) then
+function FM.draw()
+    if not FM.open then return end
+    if not valid(FM.widget) then
         local cls = asset("/Game/umg/interfaces/uicomp_helpText.uicomp_helpText_C")
         local pc = FindFirstOf("PlayerController")
-        if not cls or not valid(pc) then status = "menu: game UI not ready"; log("menu: helpText widget class or controller missing"); menu_open = false; return end
-        widget = cdo("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(pc, cls, pc)
-        if not valid(widget) then log("menu: could not create the widget"); menu_open = false; return end
-        widget:AddToViewport(500)
-        widget:SetPositionInViewport({ X = 80, Y = 60 }, true)
-        widget:SetRenderScale({ X = 1.4, Y = 1.4 })
+        if not cls or not valid(pc) then status = "menu: game UI not ready"; log("menu: helpText widget class or controller missing"); FM.open = false; return end
+        FM.widget = cdo("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(pc, cls, pc)
+        if not valid(FM.widget) then log("menu: could not create the widget"); FM.open = false; return end
+        FM.widget:AddToViewport(500)
+        FM.widget:SetPositionInViewport({ X = 80, Y = 60 }, true)
+        FM.widget:SetRenderScale({ X = 1.4, Y = 1.4 })
         pcall(function()
-            widget.text_help:SetShadowOffset({ X = 2, Y = 2 })
-            widget.text_help:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 })
+            FM.widget.text_help:SetShadowOffset({ X = 2, Y = 2 })
+            FM.widget.text_help:SetShadowColorAndOpacity({ R = 0, G = 0, B = 0, A = 1 })
         end)
     end
-    widget:SetVisibility(4)   -- SelfHitTestInvisible: never steals the mouse
-    widget:setText(FText(menu_text()))
+    FM.widget:SetVisibility(4)   -- SelfHitTestInvisible: never steals the mouse
+    FM.widget:setText(FText(FM.text()))
 end
 
-local function menu_toggle()
-    menu_open = not menu_open
-    if menu_open then menu_draw(); log("flat menu opened")
-    elseif valid(widget) then widget:SetVisibility(1); log("flat menu closed") end   -- 1 = Collapsed
+function FM.toggle()
+    if not FM.pages then FM.build() end
+    FM.open = not FM.open
+    if FM.open then FM.draw(); log("flat menu opened on page " .. FM.cur().title)
+    elseif valid(FM.widget) then FM.widget:SetVisibility(1); log("flat menu closed") end   -- 1 = Collapsed
 end
 
-local function menu_change(dirn)
-    local m = MENU[sel]
-    if not m.def then return end
-    local d = m.def
+function FM.change(d, dirn)
     if d.kind == "tog" then S[d.key] = (S[d.key] ~= 0) and 0 or 1
     elseif d.kind == "choice" then S[d.key] = (math.floor(S[d.key]) + dirn) % #d.names
     else S[d.key] = math.max(d.min, math.min(d.max, math.floor((S[d.key] + dirn * d.step) * 100 + 0.5) / 100)) end
@@ -3067,9 +3227,20 @@ local function menu_change(dirn)
     log("menu: " .. d.key .. "=" .. fmt(S[d.key]))
 end
 
-local function menu_press()
-    local m = MENU[sel]
-    if m.def then menu_change(1)
+-- Right: open a page or raise a value (never fires a button). Left: lower a value, else go back.
+function FM.right()
+    local m = FM.row()
+    if m.go then FM.go(m.go) elseif m.back then FM.back() elseif m.def then FM.change(m.def, 1) end
+end
+function FM.left()
+    local m = FM.row()
+    if m.def then FM.change(m.def, -1) else FM.back() end
+end
+function FM.press()
+    local m = FM.row()
+    if m.go then FM.go(m.go)
+    elseif m.back then FM.back()
+    elseif m.def then FM.change(m.def, 1)
     elseif m.test then run_test(m.test.id)
     elseif m.stress then stress(m.stress)
     elseif m.panic then panic() end
@@ -3079,12 +3250,13 @@ end
 -- its callback on UE4SS's own thread: Lua on two threads at once, the same kind of fault as the friend's PANIC (1.9.1).
 do
     local KEYS = {
-        { name = "F7", always = true, fn = function() menu_toggle() end },
-        { name = "Up", fn = function() sel = (sel - 2) % #MENU + 1 end },
-        { name = "Down", fn = function() sel = sel % #MENU + 1 end },
-        { name = "Left", fn = function() menu_change(-1) end },
-        { name = "Right", fn = function() menu_change(1) end },
-        { name = "Enter", fn = function() menu_press() end },
+        { name = "F7", always = true, fn = function() FM.toggle() end },
+        { name = "Up", fn = function() FM.move(-1) end },
+        { name = "Down", fn = function() FM.move(1) end },
+        { name = "Left", fn = function() FM.left() end },
+        { name = "Right", fn = function() FM.right() end },
+        { name = "Enter", fn = function() FM.press() end },
+        { name = "BackSpace", fn = function() FM.back() end },
     }
     for _, k in ipairs(KEYS) do k.key = { KeyName = FName(k.name) }; k.down = false end
     local pc, failed = nil, false
@@ -3092,10 +3264,10 @@ do
         if failed then return end
         if not valid(pc) then pc = FindFirstOf("PlayerController"); if not valid(pc) then return end end
         for _, k in ipairs(KEYS) do
-            if k.always or menu_open then
+            if k.always or FM.open then
                 local ok, d = pcall(function() return pc:IsInputKeyDown(k.key) end)
                 if not ok then failed = true; log("flat menu keys off: IsInputKeyDown failed: " .. tostring(d)); return end
-                if d and not k.down then k.fn(); menu_draw() end
+                if d and not k.down then k.fn(); FM.draw() end
                 k.down = d and true or false
             else k.down = false end
         end
@@ -3104,7 +3276,7 @@ end
 
 -------------------------------------------------------------------------------- sleep refill
 -- Sleeping through the night is punished: going to sleep at night (18:00-04:59) and waking in daytime (06:00-17:59)
--- gives back half of the missing fear points (2/10 -> 6/10). gamemode.isSleep, hour = daynightCycle.timeZ.X
+-- gives back half of the missing Spook Points (2/10 -> 6/10) to every haunter who scared this player this session. gamemode.isSleep, hour = daynightCycle.timeZ.X
 -- (daynightCycle.getNamedDaytime: Hour = timeZ.X, Minute = timeZ.Y, Day = timeZ.Z).
 local sleep_hour = nil
 local sleep_streak, sleep_last_day = 0, nil   -- nights slept through in a row (day = timeZ.Z)
@@ -3132,12 +3304,13 @@ local function sleep_check()
         local n = S.sleep_streak ~= 0 and sleep_streak or 1
         local frac = ({ 0.5, 0.65, 0.8 })[math.min(n, 3)]
         local before = pool("host").b
-        for _, P in pairs(POOLS) do   -- every haunter's pool gets the same share of its missing points back
-            if P.b < S.budget_max then P.b = math.min(S.budget_max, P.b + math.floor((S.budget_max - P.b) * frac)) end
+        for k, P in pairs(POOLS) do   -- every haunter who scared this player this session (and host): same share back
+            FXF.wal_now(P)
+            if (P.here or k == "host") and P.b < S.budget_max then P.b = math.min(S.budget_max, P.b + math.floor((S.budget_max - P.b) * frac)); FXF.wal_touch(P) end
         end
         local budget = pool("host").b
-        status = string.format("slept through the night: fear budgets refilled (host %d -> %d)", before, budget)
-        log(string.format("woke at hour %d (day %s) after sleeping from hour %d: night %d in a row, %d%% of the missing points back, fear budget %d -> %d of %d",
+        status = string.format("slept through the night: Spook Points refilled (host %d -> %d)", before, budget)
+        log(string.format("woke at hour %d (day %s) after sleeping from hour %d: night %d in a row, %d%% of the missing points back, host Spook Points %d -> %d of %d",
             h, tostring(d), from, sleep_streak, math.floor(frac * 100 + 0.5), before, budget, S.budget_max))
     else
         log(string.format("woke at hour %s (slept from %d): no refill (%s)", tostring(h), from, S.sleep_refill == 0 and "sleep refill off" or "not night to day"))
@@ -3192,6 +3365,7 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             if ticks % 4 == 0 then pcall(BON.tick) end
             if FXF.tease then pcall(FXF.tease.tick) end   -- 1.9.29 pending tease payoffs
             sleep_check()
+            if FXF.notices[1] then pcall(FXF.notice_tick) end   -- update alert popup, once the player is in
             -- take the inbox by renaming it first, so a line the companion or VR menu appends meanwhile is never lost
             local work = INBOX .. ".work"
             if os.rename(INBOX, work) then
@@ -3223,7 +3397,7 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
                 if not next_random then next_random = now + math.floor(S.random_min * 60 * (0.5 + math.random())) end
                 if now >= next_random then next_random = nil; random_scare("random mode") end
             else next_random = nil end
-            if menu_open and ticks % 2 == 0 then menu_draw() end
+            if FM.open and ticks % 2 == 0 then FM.draw() end
         end)
         if not ok then log("loop ERROR: " .. tostring(e)) end
     end

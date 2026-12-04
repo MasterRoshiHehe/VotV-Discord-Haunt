@@ -1,7 +1,7 @@
 # Discord vs HauntBot window (Player board): feature parity
 
 Checked 2026-12-04 against bot/HauntBot.cs 1.9.33. "App" = the Player board in the HauntBot window, which sends
-through #haunt-bus to the chosen player's HauntBot (each friend there pays from their own board fear budget).
+through #haunt-bus to the chosen player's HauntBot (each friend there pays from their own board Spook Points).
 
 | Feature | Discord | App | Status |
 |---|---|---|---|
@@ -14,7 +14,7 @@ through #haunt-bus to the chosen player's HauntBot (each friend there pays from 
 | In-game email | /haunt-email subject text | Email subject + text | Same |
 | Email sender | /haunt-email from: | "From:" picker (1.9.33) | Same |
 | Pick a player / everyone | player: (only online, 1.9.33) | Player list (only online, 1.9.33) | Same |
-| Status: on/off, fear budget, free daily scare, waiting, bonus/streak/mission, heat, caught/safe, cooldowns, last result | /haunt-status | Right panel | Same |
+| Status: on/off, Spook Points, free daily scare, waiting, bonus/streak/mission, heat, caught/safe, cooldowns, last result | /haunt-status | Right panel | Same |
 | Armed teases (payoff cheaper now) | /haunt-status | Right panel (1.9.33) | Same |
 | Open pots and votes | shown in the message | Shown in the right panel | Same (view) |
 | PANIC | /haunt-panic (admins) | PANIC button | Same |

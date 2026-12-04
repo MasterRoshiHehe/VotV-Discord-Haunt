@@ -57,7 +57,7 @@ Everything below is called from our existing C++ plugin (votv_controls) the same
 | later | Friend's live voice from a direction (bot in voice channel) | Very high | Hard | |
 
 ## 4. Safety caps (so friends can't soft-lock the player)
-- **Fear budget**: shared pool (e.g. 10 points, +1 per 20 s); each effect costs 1-5.
+- **Spook Points**: shared pool (e.g. 10 points, +1 per 20 s); each effect costs 1-5.
 - Per-user and global cooldowns (table above); max 6 effects per minute.
 - **Paused** while: game paused, main menu, loading, sleeping/dreams, typing at a terminal, in a server mini game, saving. Commands are dropped, not queued.
 - Everything temporary auto-restores (lights, power, doors) before the game saves.
@@ -66,7 +66,7 @@ Everything below is called from our existing C++ plugin (votv_controls) the same
 - Spawned items: tagged, capped, optional cleanup.
 
 ## 5. VR debug menu (from build 1)
-`Debug menu > Haunt`: Enabled, Discord on/off + status, fear budget, cooldowns, max per minute, one toggle per effect, Deadly effects (off), Volume, Panic, and **Test buttons for every effect** (so effects can be tested in VR without Discord). Offline random mode (like ChaosMod). All autosave.
+`Debug menu > Haunt`: Enabled, Discord on/off + status, Spook Points, cooldowns, max per minute, one toggle per effect, Deadly effects (off), Volume, Panic, and **Test buttons for every effect** (so effects can be tested in VR without Discord). Offline random mode (like ChaosMod). All autosave.
 
 ## 6. Recommended build order
 1. Game side only: Haunt submenu + effects 1-4 with test buttons and offline random mode. No network.

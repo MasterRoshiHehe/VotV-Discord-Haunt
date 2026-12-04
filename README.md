@@ -38,8 +38,8 @@ times. Every scare is time-limited, never hurts you, never touches story events 
   The game mod itself still has no network code: only HauntBot downloads. HauntBot's whole source is
   one file, `bot/HauntBot.cs`, and it is built with the C# compiler that comes with Windows.
   Its *Player board* opens no port, no web page and no new connection. If you make a private Discord channel named
-  `haunt-bus`, every player's HauntBot keeps one message there with its game's state (online, Haunt on/off, fear
-  budget, cooldowns, asleep/paused), and board scares travel there as short bot messages that are deleted after use.
+  `haunt-bus`, every player's HauntBot keeps one message there with its game's state (online, Haunt on/off, Spook
+  Points, cooldowns, asleep/paused), and board scares travel there as short bot messages that are deleted after use.
   Only people who can see that channel see them; no token, file path or Discord user data is in them.
 - **Your bot token stays on your PC**, in `%LOCALAPPDATA%\VotV\haunt_discord.txt`. It is never logged, never
   uploaded anywhere except to Discord when the bot logs in, and never part of this repository or a release. The one
@@ -78,7 +78,7 @@ Both menus edit the same file. The main switches:
 | Allow Discord friends | on | Off = Discord scares are refused. |
 | Random scares | off | A random scare every few minutes, no Discord needed. |
 | Surprise mode | on | Your menu shows numbers instead of what the newer scares are. Friends on Discord see names. |
-| Fear budget / seconds per point / max per minute | 10 / 20 / 6 | Stops friends from spamming you. Big scares cost more. Every friend has his own budget (1.9.5). |
+| Spook Points wallet / seconds per point / max per minute | 10 / 600 / 6 | Stops friends from spamming you. Big scares cost more. Every friend has one wallet for every player they haunt, kept across restarts (1.9.36). |
 | Scare 1..27 | on | Turn single scare types off. |
 | Discord soundboard / voice clips | on | Friends' soundboard sounds and voice clips play from a random spot around you. |
 | PANIC | | Stops everything at once, puts lights and power back, turns Haunt off. |
@@ -92,7 +92,12 @@ screen (terminal, keypad, mini game).
 
 Setup for the host and friends: [docs/DISCORD-SETUP.md](docs/DISCORD-SETUP.md). In short: make your own Discord
 bot (5 minutes, free), start `HauntBot.exe`, paste the token once, give friends a role named **Haunter**.
-Friends then use `/spook` (search every scare by a word, any price), `/spook1` to `/spook10` (one command per price: `/spook1` costs 1 fear point, `/spook10` the most), `/spook-random`, or the button panel; only they see the answer.
+Friends then use `/spook` (search every scare by a word, any price), `/spook1` to `/spook10` (one command per price: `/spook1` costs 1 Spook Point, `/spook10` the most), `/spook-random`, or the button panel; only they see the answer.
+
+Out-of-date popup in the game: when HauntBot's update check finds a newer version, or the mod and HauntBot
+versions differ, the game shows one popup per session through the game's own hint popup (its Popups setting must
+be on). It starts with the player name you typed in HauntBot. Only HauntBot goes online; the game mod never does.
+Turn it off in the game: F7 > Out-of-date notice in game.
 
 HauntBot and the mod share one version number. When the game runs, HauntBot checks the mod's version and says in its
 log if one of the two needs updating (also right after HauntBot's own Update now).
