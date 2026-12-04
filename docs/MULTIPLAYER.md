@@ -15,11 +15,13 @@ with Haunt **and** HauntBot on his own PC, because scares reach the game through
    already there.
 3. Step 2: **Your name** = your own name. Press **Save**.
 
-Nobody types anyone else's name. Each HauntBot adds its own name to the player choices of the `/spook` commands when it starts
-(or when Save is pressed), keeping the names already there.
+Nobody types anyone else's name. The `player:` choice of the `/spook` commands lists only the players whose HauntBot is
+running right now (1.9.33). This needs the `#haunt-bus` channel (see Player board below); without it each HauntBot only
+knows its own name.
 
 ## Using it
 
+- `/spook type:<search> player:<name or everyone>` searches every scare at any price (1.9.33): type a word, pick from the list.
 - `/spook1` ... `/spook10` (one per price) `type:<scare> player:<name or everyone>`. Leave `player:` out and it goes to the player you
   picked last time (HauntBot remembers it per friend, in `hauntbot_targets.txt`). Only that player's game reacts; with *everyone*, every player whose
   HauntBot is running does. Each answer starts with `[name]`.
@@ -27,8 +29,8 @@ Nobody types anyone else's name. Each HauntBot adds its own name to the player c
 - `/voice`, `/haunt-status` and `/haunt-panic` have the same player option (empty = everyone for status and panic).
 - Fear budget, cooldowns, the surprise log, PANIC, soundboard muting and the game's test buttons stay separate per PC.
 - The host doesn't need to be online.
-- Names stay in the list after a player stops. Picking someone whose HauntBot isn't running gets no answer.
-- If two players start HauntBot in the same second, one name can be missed: that player presses **Save** again.
+- A player drops out of the list about 40 s after their HauntBot stops. Renaming replaces the old name (each PC has a
+  fixed id, `player_id` in hauntbot.txt). Picking someone who is not online says so and lists who is.
 
 ## Player board (HauntBot 1.9.4)
 

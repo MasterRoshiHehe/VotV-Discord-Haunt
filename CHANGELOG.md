@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.9.33
+- **Find any scare in Discord:** new `/spook` command. Type a word (light, door, steps...) and pick from the list; it
+  searches every price at once and shows the price next to each scare. Small typos are fine. `/spook1` to `/spook10`
+  stay as they were. `/haunt-pot` and `/haunt-vote` search the same way now.
+- **Search in the HauntBot window:** the Player board has a big "Find a scare" box above the scare list. It searches all
+  prices, typos allowed; Up/Down picks, Enter opens the matches, Esc clears.
+- **Fixed: an old name stayed after renaming.** Each HauntBot now has a fixed id, so a new name replaces the old one on
+  the Player board and in Discord. Discord's `player:` choice and the Player board show only players whose HauntBot is
+  running right now (they drop out about 40 s after it stops). Picking someone who is not online now says so.
+  Old leftover names in #haunt-bus are cleaned up after 6 hours.
+- **No alerts about your own game, also after renaming.** Pot, vote and mission DMs already skipped the player linked
+  with `/haunt-iam`, but the link was by name, so after a rename you got them again. The link now keeps your PC's id,
+  and Save moves it to the new name. HauntBot's log reminds you to type `/haunt-iam` once if you never did.
+  Until the player has typed /haunt-iam once, HauntBot sends no pot, vote or mission DMs at all (user's choice), and its log says so.
+- **Silent channel posts:** ritual posts, the button panel and #haunt-bus messages are sent as silent messages, so
+  nobody gets a notification for them, even with the channel set to "All messages".
+- **More of Discord in the window** (list: docs/PARITY.md): delay picker, "Cancel waiting", email sender, armed teases
+  in the status. Still Discord only: starting/joining pots and votes, rituals, voice clips, soundboard, DM alerts.
+- Everyone who runs HauntBot should update to 1.9.33 (the mod only changes its version number).
+
 ## 1.9.32
 - **Teases, batch 2.** Three more: someone knocks on a closed door near you, then the door tries to open (it
   shudders like a jammed door, once or twice, and stays shut); a second ATV engine far behind you (while riding,
