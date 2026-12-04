@@ -55,6 +55,7 @@ local function spawn(path, at, vol, pitch)
             0, H.asset(far and ATT_FAR or ATT_NEAR), nil, true)
     end)
     if not H.valid(c) then return nil end
+    if HAUNT_TRACK then HAUNT_TRACK(c, "reactive") end   -- 1.9.40: also on main's list (PANIC / watchdog)
     local keep = {}
     for _, x in ipairs(COMPS) do if H.valid(x) then keep[#keep + 1] = x end end
     keep[#keep + 1] = c

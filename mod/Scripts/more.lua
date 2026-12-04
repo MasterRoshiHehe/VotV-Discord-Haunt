@@ -468,6 +468,7 @@ local function sound2d(path, vol, pitch)
     if not snd then return nil end
     local c = nil
     pcall(function() c = H.gps():SpawnSound2D(H.player(), snd, math.max(0.01, S.volume * vol), pitch or 1, 0, nil, false, false) end)
+    if H.valid(c) and HAUNT_TRACK then HAUNT_TRACK(c, "more") end   -- 1.9.40: also on main's list (PANIC / watchdog)
     return H.valid(c) and c or nil
 end
 local function sound_off(c) if H.valid(c) then pcall(function() c:Stop() end); pcall(function() c:K2_DestroyComponent(c) end) end end

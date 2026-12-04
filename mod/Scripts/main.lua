@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.37"
+local VERSION = "haunt 1.9.41"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -48,6 +48,9 @@ local DEFS = {
     { key = "volume",        label = "Scare volume",               kind = "num", def = 1,  min = 0, max = 2, step = 0.1 },
     { key = "snd_near",      label = "Sounds nearest (m)",         kind = "num", def = 2,  min = 1, max = 20, step = 1 },
     { key = "snd_far",       label = "Sounds farthest (m)",        kind = "num", def = 25, min = 2, max = 60, step = 1 },
+    -- 1.9.40 sound safety net (docs/SOUND-AUDIT.md)
+    { key = "snd_loop_s",    label = "Looping sound cut after (s)",  kind = "num", def = 1.2, min = 0.3, max = 5, step = 0.1 },
+    { key = "snd_max_s",     label = "Any scare sound stops after (s)", kind = "num", def = 300, min = 60, max = 900, step = 30 },
     { key = "budget_max",    label = "Spook Points wallet size",   kind = "num", def = 10, min = 2, max = 40, step = 1 },
     { key = "budget_refill", label = "Seconds per Spook Point",    kind = "num", def = 600, min = 30, max = 3600, step = 30 },
     { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
@@ -119,6 +122,18 @@ do
         print("[Haunt] more.lua not loaded: " .. tostring(m) .. "\n")
     end
 end
+-- 1.9.38 FNAF scares 61+ (fnaf.lua, docs/FNAF-FEASIBILITY.md): loaded here, before SCARE_ORDER, into a global
+-- (main chunk at Lua's 200-local limit). Its scares join EFFECTS after the tease/nightfall modules (M.init).
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "fnaf.lua")
+    if ok and type(m) == "table" then
+        HAUNT_FNAF = m
+        for _, d in ipairs(m.DEFS) do DEFS[#DEFS + 1] = d end
+    else
+        HAUNT_FNAF = nil
+        print("[Haunt] fnaf.lua not loaded: " .. tostring(m) .. "\n")
+    end
+end
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
                       "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker",
@@ -144,9 +159,13 @@ local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "door
     infrasound = "infrasound", red_light = "red light", shadow_corner = "shadow in the corner", jerky = "jerky figure",
     lurker = "lurker", fake_out = "fake-out", long_night = "the long night", lurker_finale = "lurker finale" }
 -- Scare numbers whose names surprise mode hides (16-17 are Discord's own, 24-25 cupboards were the player's idea).
-local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 42) or (i >= 47 and i <= 60) end
+local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 42) or (i >= 47 and i <= 81) end
 -- Never picked by random mode (big ones); friends and test buttons only.
 local NOT_RANDOM = { hunt = true, trip = true, chase = true, false_hunt = true, lockdown = true, storm = true, dont_look = true, mannequin = true, ceiling = true, eyes = true, presence = true, fog_hunt = true, interference = true, lurker = true, fake_out = true, long_night = true, lurker_finale = true }
+if HAUNT_FNAF then   -- 1.9.38: scares 61+ continue the numbering
+    for _, n in ipairs(HAUNT_FNAF.ORDER) do SCARE_ORDER[#SCARE_ORDER + 1] = n; SCARE_LABEL[n] = HAUNT_FNAF.LABEL[n] end
+    for n, v in pairs(HAUNT_FNAF.NOT_RANDOM) do NOT_RANDOM[n] = v end
+end
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
 end
@@ -322,6 +341,87 @@ local ATT_FAR = "/Game/audio/misc/att_far_noAO.att_far_noAO"
 -- Test buttons only: fixed direction (deg from where the player looks, + = right) and distance (m).
 local DIRS = { behind = { 180, 4 }, left = { -90, 5 }, right = { 90, 5 }, front = { 0, 6 }, far = { nil, 20 } }
 
+-- Sounds Haunt can stop (SND.list): tracked components, stopped + destroyed when their scare ends, on PANIC, mod off
+-- and by the sweep below. Chase's zombie_idle_Cue (SoundNodeLooping) once got stuck in the room (1.9.1).
+-- 1.9.40 (friend's report 2026-12-04: the mannequin's concrete scrape kept playing where it stood): a looping game
+-- sound (SoundWave bLooping, or a cue whose Duration is UE's INDEFINITELY_LOOPING_DURATION 10000) never ends by itself,
+-- and PlaySoundAtLocation / PlaySound2D give nothing to stop. play_at / play_2d check each sound once: a looping one
+-- is played as a tracked component and cut after S.snd_loop_s. Every tracked component also gets a deadline
+-- (S.snd_max_s unless the caller gives one): SND.sweep (main loop) stops it then, whatever became of its scare.
+local SND = { list = {}, loops = {} }
+function SND.is_loop(cue)
+    local k = tostring(cue:GetAddress())
+    local v = SND.loops[k]
+    if v == nil then
+        v = false
+        pcall(function() if cue.bLooping == true then v = true end end)
+        pcall(function() local d = cue.Duration; if type(d) == "number" and d >= 9999 then v = true end end)
+        SND.loops[k] = v
+        if v then local n = "?"; pcall(function() n = cue:GetFullName() end); log("sounds: " .. n .. " loops: played as a one-shot it is cut after " .. S.snd_loop_s .. " s") end
+    end
+    return v
+end
+-- fade > 0: fade out first, then stop and destroy.
+function SND.cut(comp, fade)
+    if not valid(comp) then return end
+    if fade and fade > 0 then
+        pcall(function() comp:FadeOut(fade, 0) end)
+        after(fade + 0.05, function() SND.cut(comp) end)
+        return
+    end
+    pcall(function() comp:Stop() end)
+    if valid(comp) then pcall(function() comp:K2_DestroyComponent(comp) end) end
+end
+-- life (s): cut then (short fade); nil = only the sweep's deadline (S.snd_max_s).
+function SND.track(comp, tag, life, what)
+    if not valid(comp) then return nil end
+    local now = os.clock()
+    SND.list[#SND.list + 1] = { comp, tag, now + (life or S.snd_max_s), what or "?", now }
+    if life then after(life, function() SND.cut(comp, 0.25) end) end
+    return comp
+end
+function SND.spawn(cue, at, vol, tag, life, pitch)
+    local what = type(cue) == "string" and cue:match("([^/]+)$") or "sound"
+    if type(cue) == "string" then cue = asset(cue) end
+    if not valid(cue) then return nil end
+    local cam = camera()
+    local far = cam and dist(cam, at) > 1200
+    local comp = nil
+    pcall(function() comp = gps():SpawnSoundAtLocation(player(), cue, at, ROT0, S.volume * (vol or 1), pitch or 1, 0, asset(far and ATT_FAR or ATT_NEAR), nil, true) end)
+    return SND.track(comp, tag, life, what)
+end
+function SND.spawn2d(cue, vol, tag, life, what)
+    local comp = nil
+    pcall(function() comp = gps():SpawnSound2D(player(), cue, S.volume * (vol or 1), 1, 0, nil, false, true) end)
+    return SND.track(comp, tag, life, what or "2d sound")
+end
+-- tag nil = all. Logs how many were still playing.
+function SND.stop(why, tag)
+    local keep, n = {}, 0
+    for _, e in ipairs(SND.list) do
+        if tag and e[2] ~= tag then keep[#keep + 1] = e
+        elseif valid(e[1]) then n = n + 1; SND.cut(e[1]) end
+    end
+    SND.list = keep
+    log(string.format("sounds: %d stopped (%s)", n, why))
+end
+-- Main loop, every 0.5 s: forget finished components, stop any past its deadline (+0.5 s so its own cut goes first).
+function SND.sweep()
+    local now, keep = os.clock(), {}
+    for _, e in ipairs(SND.list) do
+        if valid(e[1]) then
+            if now >= e[3] + 0.5 then
+                log(string.format("sounds: watchdog stopped a %s sound still playing after %.0f s (%s)", tostring(e[2] or "?"), now - e[5], tostring(e[4])))
+                SND.cut(e[1])
+            else keep[#keep + 1] = e end
+        end
+    end
+    SND.list = keep
+end
+-- for the modules (more.lua, reactive.lua, tease.lua): their own components join the same list (main chunk is at
+-- Lua's 200-local limit, hence a global)
+HAUNT_TRACK = function(comp, tag, life) return SND.track(comp, tag, life, tag) end
+
 -- Play a sound at a world point the way the game's hallucinations do. Pitch and volume vary a little each time.
 local function play_at(path, at, vol, fixed)
     local cue = asset(path)
@@ -332,45 +432,25 @@ local function play_at(path, at, vol, fixed)
     if cam then d = dist(cam, at) end
     local v = S.volume * (vol or 1) * (fixed and 1 or rnd(0.85, 1.15))
     local pitch = fixed and 1 or rnd(0.92, 1.08)
+    if SND.is_loop(cue) then   -- 1.9.40: a looping sound would never end here
+        local comp = nil
+        pcall(function() comp = gps():SpawnSoundAtLocation(p, cue, at, ROT0, v, pitch, 0, asset(d > 1200 and ATT_FAR or ATT_NEAR), nil, true) end)
+        SND.track(comp, "loop", S.snd_loop_s, path:match("([^/]+)$"))
+        return true
+    end
     gps():PlaySoundAtLocation(p, cue, at, ROT0, v, pitch, 0, asset(d > 1200 and ATT_FAR or ATT_NEAR), nil, nil)
     return true
 end
 local function play_2d(path, vol)
     local cue = asset(path)
     if not cue then return false end
+    if SND.is_loop(cue) then SND.spawn2d(cue, vol, "loop", S.snd_loop_s, path:match("([^/]+)$")); return true end   -- 1.9.40
     gps():PlaySound2D(player(), cue, S.volume * (vol or 1), 1, 0, nil, nil, true)
     return true
 end
--- Sounds that keep playing (looping cues, followers) are listed here and stopped + destroyed when their scare ends,
--- on PANIC and on mod off. Never play a looping cue with play_at: PlaySoundAtLocation can't be stopped
--- (chase's zombie_idle_Cue has a SoundNodeLooping -> moans stuck in the room, 1.9.1).
 local FXF = {}   -- scare functions used once (by EFFECTS): fields, not main-chunk locals (Lua's 200 limit)
 -- 1.9.26 heat meter (heat.lua): "dist" / "len" factor for the current heat band, 1 without heat.lua or when quiet.
 function FXF.hk(w) local h = FXF.heat; if type(h) == "table" then return h.k(w) end return 1 end
-local SND = { list = {} }
-function SND.spawn(cue, at, vol, tag)
-    if type(cue) == "string" then cue = asset(cue) end
-    if not valid(cue) then return nil end
-    local cam = camera()
-    local far = cam and dist(cam, at) > 1200
-    local comp = gps():SpawnSoundAtLocation(player(), cue, at, ROT0, S.volume * (vol or 1), 1, 0, asset(far and ATT_FAR or ATT_NEAR), nil, true)
-    if valid(comp) then SND.list[#SND.list + 1] = { comp, tag }; return comp end
-end
--- tag nil = all. Logs how many were still playing.
-function SND.stop(why, tag)
-    local keep, n = {}, 0
-    for _, e in ipairs(SND.list) do
-        if tag and e[2] ~= tag then keep[#keep + 1] = e
-        elseif valid(e[1]) then
-            n = n + 1
-            pcall(function() e[1]:Stop() end)
-            if valid(e[1]) then pcall(function() e[1]:K2_DestroyComponent(e[1]) end) end
-        end
-    end
-    SND.list = keep
-    log(string.format("sounds: %d stopped (%s)", n, why))
-end
-
 -- name: sound kind (nil = random). dir: test direction (nil = random angle all round, random distance).
 FXF.sound = function(name, dir)
     name = name or SOUND_NAMES[math.random(#SOUND_NAMES)]
@@ -716,6 +796,37 @@ end
 local ITEMS = { "ghostprop_0", "mann1", "mann2" }
 local spawned = {}
 local last_item = nil
+-- 1.9.41 (user 2026-12-04: items placed behind the player could not be moved or used). Cause: they come from the game's
+-- spawnPropThroughGamemode (a real prop_C), then Haunt called StaticMesh:SetSimulatePhysics(false). prop_C.lookAt only
+-- answers for a prop that simulates physics or is frozen/sleeping (dumps objects/prop.txt), so the player could never
+-- look at, grab or use it. Now the game's own setPropProps(static=false, frozen=false, active=true, sleeping): a sleeping
+-- prop stands still like the game's placed props and wakes into a normal physics prop when grabbed (playerGrabbed_pre ->
+-- awakeUnfreeze -> init -> SetSimulatePhysics(true)) or bumped (hit). setIgnoreSave(true): mainGamemode.saveObjects
+-- skips it (never in the save) and mainPlayer "Add Object To Free Hotbar Slot" refuses it (can't be pocketed, where it
+-- would outlive its vanish timer). A field, not a main-chunk local (200-local limit).
+FXF.scare_prop = function(v, sleeping)
+    local how = "setPropProps"
+    if not pcall(function() v:setPropProps(false, false, true, sleeping and true or false) end) then
+        how = "SetSimulatePhysics"; pcall(function() v.StaticMesh:SetSimulatePhysics(not sleeping) end)
+    end
+    if not pcall(function() v:setIgnoreSave(true) end) then pcall(function() v.ignoreSav = true end) end
+    local nm, ig, sl = "?", nil, nil
+    pcall(function() nm = v.name:ToString() end)
+    pcall(function() ig = v.ignoreSav end); pcall(function() sl = v.sleep end)
+    log(string.format("scare item %s is a normal game prop now (%s): sleeping=%s until touched, ignoreSave=%s (not saved, not pocketable)",
+        tostring(nm), how, tostring(sl), tostring(ig)))
+end
+-- Is the player holding / carrying it with the game's grab (or, should the game ever allow it, in a hand)?
+FXF.prop_held = function(a)
+    local p = player()
+    if not p then return false end
+    local adr = a:GetAddress()
+    for _, k in ipairs({ "grabbing_actor", "holdingActor_main", "holdingActor_offHand" }) do
+        local ok, h = pcall(function() return p[k] end)
+        if ok and valid(h) and h:GetAddress() == adr then return true, k end
+    end
+    return false
+end
 -- A placed item vanishes again after a random 5-60 min (menu), the way the game removes props: K2_DestroyActor.
 -- Not while the player holds it (checked again a minute later).
 -- shortcut: the timer lives only in this game session; an item saved and loaded again stays. Track it in a file if that matters.
@@ -723,10 +834,15 @@ local function vanish_later(a)
     if S.items_gone_max <= 0 then return end
     local lo, hi = math.min(S.items_gone_min, S.items_gone_max), math.max(S.items_gone_min, S.items_gone_max)
     local mins = rnd(lo, hi)
+    local told = false
     local function go()
         if not valid(a) then return end
-        local ok, h = pcall(function() return player().grabbing_actor end)
-        if ok and valid(h) and h:GetAddress() == a:GetAddress() then after(60, go); return end
+        -- 1.9.41: never pulled out of the player's hands: wait (every 5 s) until they let go, then vanish
+        local held, how = FXF.prop_held(a)
+        if held then
+            if not told then told = true; log("a placed item's time is up but the player is carrying it (" .. how .. "): it vanishes once let go") end
+            after(5, go); return
+        end
         -- a mannequin's ReceiveDestroyed adds 0.1 to gamemode.mannDest (the game's own mannequin event): put it back
         local g = gamemode()
         local before = g and g.mannDest
@@ -736,8 +852,8 @@ local function vanish_later(a)
     end
     after(mins * 60, go)
 end
--- Player-sized items stand upright on the floor under `to`, turned to face_at, physics off so they don't topple
--- (like scare 34's mannequin). Floor = first hit tracing down from 0.5 m above `to`.
+-- Player-sized items stand upright on the floor under `to`, turned to face_at, as the game's sleeping props: still
+-- until the player grabs or bumps them, then normal physics props (1.9.41). Floor = first hit tracing down from 0.5 m above `to`.
 local function stand_item(item, to, face_at)
     local hit, C = {}, { R = 0, G = 0, B = 0, A = 0 }
     local ok, blk = pcall(function()
@@ -750,7 +866,7 @@ local function stand_item(item, to, face_at)
     local n = 0
     for _, v in pairs(out) do
         if valid(v) then
-            pcall(function() v.StaticMesh:SetSimulatePhysics(false) end)
+            FXF.scare_prop(v, true)   -- 1.9.41: was SetSimulatePhysics(false) = could not be grabbed or used
             spawned[#spawned + 1] = v; vanish_later(v); n = n + 1
         end
     end
@@ -1477,8 +1593,12 @@ local function big_start(name)
     if big then return false, big .. " is still running" end
     if hunt_busy then return false, "a hunt is already running" end
     if lights_busy then return false, "lights are busy" end
-    big = name; big_token = {}
+    big = name; big_token = {}; FXF.big_t0 = os.clock()
     return true
+end
+-- 1.9.40: a big scare whose tick died (error) would stay "running" with its sounds; ended after S.snd_max_s.
+FXF.big_watch = function()
+    if big and FXF.big_t0 and os.clock() - FXF.big_t0 > S.snd_max_s then big_end(string.format("watchdog: still running after %d s", S.snd_max_s)) end
 end
 -- run fn after sec only while the same big scare is still running
 local function big_after(sec, fn)
@@ -1734,6 +1854,7 @@ end
 -- While out of view for 0.8 s it jumps 2-3 m closer, turned to the player, with a scrape. When it's right behind
 -- and the player turns: sting, gone. prop_mannequin's destroy adds 0.1 to gamemode.mannDest; Haunt puts it back.
 local function mann_kill(a)
+    if FXF.prop_held(a) then pcall(function() player():dropGrabObject() end) end   -- 1.9.41: let go first (game's own drop)
     local g = gamemode()
     local before = g and g.mannDest
     a:K2_DestroyActor()
@@ -1751,7 +1872,8 @@ fx_mannequin = function(fixed)
     local m
     for _, v in pairs(out) do if valid(v) then m = v end end
     if not m then big_end("spawn failed"); return false, "mannequin spawn failed" end
-    pcall(function() m.StaticMesh:SetSimulatePhysics(false) end)
+    pcall(function() m.StaticMesh:SetSimulatePhysics(false) end)   -- frozen while it jumps (gone when the scare ends)
+    pcall(function() m:setIgnoreSave(true) end)   -- 1.9.41: a save during the scare must not keep it
     big_actors[#big_actors + 1] = { a = m, kill = mann_kill }
     local unseen, t, jumps, final = 0, 0, 0, false
     local function tick()
@@ -1783,7 +1905,7 @@ fx_mannequin = function(fixed)
                 if not blocked_line or final then
                     pcall(function() m:K2_SetActorLocationAndRotation(to, { Pitch = 0, Yaw = face_yaw(to, c), Roll = 0 }, false, {}, true) end)
                     jumps = jumps + 1
-                    play_at(SCRAPE, to, 1.4)
+                    SND.spawn(SCRAPE, to, 1.4, "big", S.snd_loop_s, rnd(0.92, 1.08))   -- 1.9.40: concrete_scrape loops (bLooping): was stuck
                 end
             end
         else unseen = 0 end
@@ -1834,7 +1956,7 @@ fx_ceiling = function(fixed)
         local drop = around(c, y, 80, 0); drop.Z = math.max(z - 200, feet_z() + 20)   -- player-sized items: whole body below the ceiling
         local out = {}
         pcall(function() g:spawnPropThroughGamemode(FName(ITEMS[math.random(#ITEMS)]), { Rotation = yaw_quat(rnd(0, 360)), Translation = drop, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out) end)
-        for _, v in pairs(out) do if valid(v) then spawned[#spawned + 1] = v; vanish_later(v) end end
+        for _, v in pairs(out) do if valid(v) then FXF.scare_prop(v, false); spawned[#spawned + 1] = v; vanish_later(v) end end   -- 1.9.41: not saved
         big = nil
         log("ceiling: metal broke above the player, item dropped")
     end)
@@ -2098,7 +2220,7 @@ function fx_atv_engine(fixed)
     end
     local comp = gps():SpawnSoundAtLocation(player(), snd, behind(), ROT0, S.volume * 0.45, rnd(0.85, 0.95), 0, asset(ATT_FAR), nil, true)
     if not valid(comp) then return false, "could not start the sound" end
-    SND.list[#SND.list + 1] = { comp, "atv" }   -- PANIC / mod off stop it too
+    SND.track(comp, "atv", 30, "ATV engine")   -- PANIC / mod off / sweep stop it too (follow() ends it by 25 s)
     local t0 = os.clock()
     local function follow()
         if not valid(comp) then return end
@@ -2364,6 +2486,21 @@ do
     else print("[Haunt] nightfall.lua not loaded: " .. tostring(m) .. "\n") end
 end
 
+-- 1.9.38 FNAF scares (fnaf.lua, loaded early as HAUNT_FNAF): its scares join EFFECTS here. FXF.fnaf = module or nil.
+-- If it did not load or start, its scares stay in the list but refuse (write_status and F7 need an EFFECTS entry).
+do
+    if HAUNT_FNAF then
+        local ok2, e2 = pcall(HAUNT_FNAF.init, { S = S, log = log, after = after, valid = valid, asset = asset, camera = camera,
+            dist = dist, loc = loc, trace = trace, play_at = play_at, blocked = blocked, player = player, gps = gps,
+            email = function(topic, text, from) return fx_email(topic, text, from) end,
+            bang = function(fixed) return FXF.bang(fixed) end, flicker = function() return FXF.flicker() end }, EFFECTS)
+        if ok2 then FXF.fnaf = HAUNT_FNAF else log("fnaf.lua init failed: " .. tostring(e2)) end
+    end
+    for _, n in ipairs(SCARE_ORDER) do
+        if not EFFECTS[n] then EFFECTS[n] = { cost = 0, cd = 0, run = function() return false, "not usable now: fnaf.lua did not start (see haunt.log)" end } end
+    end
+end
+
 -------------------------------------------------------------------------------- scares 44-46 (1.9.6, the user's picks)
 -- Kept in EFFECTS only (no new main-chunk locals: Lua's 200 limit). e.stop(why, forget) runs on PANIC / mod off and
 -- (forget = true) on a level change.
@@ -2434,16 +2571,36 @@ end }
 -- once, rooted (RF_MarkAsRootSet | RF_Transient), so garbage collection can never free it while it is pushed.
 local QCLS = { "/Game/audio/classes/cl_ambient.cl_ambient", "/Game/audio/classes/cl_rain.cl_rain", "/Game/audio/classes/cl_music_amb.cl_music_amb" }
 local Q = { on = false, gen = 0, mix = nil }
+-- 1.9.39: the 1.9.6 call passed the name as FName("HauntQuietMix"); a friend's game refused it ("could not make
+-- Haunt's sound mix", error swallowed). Now the call shape BPML_GenericFunctions uses in this game is tried first
+-- (name 0 = auto name, outer GameInstance or /Engine/Transient), each failure is logged with UE4SS's error text,
+-- and the mix is rooted through the internal RootSet flag (1 << 30) as well as RF_MarkAsRootSet.
 local function quiet_mix()
     if valid(Q.mix) then return Q.mix end
     local m = StaticFindObject("/Engine/Transient.HauntQuietMix")
-    if not valid(m) then
-        pcall(function()
-            m = StaticConstructObject(StaticFindObject("/Script/Engine.SoundMix"), StaticFindObject("/Engine/Transient"), FName("HauntQuietMix"), 0xC0)
-        end)
+    if valid(m) then Q.mix = m; return m end
+    local cls = StaticFindObject("/Script/Engine.SoundMix")
+    if not valid(cls) then log("dead quiet: the engine's SoundMix class was not found"); return nil end
+    local outers = {}
+    local tp = StaticFindObject("/Engine/Transient"); if valid(tp) then outers[#outers + 1] = { tp, "/Engine/Transient" } end
+    local gi = FindFirstOf("GameInstance"); if valid(gi) then outers[#outers + 1] = { gi, "GameInstance" } end
+    local tries = {}
+    for _, o in ipairs(outers) do
+        tries[#tries + 1] = { o[2] .. ", auto name", function() return StaticConstructObject(cls, o[1], 0, 0xC0, 0x40000000, false, false, nil, nil, nil) end }
     end
-    if valid(m) then Q.mix = m end
-    return Q.mix
+    if outers[1] then tries[#tries + 1] = { outers[1][2] .. ", named", function() return StaticConstructObject(cls, outers[1][1], FName("HauntQuietMix"), 0xC0) end } end
+    local errs = {}
+    for _, t in ipairs(tries) do
+        local ok, r = pcall(t[2])
+        if ok and valid(r) then
+            Q.mix = r
+            log("dead quiet: made Haunt's sound mix (" .. t[1] .. ")" .. (#errs > 0 and ("; earlier tries failed: " .. table.concat(errs, " | ")) or ""))
+            return r
+        end
+        errs[#errs + 1] = t[1] .. ": " .. (ok and "no object" or tostring(r)):gsub("%s+", " "):sub(1, 160)
+    end
+    log("dead quiet: could not make Haunt's sound mix: " .. (#errs > 0 and table.concat(errs, " | ") or "no outer object found"))
+    return nil
 end
 local function quiet_off(why, forget)
     Q.gen = Q.gen + 1
@@ -2829,6 +2986,7 @@ local TESTS = {
 
 if FXF.tease then for _, t in ipairs(FXF.tease.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.29 tease test buttons
 if FXF.nightfall then for _, t in ipairs(FXF.nightfall.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.34 nightfall test buttons
+if FXF.fnaf then for _, t in ipairs(FXF.fnaf.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.38 FNAF test buttons
 
 -- Stress test (crash audit 1.9.1): test scares back to back, 1 s apart once the one before is done (big scares and
 -- hunts finish first, at most 120 s each). PANIC stops it. Results go to haunt.log as "stress k/n: ...".
@@ -2849,7 +3007,7 @@ function stress(what, times)
     status = "stress test running"
     local function nxt()
         if gen ~= stress_gen then return end
-        local busy = hunt_busy or stalker_busy or big_running() or lights_busy or (INTERF and INTERF.busy()) or (MORE and MORE.busy())
+        local busy = hunt_busy or stalker_busy or big_running() or lights_busy or (INTERF and INTERF.busy()) or (MORE and MORE.busy()) or (FXF.fnaf and FXF.fnaf.busy())
         if busy and waited < 120 then waited = waited + 1; after(1, nxt); return end
         waited = 0
         i = i + 1
@@ -3016,6 +3174,7 @@ local function write_status()
     if MORE then pcall(MORE.status, f) end
     if FXF.tease then pcall(FXF.tease.status, f) end   -- 1.9.29 tease prices, armed themes
     if FXF.nightfall then pcall(FXF.nightfall.status, f) end   -- 1.9.34 nightfall=idle|fall|hold|rise
+    if FXF.fnaf then pcall(FXF.fnaf.status, f) end   -- 1.9.38 FNAF scares
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
         local who = h.payers and "a pot" or h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from:gsub("^discord:", "")
@@ -3046,11 +3205,11 @@ local FM = { open = false, widget = nil, stack = nil, pages = nil }
 -- switches under Debug [SPOILERS], reopen on the last page, no confirm step). Unknown keys from a new module land on Debug > Scare tuning > Other, never lost.
 function FM.page_of(d)
     local k = d.key
-    if d.scare then return d.scare <= 20 and "sc_a" or d.scare <= 40 and "sc_b" or "sc_c" end
+    if d.scare then return d.scare <= 20 and "sc_a" or d.scare <= 40 and "sc_b" or d.scare <= 60 and "sc_c" or "sc_e" end
     if k:find("^fx_") then return "sc_d" end
     local MAIN = { enabled = 1, random = 1, random_min = 1, surprise = 1, menu_rows = 1,
         per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, react_on = 1, tease_on = 1, update_notice = 1 }
-    local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, remote_volume = 1, mute_discord = 1 }
+    local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, snd_loop_s = 1, snd_max_s = 1, remote_volume = 1, mute_discord = 1 }
     local BUDGET = { budget_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1 }
     local DISCORD = { allow_discord = 1, voice_seconds = 1, panic_refund = 1 }
     local FRIENDS = { streak_on = 1, streak_pts = 1, pair_on = 1, pair_s = 1, pair_pts = 1,
@@ -3067,6 +3226,7 @@ function FM.page_of(d)
     elseif k:find("^caught_") or k == "safe_heat" then return "c_caught"
     elseif k:find("^tease_") then return "t_tease"
     elseif k:find("^nightfall") then return "t_night"
+    elseif k:find("^fn_") then return "t_fnaf"   -- 1.9.38 FNAF scares
     elseif k:find("^figure_") or k:find("^items_gone_") or k == "spawn_max" or k == "email_from" or k == "reveal_light"
         or k:find("^dontmove_") or k:find("^fakesafe_") then return "t_details" end
     return "t_other"
@@ -3161,6 +3321,7 @@ FM.BOT_NAME = {
     payoff_insanity = "Payoff (insanity): footsteps walk up behind them",
     spook_insanity = "Tease + payoff (insanity): a hallucination sound, later footsteps walk up behind them",
 }
+if HAUNT_FNAF then for k, v in pairs(HAUNT_FNAF.BOT_NAME) do FM.BOT_NAME[k] = v end end   -- 1.9.38
 -- Test pages by Spook Points price (user 2026-12-04). Price = the live EFFECTS[fx].cost (the same number
 -- haunt_status.txt gives HauntBot; tease prices follow tease_cost), so the pages are filled again on every F7 open.
 FM.COST_PAGES = { { 1, 1, "1 point" }, { 2, 2, "2 points" }, { 3, 3, "3 points" }, { 4, 5, "4-5 points" },
@@ -3218,6 +3379,7 @@ function FM.build()
     page("sc_a", "Scares 1-20 on/off", true)
     page("sc_b", "Scares 21-40 on/off", true)
     page("sc_c", "Scares 41-60 on/off", true)
+    page("sc_e", "Scares 61-81 on/off", true)
     page("sc_d", "Other scares on/off", true)
     page("cons", "Heat and consequences", true)
     page("c_heat", "Heat meter", true)
@@ -3231,6 +3393,7 @@ function FM.build()
     page("t_react", "Reactive scares", true)
     page("t_tease", "Teases", true)
     page("t_night", "Nightfall", true)
+    page("t_fnaf", "FNAF scares", true)
     page("t_other", "Other", true)
     -- top page: PANIC first, then the three categories
     add("top", { panic = true, label = "PANIC: stop and turn everything off" })
@@ -3244,9 +3407,9 @@ function FM.build()
     link("debug", "scares", "Scares on/off")
     link("debug", "cons", "Heat and consequences")
     link("debug", "tune", "Scare tuning")
-    for _, id in ipairs({ "sc_a", "sc_b", "sc_c", "sc_d" }) do link("scares", id, P[id].title) end
+    for _, id in ipairs({ "sc_a", "sc_b", "sc_c", "sc_e", "sc_d" }) do link("scares", id, P[id].title) end
     for _, id in ipairs({ "c_heat", "c_stakes", "c_house", "c_caught" }) do link("cons", id, P[id].title) end
-    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_other" }) do link("tune", id, P[id].title) end
+    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_fnaf", "t_other" }) do link("tune", id, P[id].title) end
     for _, d in ipairs(DEFS) do add(FM.page_of(d), { def = d }) end
     add("debug", { stress = "all", label = "Stress test: every scare once, one by one" })
     add("debug", { stress = "big", label = "Stress test: scares 29-38 twice" })
@@ -3488,7 +3651,10 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             if FXF.stakes then pcall(FXF.stakes.tick) end   -- 1.9.28 taken item: found / back / after a load
             if ticks % 4 == 0 then pcall(BON.tick) end
             if FXF.tease then pcall(FXF.tease.tick) end   -- 1.9.29 pending tease payoffs
+            if FXF.fnaf then pcall(FXF.fnaf.tick) end   -- 1.9.38 FNAF scares
             sleep_check()
+            pcall(SND.sweep)   -- 1.9.40 sound watchdog
+            if FXF.big_watch then pcall(FXF.big_watch) end
             if FXF.notices[1] then pcall(FXF.notice_tick) end   -- update alert popup, once the player is in
             -- take the inbox by renaming it first, so a line the companion or VR menu appends meanwhile is never lost
             local work = INBOX .. ".work"

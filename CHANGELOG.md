@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.9.41
+- **Fixed: items a scare puts behind you could not be moved or used** (your report, 2026-12-04). Scares 4 (item
+  behind you), 28 (door side) and 35 (in the ceiling) now place normal game props: they stand still until you grab or
+  bump them, then they move, carry and fall like any prop. They still vanish after their time (F7 > Items vanish after);
+  if you are carrying one when its time is up, it waits until you let go. They are never written into your save and
+  can't be pocketed into the inventory, so nothing is left behind after a save or reload. Scare 34's mannequin stays
+  frozen while it hunts you (it jumps), but is never saved either.
+
+## 1.9.40
+- **Fixed: the mannequin's scrape (scare 34) could stay stuck playing where it stood** (a friend's report, 2026-12-04).
+  That game sound loops forever, and Haunt played it in a way that can't be stopped. Each scrape now stops after
+  about a second, and the scare's end, PANIC and turning the mod off stop it too.
+- **Safety net for every scare's sounds** (docs/SOUND-AUDIT.md): any looping game sound a scare plays is cut after
+  1.2 s; every sound Haunt can stop is on one list that PANIC and mod off stop; a watchdog stops anything still
+  playing after 5 minutes, and ends a big scare that got stuck. Settings: F7 > Audio > "Looping sound cut after (s)",
+  "Any scare sound stops after (s)".
+
+## 1.9.39
+- **Fixed: scare 45 could refuse with "could not make Haunt's sound mix"** (a friend's game, 2026-12-04). The way
+  Haunt created its own sound mix was refused by UE4SS; it now uses the same call another installed mod uses in this
+  game, tries a second place if the first fails, and writes UE4SS's own error text to haunt.log if it still can't.
+  The refund was already right (no Spook Points used).
+
+## 1.9.38
+- **Two new scares, 61 and 62** (Discord: `/scare`, the panel and `/spook` list them with their prices: 2 and 3
+  points). What they do is in `docs/SCARES.md` (spoilers). They are the first of a new set (module `fnaf.lua`).
+- F7 menu: Debug [SPOILERS] > Scares on/off > "Scares 61-81 on/off", Debug > Scare tuning > "FNAF scares"; their
+  test buttons are on the Tests pages by price.
+- Needs HauntBot 1.9.38 for the new scares to show in Discord.
+
 ## 1.9.37
 - **Fixed: a friend had two wallets.** Scares from a friend's Player board paid from a separate board wallet, while
   /spook and /haunt-status used their Discord wallet, so a board scare didn't show in Discord (free scare still

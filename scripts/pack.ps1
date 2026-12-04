@@ -23,6 +23,7 @@ Copy-Item (Join-Path $root 'mod\Scripts\nightfall.lua') (Join-Path $pkg 'mod\Scr
 Copy-Item (Join-Path $root 'mod\Scripts\heat.lua') (Join-Path $pkg 'mod\Scripts\heat.lua')
 Copy-Item (Join-Path $root 'mod\Scripts\caught.lua') (Join-Path $pkg 'mod\Scripts\caught.lua')
 Copy-Item (Join-Path $root 'mod\Scripts\stakes.lua') (Join-Path $pkg 'mod\Scripts\stakes.lua')
+Copy-Item (Join-Path $root 'mod\Scripts\fnaf.lua') (Join-Path $pkg 'mod\Scripts\fnaf.lua')
 New-Item -ItemType Directory -Force (Join-Path $pkg 'mod\assets') | Out-Null
 Copy-Item (Join-Path $root 'mod\assets\*.png') (Join-Path $pkg 'mod\assets')
 Copy-Item (Join-Path $root 'mod\enabled.txt') (Join-Path $pkg 'mod\enabled.txt')

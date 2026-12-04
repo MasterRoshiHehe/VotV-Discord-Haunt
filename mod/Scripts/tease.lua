@@ -308,6 +308,7 @@ T.atv = function(fixed)
     if not H.valid(comp) then return false, "could not start the engine sound" end
     V.comps[#V.comps + 1] = comp
     local len = fixed and 5 or rnd(4, 7)
+    if HAUNT_TRACK then HAUNT_TRACK(comp, "tease", len + 3) end   -- 1.9.40: also on main's list (PANIC / watchdog)
     pcall(function() comp:FadeIn(1.0, 1.0, 0) end)
     H.after(len, function() if H.valid(comp) then pcall(function() comp:FadeOut(1.5, 0) end) end end)
     H.after(len + 1.7, function()   -- always (also after a stop: then already gone)

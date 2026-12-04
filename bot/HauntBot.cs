@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.37";
+    internal const string Version = "1.9.39";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -84,6 +84,7 @@ static class HauntBot
         new[] { "long_night", "POOL: The Long Night (about 5 min, ends with a HUNT)" }, new[] { "lurker_finale", "POOL: Lurker Finale (it comes for them)" },
         new[] { "nightfall", "POOL: Nightfall (the day turns to night for a while)" }, new[] { "nightfall_lights", "POOL: Lights out + nightfall" },
         new[] { "blackout", "POOL: Blackout (base power breaks down + nightfall)" },
+        new[] { "clatter", "Kitchen clatter (stops when they look)" }, new[] { "cut_off", "Cut-off message (3 emails, the last one stops)" },   // 1.9.38 FNAF batch 1
         new[] { "random", "Random scare" },
     };
     // Prices (Spook Points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -97,7 +98,7 @@ static class HauntBot
         { "spawn", 2 }, { "sting", 2 }, { "switch", 2 }, { "throw", 2 }, { "tip", 2 }, { "voice", 2 },
         { "water", 2 }, { "figure", 3 }, { "ghost", 3 }, { "power", 3 }, { "stalker", 3 }, { "doorside", 4 },
         { "lights_out", 4 }, { "cupboards", 5 }, { "false_hunt", 5 }, { "presence", 5 }, { "ceiling", 6 }, { "dont_look", 6 },
-        { "mannequin", 7 }, { "storm", 13 }, { "long_night", 18 }, { "lurker_finale", 16 }, { "nightfall", 15 }, { "nightfall_lights", 18 }, { "blackout", 20 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 1 }, { "rearrange", 2 }, { "quiet", 2 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 2 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 5 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
+        { "mannequin", 7 }, { "storm", 13 }, { "long_night", 18 }, { "lurker_finale", 16 }, { "nightfall", 15 }, { "nightfall_lights", 18 }, { "blackout", 20 }, { "clatter", 2 }, { "cut_off", 3 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 1 }, { "rearrange", 2 }, { "quiet", 2 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 2 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 5 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
         { "chase", 9 }, { "lockdown", 15 } };
 
     static Dictionary<string, int> Prices()
