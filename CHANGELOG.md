@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.52
+- **HauntBot: no spoilers in its window.** With "No spoilers" ticked (on by default, top of the HauntBot window),
+  the log no longer shows which friend scared you, when, or that a scare is waiting. Start, connection and error
+  lines still show. The full detail is written to `hauntbot.log` only; untick the box to see it in the window again.
+- Mod unchanged apart from the version number (mod and HauntBot share one version).
+
 ## 1.9.51
 - **Four new scares, 89-92** (Discord: 14 and 11 points as pool-only /haunt-pot spooks, then 5 and 2). 91 and 92 are
   lighter versions of 89 and 90. 90 and 92 need a Kerfur near the player. Details in `docs/SCARES.md` (spoilers).

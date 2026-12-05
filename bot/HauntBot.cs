@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.51";
+    internal const string Version = "1.9.52";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -297,7 +297,7 @@ static class HauntBot
 
     public static event Action<string> LogLine;      // the window shows these
     public static event Action<string> StateChanged;
-    public static bool HideNames = true;              // surprise: the window log doesn't say which scare a friend sent
+    public static bool HideNames = true;              // 1.9.52 surprise / no spoilers: friends' scare activity (who, what, when, queued) stays out of the window, full detail only in hauntbot.log
     public static string BotName = null;
     public static string BotId = null;
     public static bool HasToken { get { return token != ""; } }
@@ -310,6 +310,14 @@ static class HauntBot
     {
         string line = DateTime.Now.ToString("HH:mm:ss ") + s;
         var h = LogLine; if (h != null) try { h(line); } catch { }
+        try { lock (fileLock) File.AppendAllText(LogFile, line + Environment.NewLine); } catch { }
+    }
+
+    // 1.9.52: friends' scare activity. Full detail always goes to hauntbot.log; the window shows it only with Surprise off.
+    internal static void LogSpoiler(string s)
+    {
+        string line = DateTime.Now.ToString("HH:mm:ss ") + s;
+        if (!HideNames) { var h = LogLine; if (h != null) try { h(line); } catch { } }
         try { lock (fileLock) File.AppendAllText(LogFile, line + Environment.NewLine); } catch { }
     }
 
@@ -1055,8 +1063,7 @@ static class HauntBot
         string answer = null;
         for (int i = 0; i < 16 && answer == null; i++) { Thread.Sleep(250); answer = FindResult(rid); }
         string text = answer ?? "Sent, but the game did not answer yet (loading or a long pause?).";
-        Log(HideNames ? from + " sent you a scare from the player board: " + (text.StartsWith("Done") ? "it happened." : "it did not happen (" + text + ")")
-                      : from + " -> " + line.Split(' ')[0] + " (player board): " + text);
+        LogSpoiler(from + " -> " + line.Split(' ')[0] + " (player board): " + text);
         return text;
     }
 
@@ -1143,7 +1150,7 @@ static class HauntBot
             { "content", RitualText(r, need) }, { "components", RitualButton(r) }, { "flags", 4096 }, { "allowed_mentions", new Dictionary<string, object> { { "parse", new object[0] } } } } } }));
         if (!acked) return;   // another copy took it
         lock (rituals) rituals[r.Rid] = r;
-        Log(uname + " started a ritual.");
+        LogSpoiler(uname + " started a ritual.");
         new Thread(() =>
         {
             Thread.Sleep(RitualSeconds * 1000);
@@ -1155,7 +1162,7 @@ static class HauntBot
             {
                 ritualFailUntil = DateTime.UtcNow.AddMinutes(5);
                 text = "\U0001F56F️ The ritual failed: only " + n + " of " + need + " joined. Next try in 5 min.";
-                Log("The ritual failed (" + n + " of " + need + ").");
+                LogSpoiler("The ritual failed (" + n + " of " + need + ").");
             }
             else
             {
@@ -1168,7 +1175,7 @@ static class HauntBot
                      : answer.StartsWith("Done") ? "\U0001F56F️ The ritual worked (" + n + " joined). Something big is coming."
                      : answer.StartsWith("Waiting") ? "\U0001F56F️ The ritual worked (" + n + " joined). It strikes as soon as the player is awake and playing."
                      : "\U0001F56F️ The ritual was heard, but nothing could happen: " + answer.Replace("Did not happen: ", "");
-                Log(HideNames ? "A ritual of " + n + " friends: " + (answer != null && answer.StartsWith("Done") ? "it happened." : "it did not happen.") : "Ritual of " + n + ": " + (answer ?? "no answer"));
+                LogSpoiler("Ritual of " + n + ": " + (answer ?? "no answer"));
             }
             try { Http("PATCH", Api + "/webhooks/" + appId + "/" + r.Tok + "/messages/@original", Json.Serialize(new Dictionary<string, object> { { "content", text }, { "components", new object[0] } }), false); }
             catch (Exception e) { Log("Could not update the ritual message: " + e.Message); }
@@ -1939,7 +1946,7 @@ static class HauntBot
                 int n = CancelFor(uid);
                 if (n == 0 && PlayerName != "") TryCallback(id, tok, "{\"type\":4,\"data\":{\"flags\":64,\"content\":\"You have no scares waiting.\"}}");   // only one copy says so
                 else Reply(id, tok, n == 0 ? "You have no scares waiting." : "Cancelled " + n + " waiting scare" + (n == 1 ? "" : "s") + ".", true);
-                if (n > 0) Log(uname + " cancelled " + n + " waiting scare" + (n == 1 ? "" : "s") + ".");
+                if (n > 0) LogSpoiler(uname + " cancelled " + n + " waiting scare" + (n == 1 ? "" : "s") + ".");
                 return;
             }
             else if (name == "haunt-status") { Reply(id, tok, StatusText("u" + uid), true); return; }
@@ -1960,7 +1967,7 @@ static class HauntBot
             {
                 if (!admin) { Fail(id, tok, "Only server admins can post the panel.", "everyone"); return; }
                 PostPanel(id, tok, target);
-                Log(uname + " posted the scare panel.");
+                LogSpoiler(uname + " posted the scare panel.");
                 return;
             }
             else if (name == "haunt-panic")
@@ -2005,7 +2012,7 @@ static class HauntBot
         {
             Enqueue(new Waiting { Uid = uid, Name = uname, Scare = scare, Tok = tok, Due = DateTime.UtcNow.AddSeconds(delay) });
             Reply(id, tok, "Waiting: it happens in " + Span(delay) + ". Spook Points are checked when it happens. /haunt-cancel cancels it.", true);
-            Log(HideNames ? uname + " set up a scare for later." : uname + " -> " + scare.Split(' ')[0] + " in " + Span(delay) + ".");
+            LogSpoiler(uname + " -> " + scare.Split(' ')[0] + " in " + Span(delay) + ".");
             return;
         }
         long age;
@@ -2017,7 +2024,7 @@ static class HauntBot
         // the same player (e.g. started twice) already took it; firing too would run the scare twice.
         if (!acked && !(target != null && target.Equals("everyone", StringComparison.OrdinalIgnoreCase)))
         {
-            Log("Another HauntBot for this player already took " + uname + "'s scare; this copy skips it. Is HauntBot running twice?");
+            Log(HideNames ? "Another HauntBot for this player already took a friend's request; this copy skips it. Is HauntBot running twice?" : "Another HauntBot for this player already took " + uname + "'s scare; this copy skips it. Is HauntBot running twice?");
             return;
         }
         FireScare(scare, uname, tok, false, !acked, uid);
@@ -2039,8 +2046,7 @@ static class HauntBot
             text = answer ?? "Sent, but the game did not answer yet (loading or a long pause?).";
         }
         Answer(tok, (waited ? "Your waiting scare: " : "") + text, followup);
-        Log(HideNames ? uname + " sent you a scare: " + (text.StartsWith("Done") ? "it happened." : "it did not happen (" + text + ")")
-                      : uname + " -> " + scare.Split(' ')[0] + ": " + text);
+        LogSpoiler(uname + " -> " + scare.Split(' ')[0] + ": " + text);
     }
 
     static void Answer(string tok, string text, bool followup)
@@ -2127,7 +2133,7 @@ static class HauntBot
         lock (queue) { gone = queue.ToList(); queue.Clear(); }
         if (gone.Count == 0) return;
         QueueEvent();
-        Log(why + ": " + gone.Count + " waiting scare" + (gone.Count == 1 ? "" : "s") + " cancelled.");
+        LogSpoiler(why + ": " + gone.Count + " waiting scare" + (gone.Count == 1 ? "" : "s") + " cancelled.");
         foreach (var w in gone) { var t = w.Tok; ThreadPool.QueueUserWorkItem(_ => Answer(t, "Your waiting scare was cancelled (" + why + ").", true)); }
     }
 
@@ -2230,7 +2236,7 @@ static class HauntBot
         string who = "discord:" + Safe(UserName(gid, uid)) + "#" + uid;
         double[] at;
         string text = RequestScare("soundboard", who, out at);
-        Log(who + " soundboard " + sid + " -> " + text);
+        LogSpoiler(who + " soundboard " + sid + " -> " + text);
         if (at == null) return false;
         Player.Play(file, at, vol, 30, mute ? new Action(DiscordMute.Release) : null);
         return true;
@@ -2270,12 +2276,12 @@ static class HauntBot
         if (size > maxClipMb * 1024L * 1024L) { Reply(id, tok, "That clip is too big (max " + maxClipMb + " MB).", true); return; }
         bool acked = TryCallback(id, tok, "{\"type\":5,\"data\":{\"flags\":64}}");
         string file = Download(Str(att, "url"), "voice_" + Str(att, "id"), maxClipMb);
-        if (file == null) { Answer(tok, "Could not download the clip.", !acked); Log(uname + " -> voice clip: could not download it."); return; }
+        if (file == null) { Answer(tok, "Could not download the clip.", !acked); LogSpoiler(uname + " -> voice clip: could not download it."); return; }
         if (delay > 0)
         {
             Enqueue(new Waiting { Uid = uid, Name = uname, Scare = "voice", File = file, Tok = tok, Due = DateTime.UtcNow.AddSeconds(delay) });
             Answer(tok, "Waiting: your clip plays in " + Span(delay) + ". Spook Points are checked when it plays. /haunt-cancel cancels it.", !acked);
-            Log(HideNames ? uname + " set up a voice clip for later." : uname + " -> voice clip in " + Span(delay) + ".");
+            LogSpoiler(uname + " -> voice clip in " + Span(delay) + ".");
             return;
         }
         FireVoice(file, uname, tok, false, !acked, uid);
@@ -2296,7 +2302,7 @@ static class HauntBot
             Player.Play(file, at, 1, secs, null);
         }
         Answer(tok, (waited ? "Your waiting clip: " : "") + text, followup);
-        Log(uname + " -> voice clip: " + text);
+        LogSpoiler(uname + " -> voice clip: " + text);
     }
 
     // Asks the game mod (budget, cooldowns, switches); returns the reply text, and the spot when it said yes.
@@ -3260,8 +3266,9 @@ class HauntForm : Form
         chkMute = new CheckBox { Text = "Mute Discord on this PC while a friend's soundboard sound plays in the game", Left = 10, Top = 58, Width = 530, ForeColor = CText, BackColor = Color.Transparent };
         chkMute.CheckedChanged += (s, e) => { if (!settingChecks) try { HauntBot.SetGameSetting("mute_discord", chkMute.Checked ? "1" : "0"); HauntBot.Log("Mute Discord during soundboard: " + (chkMute.Checked ? "on" : "off") + "."); } catch (Exception x) { HauntBot.Log("Could not change the setting: " + x.Message); } };
         p3.Controls.Add(chkMute);
-        chkHide = new CheckBox { Text = "Surprise: don't show which scare a friend sent in the log below", Left = 10, Top = 84, Width = 420, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.HideNames };
-        chkHide.CheckedChanged += (s, e) => { HauntBot.HideNames = chkHide.Checked; try { HauntBot.SaveConfig(); } catch { } };
+        chkHide = new CheckBox { Text = "No spoilers: hide friends' scares (who, what, when) from the log below", Left = 10, Top = 84, Width = 530, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.HideNames };
+        chkHide.CheckedChanged += (s, e) => { HauntBot.HideNames = chkHide.Checked; try { HauntBot.SaveConfig(); } catch { }
+            HauntBot.Log(chkHide.Checked ? "No spoilers on: friends' scares are not shown here (full detail only in hauntbot.log)." : "No spoilers off: friends' scares show here with names and times."); };
         p3.Controls.Add(chkHide);
         var panic = B(p3, "PANIC", 440, 80, 96, Eye, (s, e) => HauntBot.Panic());
         panic.ForeColor = Eye;
