@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.41"
+local VERSION = "haunt 1.9.51"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -42,7 +42,8 @@ local DEFS = {
     { key = "enabled",       label = "Haunt mod",                  kind = "tog", def = 0 },
     { key = "allow_discord", label = "Allow Discord friends",      kind = "tog", def = 1 },
     { key = "random",        label = "Random scares (no Discord)", kind = "tog", def = 0 },
-    { key = "random_min",    label = "Random scare every (min)",   kind = "num", def = 12, min = 1, max = 60, step = 1 },
+    { key = "random_min",    label = "Random scares: shortest gap (min)", kind = "num", def = 12, min = 1, max = 60, step = 1 },
+    { key = "random_max",    label = "Random scares: longest gap (min)",  kind = "num", def = 25, min = 1, max = 120, step = 1 },   -- 1.9.50
     { key = "surprise",      label = "Surprise mode (hide names)", kind = "tog", def = 1 },
     { key = "menu_rows",     label = "F7 menu rows shown",         kind = "num", def = 10, min = 4, max = 30, step = 1 },
     { key = "volume",        label = "Scare volume",               kind = "num", def = 1,  min = 0, max = 2, step = 0.1 },
@@ -51,6 +52,16 @@ local DEFS = {
     -- 1.9.40 sound safety net (docs/SOUND-AUDIT.md)
     { key = "snd_loop_s",    label = "Looping sound cut after (s)",  kind = "num", def = 1.2, min = 0.3, max = 5, step = 0.1 },
     { key = "snd_max_s",     label = "Any scare sound stops after (s)", kind = "num", def = 300, min = 60, max = 900, step = 30 },
+    -- 1.9.50 cupboards (user 2026-12-05: open a little louder, slam a lot louder)
+    { key = "cup_open_vol",  label = "Cupboard scare: open volume (x)", kind = "num", def = 1.8, min = 1, max = 4, step = 0.1 },
+    { key = "cup_slam_vol",  label = "Cupboard scare: slam volume (x)", kind = "num", def = 4, min = 1, max = 4, step = 0.1 },
+    { key = "cup_slam_hit",  label = "Cupboard scare: extra bang on slam", kind = "tog", def = 1 },
+    -- 1.9.42 Asmongold roach sizes (user 2026-12-05): fewer roaches = more likely bigger; huge one only when 1 is rolled
+    { key = "asm_big_pct",   label = "Asmongold: big roach chance with 1 roach (%)", kind = "num", def = 60, min = 0, max = 100, step = 5 },
+    { key = "asm_giant_pct", label = "Asmongold: giant share of big roaches (%)", kind = "num", def = 25, min = 0, max = 100, step = 5 },
+    { key = "asm_huge_pct",  label = "Asmongold: huge roach chance with 1 roach (%)", kind = "num", def = 5, min = 0, max = 100, step = 1 },
+    { key = "asm_huge_m",    label = "Asmongold: huge roach length (m)", kind = "num", def = 2, min = 0.5, max = 3, step = 0.1 },
+    { key = "asm_force_huge", label = "Asmongold: always one huge roach (test)", kind = "tog", def = 0 },
     { key = "budget_max",    label = "Spook Points wallet size",   kind = "num", def = 10, min = 2, max = 40, step = 1 },
     { key = "budget_refill", label = "Seconds per Spook Point",    kind = "num", def = 600, min = 30, max = 3600, step = 30 },
     { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
@@ -134,6 +145,17 @@ do
         print("[Haunt] fnaf.lua not loaded: " .. tostring(m) .. "\n")
     end
 end
+-- Zikke (zikke.lua, docs/ZIKKE-SPOOKS.md): voice player first (build "zikke voice 1"), global like fnaf.lua.
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "zikke.lua")
+    if ok and type(m) == "table" then
+        HAUNT_ZIKKE = m
+        for _, d in ipairs(m.DEFS) do DEFS[#DEFS + 1] = d end
+    else
+        HAUNT_ZIKKE = nil
+        print("[Haunt] zikke.lua not loaded: " .. tostring(m) .. "\n")
+    end
+end
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
                       "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker",
@@ -159,7 +181,7 @@ local SCARE_LABEL = { sound = "sounds", flicker = "flicker lights", door = "door
     infrasound = "infrasound", red_light = "red light", shadow_corner = "shadow in the corner", jerky = "jerky figure",
     lurker = "lurker", fake_out = "fake-out", long_night = "the long night", lurker_finale = "lurker finale" }
 -- Scare numbers whose names surprise mode hides (16-17 are Discord's own, 24-25 cupboards were the player's idea).
-local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 42) or (i >= 47 and i <= 81) end
+local function hidden_no(i) return (i >= 5 and i <= 15) or (i >= 18 and i <= 23) or (i >= 26 and i <= 42) or (i >= 47 and i <= 120) end
 -- Never picked by random mode (big ones); friends and test buttons only.
 local NOT_RANDOM = { hunt = true, trip = true, chase = true, false_hunt = true, lockdown = true, storm = true, dont_look = true, mannequin = true, ceiling = true, eyes = true, presence = true, fog_hunt = true, interference = true, lurker = true, fake_out = true, long_night = true, lurker_finale = true }
 if HAUNT_FNAF then   -- 1.9.38: scares 61+ continue the numbering
@@ -988,7 +1010,9 @@ end
 --    torque. We swing it with an angular impulse along getAxis() (as the game's damage path does). When it swings
 --    back shut, the game's own tick latches it with close() and its close sound (dot of mirrorAxis/forward >= 0.999).
 --    Only isLockable, unlocked, sounding swingers of the classes below; never the one the player holds.
--- Slams are ~40 % louder: the door's own AudioComponent volume x1.4 for 4 s, then back (also on PANIC / mod off).
+-- 1.9.50: opening plays the door's own open sound x cup_open_vol, a slam its close sound x cup_slam_vol (both for 4 s,
+-- then back, also on PANIC / mod off) plus, if cup_slam_hit, the game's door impact sound at the door as it shuts
+-- (UE caps one sound's volume at 4x, so the extra bang is what makes a slam really loud).
 -- Nothing is locked or left stuck: a door is only ever opened or pushed shut.
 local SWING_OK = { prop_swinger_C = true, prop_fridgeDoor_C = true, prop_fridgeDoor2_C = true, prop_microwaveDoor_C = true }
 local cup_gen = 0          -- bumped by PANIC / mod off: pending slams then do nothing
@@ -1004,13 +1028,18 @@ local function cup_restore(why)
     log(string.format("cupboards: %d slam volume(s) put back (%s)", #cup_loud, why))
     cup_loud = {}
 end
-local function louder(comp)
-    if not valid(comp) then return end
-    for _, l in ipairs(cup_loud) do if valid(l[1]) and l[1]:GetAddress() == comp:GetAddress() then return end end
+local function louder(comp, k)
+    if not valid(comp) or not k or k <= 1 then return end
+    for _, l in ipairs(cup_loud) do
+        if valid(l[1]) and l[1]:GetAddress() == comp:GetAddress() then   -- already louder (locker: one sound for both)
+            if k > l[3] then l[3] = k; comp:SetVolumeMultiplier(l[2] * k) end
+            return
+        end
+    end
     local v = comp.VolumeMultiplier
-    local e = { comp, v }
+    local e = { comp, v, k }
     cup_loud[#cup_loud + 1] = e
-    comp:SetVolumeMultiplier(v * 1.4)
+    comp:SetVolumeMultiplier(v * k)
     after(4, function()
         for i, l in ipairs(cup_loud) do if l == e then table.remove(cup_loud, i); if valid(comp) then comp:SetVolumeMultiplier(v) end; return end end
     end)
@@ -1081,10 +1110,16 @@ local function slam(it)
     local a = it.a
     if it.kind == "locker" then
         if not a.opened then return end
-        louder(a.audio); a:open(false)
+        louder(a.audio, S.cup_slam_vol); a:open(false)
     else
         if not a.opened or swing_closed(a) > 0.99 then return end
-        louder(a.audio_close); swing(a, true, 450)
+        louder(a.audio_close, S.cup_slam_vol); swing(a, true, 450)
+    end
+    if S.cup_slam_hit ~= 0 then   -- one-shot (play_at), at the door when it hits the frame
+        local gen = cup_gen
+        after(it.kind == "locker" and 0.4 or 0.15, function()
+            if gen == cup_gen and valid(a) then pcall(function() play_at(DOORHIT, loc(a), 2, true) end) end
+        end)
     end
 end
 -- Closed: opens it (and slams it again slam_after s later, if given). Open: slams it. Returns "opened"/"slammed".
@@ -1092,7 +1127,8 @@ local function cup_act(it, slam_after)
     local a, gen = it.a, cup_gen
     local is_open = (it.kind == "locker" and a.opened) or (it.kind == "swing" and a.opened and swing_closed(a) <= 0.99)
     if is_open then slam(it); return "slammed" end
-    if it.kind == "locker" then a:open(true) else a:open(false); swing(a, false, 220) end
+    if it.kind == "locker" then louder(a.audio, S.cup_open_vol); a:open(true)
+    else louder(a.audio_open, S.cup_open_vol); a:open(false); swing(a, false, 220) end
     if slam_after then after(slam_after, function() if gen == cup_gen and valid(a) then slam(it) end end) end
     return "opened"
 end
@@ -1648,6 +1684,7 @@ local function find_spot(r_lo, r_hi, ang_lo, ang_hi)
     end
     return nil
 end
+FXF.find_spot = find_spot   -- 1.9.43: for fnaf.lua (this block's locals are out of reach there)
 -- A loud knock at a real door or window, nearest within 30 m (1.5 m at least).
 loud_knock = function(fixed)
     local cam = camera()
@@ -2238,6 +2275,35 @@ end   -- ATV block
 -- 1-5 roaches within 10 m, made the game's own way: singleRoach_C's BeginPlay calls
 -- gamemode.cockroachMaster.addRoach(location, (0,0,0), false), which traces 1 m down for a non-physics floor and
 -- adds one roach (only while count < maxAmount). Spots are found on the floor in the player's room (eye line clear).
+-- 1.9.42 sizes: addRoach's 2nd argument is the roach's scale ((0,0,0) = the game's own roll, mostly 0.75). The game
+-- itself grows roaches that eat, splits any with |scale| > 3 (10 % per 10 s: a 0.5 baby, -1 scale), and a hit or
+-- step kills a roach with |scale| <= 5 (dead roach prop at its scale) or shrinks a bigger one by 1 and drops babies.
+-- Roach scale is written to the save like any roach. Tiers: normal = game roll, large = 1.5-3, giant = 4-8,
+-- huge = asm_huge_m long from the cockroach mesh's own bounds (no bounds = no huge roach, fail closed).
+local ASM_LARGE, ASM_GIANT = { 1.5, 3 }, { 4, 8 }
+local function asm_roll(n, r)   -- r = random() in [0,1); returns "normal"|"large"|"giant"|"huge" per roach
+    r = r or math.random
+    local out = {}
+    for i = 1, n do
+        local t = "normal"
+        if n == 1 and (S.asm_force_huge == 1 or r() * 100 < S.asm_huge_pct) then t = "huge"
+        elseif r() * 100 < S.asm_big_pct * (6 - math.min(n, 5)) / 5 then
+            t = (r() * 100 < S.asm_giant_pct) and "giant" or "large"
+        end
+        out[i] = t
+    end
+    return out
+end
+local function asm_mesh_len()   -- cockroach mesh length in cm at scale 1, or nil
+    local m = asset("/Game/meshes/cockroach/cockroach.cockroach")
+    if not valid(m) then return nil end
+    local ok, len = pcall(function()
+        local b = m:GetBounds()
+        return 2 * math.max(b.BoxExtent.X, b.BoxExtent.Y)
+    end)
+    if ok and type(len) == "number" and len > 0.2 and len < 100 then return len end
+    return nil
+end
 FXF.asmongold = function(fixed)
     local cam = camera()
     local p, g = player(), gamemode()
@@ -2245,7 +2311,13 @@ FXF.asmongold = function(fixed)
     local cm = g.cockroachMaster
     if not valid(cm) then return false, "the game's roach system is not loaded" end
     local before = cm.count
-    local want = fixed and 3 or math.random(1, 5)
+    local want = (S.asm_force_huge == 1) and 1 or (fixed and 3 or math.random(1, 5))
+    local tiers = asm_roll(want)
+    local mlen = nil
+    if tiers[1] == "huge" then
+        mlen = asm_mesh_len()
+        if not mlen then tiers[1] = "giant"; log("Asmongold: huge roach rolled but the cockroach mesh size could not be read, made it giant instead") end
+    end
     local function trace(a, b)
         local hit = {}
         local ok, blk = pcall(function()
@@ -2253,21 +2325,42 @@ FXF.asmongold = function(fixed)
         end)
         return ok and blk, hit
     end
-    local placed = 0
-    for _ = 1, want * 4 do
+    local placed, made = 0, {}
+    for try = 1, want * 4 + (mlen and 8 or 0) do
         if placed >= want then break end
-        local spot = around(cam, rnd(0, 360), rnd(150, 1000), 0)
+        if tiers[1] == "huge" and try > 8 then tiers[1] = "giant"; log("Asmongold: no floor room for a huge roach in 8 tries, made it giant instead") end
+        local tier = tiers[placed + 1]
+        local huge = tier == "huge"
+        local spot = around(cam, rnd(0, 360), huge and rnd(300, 1000) or rnd(150, 1000), 0)
         if not trace(cam, spot) then
             local blk, hit = trace(spot, { X = spot.X, Y = spot.Y, Z = spot.Z - 400 })
-            if blk and hit.Location then
-                cm:addRoach({ X = hit.Location.X, Y = hit.Location.Y, Z = hit.Location.Z + 20 }, { X = 0, Y = 0, Z = 0 }, false)
+            local room = blk and hit.Location
+            if room and huge then   -- a 2 m roach needs floor room: 4 traces at knee height, half its length + 20 cm
+                local c = { X = hit.Location.X, Y = hit.Location.Y, Z = hit.Location.Z + 40 }
+                for a = 0, 270, 90 do if trace(c, around(c, a, S.asm_huge_m * 50 + 20, 0)) then room = false; break end end
+            end
+            if room then
+                local sc = 0
+                if tier == "large" then sc = rnd(ASM_LARGE[1], ASM_LARGE[2])
+                elseif tier == "giant" then sc = rnd(ASM_GIANT[1], ASM_GIANT[2])
+                elseif huge then sc = S.asm_huge_m * 100 / mlen end
+                local n0 = cm.count
+                cm:addRoach({ X = hit.Location.X, Y = hit.Location.Y, Z = hit.Location.Z + 20 }, { X = sc, Y = sc, Z = sc }, false)
                 placed = placed + 1
+                if cm.count > n0 then made[#made + 1] = tier == "normal" and "normal" or string.format("%s x%.1f", tier, sc) end
             end
         end
     end
     local got = cm.count - before
+    log(string.format("Asmongold: rolled %d roach%s, sizes [%s], made [%s]%s (big chance %.0f%% each, settings asm_big_pct=%s asm_giant_pct=%s asm_huge_pct=%s asm_huge_m=%s asm_force_huge=%s)",
+        want, want == 1 and "" or "es", table.concat(tiers, ", "), table.concat(made, ", "),
+        mlen and string.format(", mesh %.1f cm long at scale 1", mlen) or "", S.asm_big_pct * (6 - math.min(want, 5)) / 5,
+        fmt(S.asm_big_pct), fmt(S.asm_giant_pct), fmt(S.asm_huge_pct), fmt(S.asm_huge_m), fmt(S.asm_force_huge)))
     if got <= 0 then return false, string.format("no roach could be placed (%d spots tried, game roach count %d of %d)", placed, cm.count, cm.maxAmount) end
-    return true, string.format("Asmongold: %d roach%s within 10 m", got, got == 1 and "" or "es")
+    local big = 0
+    for _, m in ipairs(made) do if m ~= "normal" then big = big + 1 end end
+    return true, string.format("Asmongold: %d roach%s within 10 m%s", got, got == 1 and "" or "es",
+        (made[1] or ""):find("^huge") and " (a huge one)" or (big > 0 and string.format(" (%d big)", big) or ""))
 end
 
 if INTERF then
@@ -2297,12 +2390,12 @@ local EFFECTS = {
     spawn   = { cost = 2, cd = 300,  run = function(_, fx) return FXF.spawn(fx) end },
     figure  = { cost = 3, cd = 600,  run = function(_, fx) return FXF.figure(fx) end },
     ghost   = { cost = 3, cd = 600,  run = function(_, fx) return FXF.ghost(fx) end },
-    sting   = { cost = 2, cd = 600,  run = function() return fx_sting() end },
+    sting   = { cost = 3, cd = 600,  run = function() return fx_sting() end },
     breath  = { cost = 1, cd = 300,  run = function(_, fx) return fx_breath(fx) end },
     stalker = { cost = 3, cd = 600,  run = function(_, fx) return FXF.stalker(fx) end },
-    switch  = { cost = 2, cd = 600,  run = function() return FXF.switch() end },
+    switch  = { cost = 3, cd = 600,  run = function() return FXF.switch() end },
     power   = { cost = 3, cd = 900, run = function() return FXF.power() end },
-    throw   = { cost = 2, cd = 600,  run = function() return FXF.throw() end },
+    throw   = { cost = 3, cd = 600,  run = function() return FXF.throw() end },
     knock   = { cost = 1, cd = 300,  run = function(_, fx) return FXF.knock(fx) end },
     email   = { cost = 1, cd = 600, run = function(a) return fx_email(a[1], a[2], a[3]) end },
     hunt    = { cost = 8, cd = 1800, run = function(_, fx)
@@ -2323,7 +2416,7 @@ local EFFECTS = {
     light_on = { cost = 2, cd = 900, run = function() return FXF.light_on() end },
     doorside = { cost = 4, cd = 900, run = function() return FXF.doorside() end },
     -- 29-38 (1.8.0): big scares, provisional prices (user: expensive, long cooldowns)
-    chase = { cost = 9, cd = 2400, run = function(_, fx) return fx_chase(fx) end },
+    chase = { cost = 10, cd = 2400, run = function(_, fx) return fx_chase(fx) end },
     false_hunt = { cost = 5, cd = 1200, run = function(_, fx) return FXF.false_hunt(fx) end },
     lockdown = { cost = 15, cd = 2400, run = function(_, fx) return fx_lockdown(fx) end },
     storm = { cost = 13, cd = 1800, run = function(_, fx) return fx_storm(fx) end },
@@ -2331,8 +2424,8 @@ local EFFECTS = {
     mannequin = { cost = 7, cd = 1800, run = function(_, fx) return fx_mannequin(fx) end },
     ceiling = { cost = 6, cd = 1200, run = function(_, fx) return fx_ceiling(fx) end },
     eyes = { cost = 8, cd = 1800, run = function(_, fx) return fx_eyes(fx) end },
-    presence = { cost = 5, cd = 1200, run = function(_, fx) return fx_presence(fx) end },
-    fog_hunt = { cost = 8, cd = 1800, run = function(_, fx) return fx_fog_hunt(fx) end },
+    presence = { cost = 6, cd = 1200, run = function(_, fx) return fx_presence(fx) end },
+    fog_hunt = { cost = 7, cd = 1800, run = function(_, fx) return fx_fog_hunt(fx) end },
     -- 39-41 (1.8.3): small ATV scares, provisional prices (cheap, long cooldowns; the budget thread may retune)
     atv_light = { cost = 1, cd = 900, run = function(_, fx) return fx_atv_light(fx) end },
     atv_moved = { cost = 1, cd = 1800, run = function(_, fx) return fx_atv_moved(fx) end },
@@ -2342,7 +2435,7 @@ local EFFECTS = {
         if not INTERF then return false, "interference.lua missing" end
         return INTERF.run(fx) end },
     -- 43 (1.9.0): the user's own, 1 point (provisional cooldown; the budget thread may retune)
-    asmongold = { cost = 1, cd = 600, run = function(_, fx) return FXF.asmongold(fx) end },
+    asmongold = { cost = 5, cd = 600, run = function(_, fx) return FXF.asmongold(fx) end },
 }
 if MORE then for k, v in pairs(MORE.EFFECTS) do EFFECTS[k] = v end end   -- 47-52 (1.9.14)
 -- 1.9.25 reactive scares (reactive.lua, docs/REACTIVE.md, spoilers): wraps scares 1, 8, 9, 13, 49 in place (their switch
@@ -2492,13 +2585,83 @@ do
     if HAUNT_FNAF then
         local ok2, e2 = pcall(HAUNT_FNAF.init, { S = S, log = log, after = after, valid = valid, asset = asset, camera = camera,
             dist = dist, loc = loc, trace = trace, play_at = play_at, blocked = blocked, player = player, gps = gps,
+            around = around, gamemode = gamemode, sanity = sanity, find_spot = function(...) return FXF.find_spot(...) end,
+            spawn_facing = spawn_facing, figure_setup = figure_setup, breath = function(fixed) return fx_breath(fixed) end,
+            jump = MORE and MORE.jump or nil,
             email = function(topic, text, from) return fx_email(topic, text, from) end,
-            bang = function(fixed) return FXF.bang(fixed) end, flicker = function() return FXF.flicker() end }, EFFECTS)
+            bang = function(fixed) return FXF.bang(fixed) end, flicker = function() return FXF.flicker() end,
+            play_2d = play_2d, plain_doors = plain_doors, spawn = SND.spawn, snd_cut = SND.cut,   -- 1.9.45
+            lit_groups = lit_groups, lamps_set = lamps_set, lights_busy = function() return lights_busy end,
+            lights_take = function(g) lights_busy = g end, lights_restore = function(why) lights_restore(why) end,
+            flash_busy = function() return flash_busy end, flash_take = function(t) flash_busy = t end,
+            flash_restore = function(why) flash_restore(why) end,
+            knock = function(fixed) return FXF.knock(fixed) end, doorside = function() return FXF.doorside() end,   -- 1.9.46
+            cupboards = fx_cupboards, cup_near = cupboards_near, cup_act = cup_act, water_rows = WATER,
+            sting = function() return fx_sting() end,   -- 1.9.48
+            play_pitch = function(path, at, vol, pitch)   -- a one-shot at a set pitch (82 keep it ready)
+                local cue = asset(path)
+                if not cue then return false end
+                local cam = camera()
+                gps():PlaySoundAtLocation(player(), cue, at, ROT0, S.volume * (vol or 1), pitch or 1, 0, asset((cam and dist(cam, at) > 1200) and ATT_FAR or ATT_NEAR), nil, nil)
+                return true
+            end,
+            -- 1.9.49 (85-88): a list_props item as the game's sleeping, never-saved prop; scare 36's harmless eyer; a power
+            -- cut with a set length whose timer only restores its own cut (token)
+            spawn_item = function(item, at, yawdeg)
+                local out = {}
+                gamemode():spawnPropThroughGamemode(FName(item), { Rotation = { X = 0, Y = 0, Z = math.sin(math.rad(yawdeg or 0) / 2), W = math.cos(math.rad(yawdeg or 0) / 2) }, Translation = at, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out)
+                for _, v in pairs(out) do if valid(v) then FXF.scare_prop(v, true); return v end end
+            end,
+            prop_held = function(a) return FXF.prop_held(a) end,
+            eyer_at = function(at)
+                local a = spawn_facing("/Game/objects/eyer.eyer_C", at, function(x) x.ignoreDaySpawn = true; x.distance = 0 end)
+                if not valid(a) then return nil end
+                pcall(function() a.killsphere:SetCollisionEnabled(0) end)
+                pcall(function() a:SetActorTickEnabled(false) end)
+                for _, fnn in ipairs({ "del", "dashTimer", "despawn", "blink", "addAnger" }) do pcall(function() ksl():K2_ClearTimer(a, fnn) end) end
+                after(1.3, function() if valid(a) then pcall(function() ksl():K2_ClearTimer(a, "del") end) end end)
+                pcall(function() a.CharacterMovement:Deactivate() end)
+                pcall(function() a.eye1:SetVisibility(true, false); a.eye2:SetVisibility(true, false) end)
+                return a
+            end,
+            big_running = function() return big_running() end,
+            power_busy = function() return power_busy ~= nil end,
+            power_mine = function(tok) return tok ~= nil and power_busy == tok end,
+            power_restore = function(why) power_restore(why) end,
+            power_cut = function(t)
+                local g = gamemode()
+                if not g then return false, "no gamemode" end
+                if power_busy ~= nil then return false, "power is already cut" end
+                if not g.usesp_light then return false, "base lights are already switched off on the power panel" end
+                local rooms = {}
+                for _, lr in ipairs(FindAllOf("trigger_lightRoot_C") or {}) do if valid(lr) then rooms[#rooms + 1] = { lr, lr.isActive } end end
+                local mine = { light = true, rooms = rooms }
+                power_busy = mine
+                g:setPower(g.usesp_calc, g.usesp_downl, g.usesp_coords, g.usesp_play, false)
+                after(t, function() if power_busy == mine then power_restore("timer") end end)
+                return true, string.format("base lights power cut for %.0f s (%d rooms saved)", t, #rooms), mine
+            end,
+            pool_only = function(n) return MORE ~= nil and MORE.POOL[n] == true end }, EFFECTS)   -- 1.9.51 night shift
+        -- 1.9.51: 89/91 night shift are pool-only (more.lua's pot rules); "running" = the shift is on
+        if ok2 and MORE then
+            MORE.POOL.night_shift = true; MORE.POOL.night_hour = true
+            local pool_running0 = MORE.pool_running
+            MORE.pool_running = function(n)
+                if n == "night_shift" or n == "night_hour" then return HAUNT_FNAF.ns_on() end
+                return pool_running0(n)
+            end
+        end
         if ok2 then FXF.fnaf = HAUNT_FNAF else log("fnaf.lua init failed: " .. tostring(e2)) end
     end
     for _, n in ipairs(SCARE_ORDER) do
         if not EFFECTS[n] then EFFECTS[n] = { cost = 0, cd = 0, run = function() return false, "not usable now: fnaf.lua did not start (see haunt.log)" end } end
     end
+end
+
+-- Zikke voice player (zikke.lua): no scares yet, only F7 test rows.
+if HAUNT_ZIKKE then
+    local okz, ez = pcall(HAUNT_ZIKKE.init, { S = S, log = log, valid = valid, asset = asset, camera = camera, around = around, gps = gps, player = player })
+    if not okz then log("zikke.lua init failed: " .. tostring(ez)); HAUNT_ZIKKE = nil end
 end
 
 -------------------------------------------------------------------------------- scares 44-46 (1.9.6, the user's picks)
@@ -2577,12 +2740,14 @@ local Q = { on = false, gen = 0, mix = nil }
 -- and the mix is rooted through the internal RootSet flag (1 << 30) as well as RF_MarkAsRootSet.
 local function quiet_mix()
     if valid(Q.mix) then return Q.mix end
-    local m = StaticFindObject("/Engine/Transient.HauntQuietMix")
-    if valid(m) then Q.mix = m; return m end
+    -- 1.9.50: UE4SS's StaticFindObject throws on "/Engine/Transient" (a package, not Package.Object):
+    -- "GetPackageNameFromLongName: Name wasn't long" (haunt.log 2026-12-05 22:07:24) ended scare 45 before any try
+    local okm, m = pcall(StaticFindObject, "/Engine/Transient.HauntQuietMix")
+    if okm and valid(m) then Q.mix = m; return m end
     local cls = StaticFindObject("/Script/Engine.SoundMix")
     if not valid(cls) then log("dead quiet: the engine's SoundMix class was not found"); return nil end
     local outers = {}
-    local tp = StaticFindObject("/Engine/Transient"); if valid(tp) then outers[#outers + 1] = { tp, "/Engine/Transient" } end
+    local okt, tp = pcall(StaticFindObject, "/Engine/Transient"); if okt and valid(tp) then outers[#outers + 1] = { tp, "/Engine/Transient" } end
     local gi = FindFirstOf("GameInstance"); if valid(gi) then outers[#outers + 1] = { gi, "GameInstance" } end
     local tries = {}
     for _, o in ipairs(outers) do
@@ -2612,7 +2777,7 @@ local function quiet_off(why, forget)
     pcall(function() gps():PopSoundMixModifier(player(), mix) end)
     log("dead quiet over (" .. tostring(why) .. "): ambience back")
 end
-EFFECTS.quiet = { cost = 2, cd = 900, stop = quiet_off, run = function(_, fixed)
+EFFECTS.quiet = { cost = 3, cd = 900, stop = quiet_off, run = function(_, fixed)
     if Q.on then return false, "it is already quiet" end
     local mix = quiet_mix()
     if not mix then return false, "could not make Haunt's sound mix" end
@@ -2809,6 +2974,9 @@ local function run_effect(name, args, source, payers)
     if not e then log("ignored unknown scare '" .. tostring(name) .. "' from " .. source); return false, "unknown scare" end
     local why = blocked()
     local test = source == "test"
+    -- 1.9.51 night shift (fnaf 89/91): the price charged now; e.cost stays the base for the big-scare rules and heat
+    local cost = e.cost
+    if FXF.fnaf and FXF.fnaf.price and not test then local okp, c = pcall(FXF.fnaf.price, name, e.cost, source); if okp and type(c) == "number" then cost = c end end
     local P = pool(key_of(source))
     -- 1.9.10 daily bonus: a friend's first scare of each real day (this PC's date) costs nothing; rules still apply
     local today = os.date("%Y-%m-%d")
@@ -2828,9 +2996,9 @@ local function run_effect(name, args, source, payers)
         if payers then
             local have = 0
             for k, n in pairs(payers) do have = have + n; if not why and pool(k).b < n then why = "a friend in the pot no longer has the points he put in" end end
-            local need = math.ceil(e.cost * (100 - S.pot_discount) / 100)
+            local need = math.ceil(cost * (100 - S.pot_discount) / 100)
             if not why and have < need then why = string.format("the pot has %d points, needs %d", have, need) end
-        elseif not why and not free and P.b < e.cost then why = string.format("not enough Spook Points (you have %d, it needs %d)", P.b, e.cost) end
+        elseif not why and not free and P.b < cost then why = string.format("not enough Spook Points (you have %d, it needs %d)", P.b, cost) end
     end
     if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
     local t0 = os.clock()
@@ -2846,7 +3014,7 @@ local function run_effect(name, args, source, payers)
     if not done then status = name .. ": " .. msg; log("could not do " .. name .. " (" .. source .. "): " .. msg); return false, msg end
     if not test then
         if payers then
-            local left = math.ceil(e.cost * (100 - S.pot_discount) / 100)
+            local left = math.ceil(cost * (100 - S.pot_discount) / 100)
             for k, n in pairs(payers) do
                 local c = math.min(n, left); local pk = pool(k); pk.b = pk.b - c; pk.here = true; FXF.wal_touch(pk); left = left - c
                 if c > 0 then BON.charges[#BON.charges + 1] = { k = k, n = c, t = os.time() } end   -- PANIC refund
@@ -2855,9 +3023,10 @@ local function run_effect(name, args, source, payers)
             P.day = today; P.here = true; FXF.wal_touch(P)
             msg = msg .. " (your free scare of the day: no Spook Points used)" .. BON.paid(key_of(source), 0)
         else
-            P.b = P.b - e.cost
-            if e.cost > 0 then P.here = true; FXF.wal_touch(P) end
-            if source:find("^discord:") and e.cost > 0 then msg = msg .. BON.paid(key_of(source), e.cost) end
+            P.b = P.b - cost
+            if cost > 0 then P.here = true; FXF.wal_touch(P) end
+            if source:find("^discord:") and cost > 0 then msg = msg .. BON.paid(key_of(source), cost) end
+            if cost < e.cost then msg = msg .. string.format(" (night shift: %d instead of %d)", cost, e.cost) end
         end
         last_fx[name] = os.time()
         if MORE and MORE.POOL[name] then MORE.pool_started(name) end
@@ -2874,6 +3043,7 @@ end
 -- Everything that is running stops and the world goes back (PANIC and turning the mod off).
 local function restore_all(why)
     if INTERF then INTERF.stop(why) end
+    if HAUNT_ZIKKE then pcall(HAUNT_ZIKKE.stop, why) end
     hunt_busy = false
     stalker_busy = false
     remote_until = 0
@@ -2987,6 +3157,7 @@ local TESTS = {
 if FXF.tease then for _, t in ipairs(FXF.tease.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.29 tease test buttons
 if FXF.nightfall then for _, t in ipairs(FXF.nightfall.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.34 nightfall test buttons
 if FXF.fnaf then for _, t in ipairs(FXF.fnaf.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.38 FNAF test buttons
+if HAUNT_ZIKKE then for _, t in ipairs(HAUNT_ZIKKE.TESTS) do TESTS[#TESTS + 1] = t end end   -- Zikke voice test
 
 -- Stress test (crash audit 1.9.1): test scares back to back, 1 s apart once the one before is done (big scares and
 -- hunts finish first, at most 120 s each). PANIC stops it. Results go to haunt.log as "stress k/n: ...".
@@ -2994,7 +3165,7 @@ function stress(what, times)
     local ids = {}
     for _, t in ipairs(TESTS) do
         local big = t.num and t.num >= 29 and t.num <= 38
-        if t.fx ~= "random" and t.fx ~= "interf_reset" and t.fx ~= "heat" and t.fx ~= "notice" and not DISCORD_ONLY[t.fx]
+        if t.fx ~= "random" and t.fx ~= "interf_reset" and t.fx ~= "heat" and t.fx ~= "notice" and t.fx ~= "zikke" and not DISCORD_ONLY[t.fx]
             and (what == "all" or (what == "big" and big) or what == t.id) then ids[#ids + 1] = t end
     end
     local n = math.max(1, math.floor(tonumber(times) or (what == "big" and 2 or 1)))
@@ -3024,6 +3195,11 @@ local function run_test(id)
     for i, t in ipairs(TESTS) do
         if t.id == id then
             if t.fx == "heat" then status = FXF.heat and FXF.heat.test(t.id) or "heat.lua is missing"; return end   -- 1.9.26
+            if t.fx == "zikke" then
+                status = "Zikke test in 3 s..."
+                after(3, function() status = HAUNT_ZIKKE and HAUNT_ZIKKE.test(t.id) or "zikke.lua is missing" end)
+                return
+            end
             if t.fx == "notice" then FXF.notice_add({ "notice", "update", VERSION:match("[%d%.]+") or "0" }, true); status = "out-of-date popup shows when you are back in the game"; return end   -- 1.9.37
             if t.fx == "interf_reset" then
                 if INTERF then INTERF.reset("reset button") end
@@ -3175,6 +3351,7 @@ local function write_status()
     if FXF.tease then pcall(FXF.tease.status, f) end   -- 1.9.29 tease prices, armed themes
     if FXF.nightfall then pcall(FXF.nightfall.status, f) end   -- 1.9.34 nightfall=idle|fall|hold|rise
     if FXF.fnaf then pcall(FXF.fnaf.status, f) end   -- 1.9.38 FNAF scares
+    if HAUNT_ZIKKE then pcall(HAUNT_ZIKKE.status, f) end
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
         local who = h.payers and "a pot" or h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from:gsub("^discord:", "")
@@ -3207,7 +3384,7 @@ function FM.page_of(d)
     local k = d.key
     if d.scare then return d.scare <= 20 and "sc_a" or d.scare <= 40 and "sc_b" or d.scare <= 60 and "sc_c" or "sc_e" end
     if k:find("^fx_") then return "sc_d" end
-    local MAIN = { enabled = 1, random = 1, random_min = 1, surprise = 1, menu_rows = 1,
+    local MAIN = { enabled = 1, random = 1, random_min = 1, random_max = 1, surprise = 1, menu_rows = 1,
         per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, react_on = 1, tease_on = 1, update_notice = 1 }
     local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, snd_loop_s = 1, snd_max_s = 1, remote_volume = 1, mute_discord = 1 }
     local BUDGET = { budget_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1 }
@@ -3228,7 +3405,7 @@ function FM.page_of(d)
     elseif k:find("^nightfall") then return "t_night"
     elseif k:find("^fn_") then return "t_fnaf"   -- 1.9.38 FNAF scares
     elseif k:find("^figure_") or k:find("^items_gone_") or k == "spawn_max" or k == "email_from" or k == "reveal_light"
-        or k:find("^dontmove_") or k:find("^fakesafe_") then return "t_details" end
+        or k:find("^dontmove_") or k:find("^fakesafe_") or k:find("^asm_") or k:find("^cup_") or k:find("^vd_") then return "t_details" end
     return "t_other"
 end
 
@@ -3616,6 +3793,7 @@ local function forget_world(why)
     timers = {}
     local b = big_end(why, true)
     if INTERF then pcall(INTERF.stop, why) end
+    if HAUNT_ZIKKE then pcall(HAUNT_ZIKKE.stop, why) end
     for _, e in pairs(EFFECTS) do if rawget(e, "stop") then pcall(e.stop, why, true) end end   -- 44-46
     hunt_busy, stalker_busy, remote_until = false, false, 0
     lights_busy, power_busy, flash_busy, trip_busy = nil, nil, nil, false
@@ -3652,6 +3830,7 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             if ticks % 4 == 0 then pcall(BON.tick) end
             if FXF.tease then pcall(FXF.tease.tick) end   -- 1.9.29 pending tease payoffs
             if FXF.fnaf then pcall(FXF.fnaf.tick) end   -- 1.9.38 FNAF scares
+            if HAUNT_ZIKKE then pcall(HAUNT_ZIKKE.tick) end
             sleep_check()
             pcall(SND.sweep)   -- 1.9.40 sound watchdog
             if FXF.big_watch then pcall(FXF.big_watch) end
@@ -3671,6 +3850,8 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             -- waiting scares: oldest first, one at a time, 5-10 s apart once the player is back (awake, unpaused)
             if S.enabled == 0 and #HELD.list > 0 then log("Haunt is off: " .. #HELD.list .. " waiting scare(s) dropped"); HELD.list = {} end
             if #HELD.list > 0 and os.time() >= HELD.next_at and not blocked() then
+                -- 1.9.43: a held wake-up scare (fnaf 63/65) goes first, it only works right after waking
+                if FXF.fnaf then for i, x in ipairs(HELD.list) do if FXF.fnaf.WAKE[x.name] then table.insert(HELD.list, 1, table.remove(HELD.list, i)); break end end end
                 local h = table.remove(HELD.list, 1)
                 local age = os.time() - h.t
                 if age > S.queue_min * 60 then
@@ -3684,7 +3865,13 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             end
             if S.random ~= 0 and S.enabled ~= 0 then
                 local now = os.time()
-                if not next_random then next_random = now + math.floor(S.random_min * 60 * (0.5 + math.random())) end
+                -- 1.9.50 (user 2026-12-05): a random gap between the shortest and longest gap (F7 top page), paced out
+                if not next_random then
+                    local lo, hi = math.min(S.random_min, S.random_max), math.max(S.random_min, S.random_max)
+                    local gap = rnd(lo, hi)
+                    next_random = now + math.floor(gap * 60)
+                    log(string.format("random mode: next scare in %.1f min (random gap %d-%d min)", gap, lo, hi))
+                end
                 if now >= next_random then next_random = nil; random_scare("random mode") end
             else next_random = nil end
             if FM.open and ticks % 2 == 0 then FM.draw() end

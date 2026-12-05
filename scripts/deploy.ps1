@@ -25,8 +25,10 @@ foreach ($r in $roots) {
         Copy-Item (Join-Path $src 'Scripts\caught.lua') (Join-Path $dst 'Scripts\caught.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\stakes.lua') (Join-Path $dst 'Scripts\stakes.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\fnaf.lua') (Join-Path $dst 'Scripts\fnaf.lua') -Force
+        if (Test-Path (Join-Path $src 'Scripts\zikke.lua')) { Copy-Item (Join-Path $src 'Scripts\zikke.lua') (Join-Path $dst 'Scripts\zikke.lua') -Force }
         New-Item -ItemType Directory -Force (Join-Path $dst 'assets') | Out-Null
         Copy-Item (Join-Path $src 'assets\*.png') (Join-Path $dst 'assets') -Force
+        if (Test-Path (Join-Path $src 'assets\zikke')) { New-Item -ItemType Directory -Force (Join-Path $dst 'assets\zikke') | Out-Null; Copy-Item (Join-Path $src 'assets\zikke\*') (Join-Path $dst 'assets\zikke') -Force }
         Copy-Item (Join-Path $src 'enabled.txt') (Join-Path $dst 'enabled.txt') -Force
         Write-Host "deployed: $dst"
         $n++

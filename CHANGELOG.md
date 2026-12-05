@@ -1,5 +1,100 @@
 # Changelog
 
+## 1.9.51
+- **Four new scares, 89-92** (Discord: 14 and 11 points as pool-only /haunt-pot spooks, then 5 and 2). 91 and 92 are
+  lighter versions of 89 and 90. 90 and 92 need a Kerfur near the player. Details in `docs/SCARES.md` (spoilers).
+- While 89/91 runs, every other scare costs a little less (pool-only spooks and teases excepted); `/haunt-status`
+  shows how long it lasts.
+- F7 > Debug [SPOILERS] > Scare tuning > FNAF scares: 89 length and discount, 90 stare time and face.
+- Needs HauntBot 1.9.51 for the new scares in Discord.
+
+## 1.9.50
+- **Dead quiet (45) works again**: it stopped with an error before silencing anything (a lookup of the game's
+  temporary package failed). Now it goes quiet, then one small noise.
+- **Cupboard scare (24) is louder**: opening x1.8, slamming x4 plus an extra bang at the door.
+  F7 > Debug [SPOILERS] > Scare tuning > Scare details: open volume, slam volume, extra bang.
+- **Watcher (47) no longer whispers non-stop**: the game's figure whispered every second for 2 minutes because the
+  window glass hid it from the game's own "seen" check. Now one whisper when you look at it, and it fades away
+  after you look at it for a moment.
+- **Interference (42) screen static fades in smoothly** and depends on distance: faint when it is far, strong only
+  when it is close. F7 > Debug [SPOILERS] > Scare tuning > Scare 42: static when far, static when close, fade-in.
+- **Vent doll (48) is a whole mokujin now**, lying in a ceiling vent with its head out over the edge, looking down.
+  It used to miss the vent (the base's vents weren't found) and poke a head out of a bare ceiling tile. No vent in
+  view = the scare is refused. F7 > Debug [SPOILERS] > Scare tuning > Scare details: tilt, how far the head comes
+  out, doll height, bare-ceiling fallback.
+- **Random mode pacing**: random scares come at a random gap between a shortest and a longest time.
+  F7 top page: "Random scares: shortest gap (min)" (12) and "Random scares: longest gap (min)" (25).
+
+## 1.9.49
+- **Four new scares, 85-88** (Discord: 7, 10, 4 and 6 points). 87 and 88 are lighter versions of 85 and 86.
+  Details in `docs/SCARES.md` (spoilers).
+- F7 > Debug [SPOILERS] > Scare tuning > FNAF scares: 85 beam width, light time and time limit; 86 tune volume.
+- Needs HauntBot 1.9.49 for the new scares in Discord.
+
+## 1.9.48
+- **Four new scares, 81-84** (Discord: 7, 9, 4 and 5 points). 83 and 84 are lighter versions of 81 and 82.
+  82 is never picked by random mode. Details in `docs/SCARES.md` (spoilers).
+- Scare 75 variation 11 now works (it needed scare 81).
+- F7 > Debug [SPOILERS] > Scare tuning > FNAF scares: 81 length, 82 distance, length and sound.
+- Needs HauntBot 1.9.48 for the new scares in Discord.
+
+## 1.9.47
+- **Scare 75 has six more variations (7-12)**, each with its own F7 test row. Variation 11 waits for a later batch
+  (it starts a scare that isn't built yet), so it never comes up for now.
+- **Two new scares, 79-80** (Discord: 6 and 4 points). 80 is the lighter version of 79. Details in
+  `docs/SCARES.md` (spoilers).
+- F7 > Debug [SPOILERS] > Scare tuning > FNAF scares: how often 79/80 move.
+- Needs HauntBot 1.9.47 for the new scares in Discord.
+
+## 1.9.46
+- **Four new scares, 75-78** (Discord: 8, 7, 5 and 4 points). 77 and 78 are lighter versions of 75 and 76.
+  Details in `docs/SCARES.md` (spoilers). 75 has six scenarios; F7 has a test row for each.
+- Prices: 75 and 76 go to the 7-8 point tiers, the light ones to 5 and 4.
+- F7 > Debug [SPOILERS] > Scare tuning > FNAF scares: how long 75/77 wait, the chime gap and figure chance of 76.
+- Needs HauntBot 1.9.46 for the new scares in Discord.
+
+## 1.9.45
+- **Four new scares, 71-74** (Discord: 6, 5, 4 and 3 points). 73 and 74 are lighter versions of 71 and 72.
+  Details in `docs/SCARES.md` (spoilers).
+- Prices: 71 and 72 go to the thinner 5-6 point tiers, the light ones to 4 and 3.
+- F7 > Debug [SPOILERS] > Scare tuning > FNAF scares: breath time, volume and sound (creature or whispers), how long
+  72 keeps the flashlight off.
+- Needs HauntBot 1.9.45 for the new scares in Discord.
+
+## 1.9.44
+- **Zikke voice player** (dev build "zikke voice 1", 2026-12-05, version unchanged): `zikke.lua` plays our own sound
+  files in 3D the way the game's radios/TVs do (media player). F7 test row "Zikke voice: 'What?' 6 m to your right".
+  No scare yet. Files in `mod/assets/zikke/` (.wav or .mp3). Not in public packs yet.
+- **Four new scares, 67-70** (Discord: 8, 9, 4 and 5 points). 67 and 69 react to what the player does; 68 and 70
+  are sound-only. 69 and 70 are lighter versions of 67 and 68. Details in `docs/SCARES.md` (spoilers). 68 is never
+  picked by random mode.
+- Prices: after today's price map 7 points had 4 scares, so 67 goes to 8 and 68 to the thin 9 tier; the light ones
+  go to 4 and 5.
+- F7 > Debug [SPOILERS] > Scare tuning > FNAF scares: echo listen time and replay delay.
+- Needs HauntBot 1.9.44 for the new scares in Discord.
+
+## 1.9.43
+- **Four new scares, 63-66** (Discord: 6, 7, 3 and 3 points). 63 and 65 are bought while the player sleeps and
+  happen right after they wake (Haunt's queue plays them first). 64 and 66 are bought while the player uses a
+  computer or another screen and happen when they leave it. 65 and 66 are lighter versions of 63 and 64. Details in
+  `docs/SCARES.md` (spoilers). None of them is picked by random mode.
+- Prices: the new full scares go into the thin 6-7 point tiers, the light ones into 3 (1 and 2 points already have
+  21 scares each).
+- `/haunt-status` shows when a screen scare is armed and when the player is at a screen.
+- F7 > Debug [SPOILERS] > Scare tuning > FNAF scares: wake window, screen arm time, screen use time.
+- Needs HauntBot 1.9.43 for the new scares in Discord.
+- Prices (2026-12-05, docs/PRICE-MAP.md): sting, light switch, thrown item and dead quiet 2 -> 3; copied steps 2 -> 4;
+  presence 5 -> 6; jerky figure 5 -> 7; fog hunt 8 -> 7; the chase 9 -> 10 (a full wallet); Asmongold 1 -> 5.
+
+## 1.9.42
+- **Asmongold (scare 43) roaches now come in sizes** (your idea, 2026-12-05). The fewer roaches it rolls, the more
+  likely each is bigger than a normal one: with 1 roach 60 % chance it is big, 2: 48 %, 3: 36 %, 4: 24 %, 5: 12 %.
+  A quarter of the big ones are giant (5-10 times normal), the rest large (2-4 times). Only when exactly 1 roach is
+  rolled, 5 % chance it is a huge one about 2 m long. They are the game's own roaches: big ones split off babies and
+  shrink over time, a hit shrinks a giant or huge one and drops babies instead of killing it, and they stay in your save
+  like any roach. F7 > Debug > Scare tuning > Scare details: the chances, the huge length, and "always one huge roach
+  (test)".
+
 ## 1.9.41
 - **Fixed: items a scare puts behind you could not be moved or used** (your report, 2026-12-04). Scares 4 (item
   behind you), 28 (door side) and 35 (in the ceiling) now place normal game props: they stand still until you grab or

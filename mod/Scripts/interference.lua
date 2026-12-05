@@ -31,6 +31,10 @@ M.DEFS = {
     { key = "interf_look",      label = "Scare 42 look", kind = "choice", def = 0, names = { "Model", "Stand-in" } },
     { key = "interf_snow",      label = "Scare 42 screen static",           kind = "tog", def = 1 },
     { key = "interf_snow_max",  label = "Scare 42 screen static strength",  kind = "num", def = 1,   min = 0.1, max = 3,   step = 0.1 },
+    -- 1.9.50 (user 2026-12-05: static jumped 0 -> full and filled the screen): eased, rate-limited, scaled by distance
+    { key = "interf_snow_far",  label = "Scare 42 static when far (share)",  kind = "num", def = 0.12, min = 0, max = 1, step = 0.02 },
+    { key = "interf_snow_near", label = "Scare 42 static when close (share)", kind = "num", def = 0.8, min = 0.1, max = 1, step = 0.05 },
+    { key = "interf_snow_rate", label = "Scare 42 static fade-in (per s)",   kind = "num", def = 0.25, min = 0.05, max = 2, step = 0.05 },
     { key = "interf_reset_h",   label = "Scare 42 auto reset after (h), 0=never", kind = "num", def = 2, min = 0, max = 24, step = 1 },
 }
 
@@ -353,6 +357,13 @@ local function snow_make(r)
         pp.bEnabled = false
         r.pp, r.mid = pp, mid
         r.snow_base = mid:K2_GetScalarParameterValue(FName("amount"))
+        -- 1.9.50: log the material's other values once, to tune the look from the next test's log
+        local vals = {}
+        for _, n in ipairs({ "mul", "power", "pow", "dist_m", "dist_p" }) do
+            local okv, v = pcall(function() return mid:K2_GetScalarParameterValue(FName(n)) end)
+            vals[#vals + 1] = n .. "=" .. (okv and string.format("%.3f", tonumber(v) or -1) or "?")
+        end
+        log("screen static material: amount=" .. string.format("%.3f", r.snow_base or -1) .. " " .. table.concat(vals, " "))
     end)
     if not ok or not H.valid(r.pp) then log("screen static: could not be made (" .. tostring(e) .. ")"); r.pp = nil; return end
     if not r.snow_base or r.snow_base <= 0 then r.snow_base = 1 end
@@ -369,6 +380,24 @@ local function snow_set(r, level)
         r.mid:SetScalarParameterValue(FName("amount"), r.snow_base * S.interf_snow_max * level)
         if not r.snow_on then r.pp.bEnabled = true; r.snow_on = true end
     end)
+end
+
+-- 1.9.50: how strong the static may get at distance d (cm): interf_snow_far at the first stage's distance or more,
+-- interf_snow_near at 3 m (where an appearance ends), curved so it stays subtle until he is fairly close.
+local function snow_cap(d)
+    local far, near = math.max(400, stage_dist(0) * 100), 300
+    local f = 1 - math.max(0, math.min(1, (d - near) / (far - near)))
+    return S.interf_snow_far + (S.interf_snow_near - S.interf_snow_far) * f * f
+end
+-- eased (smoothstep of the look level) and rate-limited: up at interf_snow_rate per s, down twice as fast
+local function snow_ease(r, level, d)
+    local x = math.max(0, math.min(1, level))
+    local tgt = x * x * (3 - 2 * x) * snow_cap(d)
+    local cur = r.snow_cur or 0
+    if tgt > cur then cur = math.min(tgt, cur + TICK * S.interf_snow_rate)
+    else cur = math.max(tgt, cur - TICK * S.interf_snow_rate * 2) end
+    r.snow_cur = cur
+    return cur
 end
 
 -------------------------------------------------------------------------------- one appearance
@@ -439,7 +468,7 @@ local function tick(r)
         r.yaw = fy
         pcall(function() r.a:K2_SetActorRotation({ Pitch = 0, Yaw = fy, Roll = 0 }, false) end)
     end
-    snow_set(r, r.level)
+    snow_set(r, snow_ease(r, r.level, d))
     local near = 1 - math.min(1, d / (stage_dist(0) * 100))
     set_vol(r.snd, S.volume * (S.interf_vol_start + (S.interf_vol_max - S.interf_vol_start) * r.level) * (1 + 0.5 * near))
     -- once per appearance (stage 3+): seen, then out of view 1 s -> stands somewhere else, a bit closer, out of view
@@ -455,7 +484,7 @@ local function tick(r)
     end
     if r.look >= r.limit then
         set_vol(r.snd, S.volume * S.interf_vol_max * 1.2)
-        snow_set(r, 1.3)   -- peaks with the sound, then the figure (and its static) is gone
+        snow_set(r, math.max(r.snow_cur or 0, snow_cap(d)))   -- 1.9.50: peaks at the distance cap, not full screen
         r.dying = true   -- no more ticks; static peaks for a moment, then it is gone
         H.after(0.25, function() finish(r, "looked at long enough", true) end)
         return

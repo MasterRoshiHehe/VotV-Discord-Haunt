@@ -1,8 +1,8 @@
 -- Haunt scares 47-52 (1.9.14, the user's picks; what they are: docs/SCARES.md, spoilers). Loaded by main.lua like
 -- interference.lua; main.lua adds M.EFFECTS to its scare table and M.DEFS to its settings.
 --  47 watcher      a figure stands outside a base window at night, looking in (gone when seen, or after 2 min)
---  48 vent_doll    a wooden doll's head pokes out of a ceiling vent above the player; looking straight at it plays a
---                  jumpscare sound, looking away after that removes it
+--  48 vent_doll    a mokujin lies in a ceiling vent above the player, head out over the edge (1.9.50); looking
+--                  straight at it plays a jumpscare sound, looking away after that removes it
 --  49 mimic_steps  footsteps behind the player that copy theirs and stop when they stop
 --  50 fake_safe    a jumpscare, a long quiet, then a smaller second scare
 --  51 lights_toward light groups go out one by one from the farthest to the player's own, a loud breaker per light
@@ -41,6 +41,7 @@ local BREAKER = FX .. "leverOff.leverOff"
 local STEP_IN = FX .. "physics/footsteps/foot_def_Cue.foot_def_Cue"
 local STEP_OUT = FX .. "physics/footsteps/foot_grass_Cue.foot_grass_Cue"
 local FIGURE = "/Game/objects/npc/npc_insanity_genericFigure.npc_insanity_genericFigure_C"
+local WHISPER = INS .. "insanityVoice_whispersGeneric_Cue.insanityVoice_whispersGeneric_Cue"   -- 1.9.50 watcher, once
 local PRINT_MAT = "/Game/materials/basic/mat_printedObjectPBR.mat_printedObjectPBR"
 local KELDOLL = "/Game/meshes/keldoll/keldoll.keldoll"
 
@@ -142,17 +143,42 @@ local function watcher_run(fixed)
     local at = spots[math.random(#spots)]
     local a, e = H.spawn_facing(FIGURE, at, function(x) H.figure_setup(x, false) end)
     if not a then return false, e end
+    -- 1.9.50 (user 2026-12-05: "watcher sound is stuck"). The game figure's BeginPlay starts timer_whisper, a looping
+    -- 1 s timer that plays insanityVoice_whispersGeneric at its eyes until dissolve() clears it (dumps
+    -- npc_insanity_genericFigure ubergraph 04FD/0A8A/078F). The game dissolves it when seen within 10 m with a clear
+    -- line (Check View Dissolve), but the window glass blocks that trace, so it whispered every second for the full
+    -- 2 min. Now: its whisper timer is cleared at once (as interference.lua does for its stand-in), one whisper plays
+    -- when the player first looks at it, and Haunt does the "seen" check itself (looked at for 0.6 s -> dissolve).
+    local ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+    local still = "?"
+    pcall(function() ksl:K2_ClearTimer(a, "timer_whisper") end)
+    pcall(function() still = tostring(ksl:K2_IsTimerActive(a, "timer_whisper")) end)
+    log("watcher: figure's own 1 s whisper timer cleared (still active: " .. still .. ")")
     W.a = a
     W.gen = W.gen + 1
-    local gen, t = W.gen, 0
+    local gen, t, look, said = W.gen, 0, 0, false
+    local eyes = { X = at.X, Y = at.Y, Z = at.Z + 60 }
     local function tick()
         if W.gen ~= gen then return end
-        if not H.valid(a) or a.dissolved then log(string.format("watcher: seen and gone after %d s", t)); W.a = nil; return end
-        t = t + 1
+        if not H.valid(a) or a.dissolved then log(string.format("watcher: seen and gone after %.0f s", t)); W.a = nil; return end
+        t = t + 0.2
+        local ok, ang, d = pcall(look_angle, eyes)
+        local seen = false
+        if ok and ang < 12 and d < 1600 then pcall(function() seen = a:WasRecentlyRendered(0.25) end) end
+        if seen then
+            look = look + 0.2
+            if not said then said = true; pcall(function() H.play_at(WHISPER, eyes, 0.9, true) end) end
+            if look >= 0.6 then
+                log(string.format("watcher: looked at from %.1f m for %.1f s, it dissolves", d / 100, look))
+                pcall(function() a:dissolve() end)
+                W.a = nil
+                return
+            end
+        else look = 0 end
         if t >= 120 then watcher_stop("time"); return end
-        H.after(1, tick)
+        H.after(0.2, tick)
     end
-    H.after(1, tick)
+    H.after(0.2, tick)
     return true, string.format("a figure stands outside a window %.1f m away (%d window(s) possible)", H.dist(at, cam) / 100, #spots)
 end
 
@@ -225,25 +251,97 @@ local function spawn_head(at, rot)
     pcall(function() a:K2_SetActorRotation(rot, false) end)
     return a, kind
 end
+-- 1.9.50 (user 2026-12-05, screenshot: the head stuck out of a bare ceiling tile next to the vent; then: "a full
+-- mokujin doll, lying down in the vent with the head sticking out over the edge, watching from above").
+-- Cause of the bug: haunt.log "slow scan: prop_vent_C, 0 objects" / "prop_ventStatic_C, 0 objects": the base's ceiling
+-- vents are not vent props, so it always fell back to a random ceiling spot. Now: the ceiling vents are found among
+-- the level's static meshes (mesh name with "vent", flat and facing down, e.g. baseBuilding's base3vents_* meshes),
+-- once per level in the background and logged. The doll is the game's store mokujin (list_props mann1, as scare 34),
+-- frozen (no physics, not saved), lying in the vent tilted head-down, its head out of the vent toward the player; the
+-- body is above the ceiling, out of sight. No ceiling vent near = refused (vd_ceiling = old bare-ceiling fallback).
+M.DEFS[#M.DEFS + 1] = { key = "vd_tilt",  label = "Vent doll: head-down tilt (deg)", kind = "num", def = 35, min = 5, max = 80, step = 5 }
+M.DEFS[#M.DEFS + 1] = { key = "vd_drop",  label = "Vent doll: head below the vent (cm)", kind = "num", def = 22, min = 0, max = 80, step = 2 }
+M.DEFS[#M.DEFS + 1] = { key = "vd_out",   label = "Vent doll: head past vent centre (cm)", kind = "num", def = 10, min = -40, max = 60, step = 2 }
+M.DEFS[#M.DEFS + 1] = { key = "vd_len",   label = "Vent doll: doll height (cm)", kind = "num", def = 180, min = 120, max = 220, step = 5 }
+M.DEFS[#M.DEFS + 1] = { key = "vd_ceiling", label = "Vent doll: bare ceiling if no vent", kind = "tog", def = 0 }
+local VENTS = { list = nil, busy = false, n = 0, ms = 0 }
+local function vent_scan(sync)
+    if VENTS.busy then return end
+    VENTS.busy = true
+    local t0 = os.clock()
+    local all = FindAllOf("StaticMeshComponent") or {}
+    local ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+    local found, i, names = {}, 0, {}
+    local function chunk()
+        local stop = math.min(#all, i + (sync and #all or 1500))
+        for j = i + 1, stop do
+            local c = all[j]
+            pcall(function()
+                if not c:IsValid() then return end
+                local m = c.StaticMesh
+                if not m or not m:IsValid() then return end
+                local nm = m:GetFName():ToString():lower()
+                if not nm:find("vent") or nm:find("event") or nm:find("invent") or nm:find("prevent") then return end
+                local o, e, r = {}, {}, {}
+                ksl:GetComponentBounds(c, o, e, r)
+                if not o.X or not e.X then return end
+                found[#found + 1] = { X = o.X, Y = o.Y, Z = o.Z, ex = e.X, ey = e.Y, ez = e.Z, name = nm }
+                names[nm] = (names[nm] or 0) + 1
+            end)
+        end
+        i = stop
+        if i < #all then H.after(0.05, chunk); return end
+        VENTS.list, VENTS.busy, VENTS.n, VENTS.ms = found, false, #all, (os.clock() - t0) * 1000
+        local t = {}
+        for k, v in pairs(names) do t[#t + 1] = k .. " x" .. v end
+        log(string.format("vent doll: %d vent mesh(es) among %d static meshes (%s), %.0f ms%s", #found, #all,
+            #t > 0 and table.concat(t, ", ") or "none", VENTS.ms, sync and " in one frame" or " spread over frames"))
+    end
+    chunk()
+end
+M.vent_scan = vent_scan
+local function doll_kill(a)
+    if not H.valid(a) then return end
+    local g = H.gamemode()
+    local before = g and g.mannDest   -- prop_mannequin's destroy adds 0.1 to gamemode.mannDest (as main's mann_kill)
+    pcall(function() a:K2_DestroyActor() end)
+    if g and before then pcall(function() g.mannDest = before end) end
+end
 local function doll_stop(why, forget)
     D.gen = D.gen + 1
-    if not forget and H.valid(D.a) then kill(D.a); log("vent doll gone (" .. tostring(why) .. ")") end
+    if forget then VENTS.list = nil end   -- level change: scan again
+    if H.valid(D.a) then doll_kill(D.a); if not forget then log("vent doll gone (" .. tostring(why) .. ")") end end
     D.a = nil
 end
+-- A ceiling vent above the player: { at = centre of its lower face, kind }. Flat (height < half its width) and
+-- 0.6-5 m above the eyes, 1.5-8 m away, its lower face in clear view.
 local function doll_spot(cam, yaw, fixed)
+    if not VENTS.list then vent_scan(true) end
     local best, bd = nil, 1e9
+    for _, v in ipairs(VENTS.list or {}) do
+        local bottom = { X = v.X, Y = v.Y, Z = v.Z - v.ez }
+        if v.ez < 0.5 * math.min(v.ex, v.ey) and bottom.Z > cam.Z + 60 and bottom.Z < cam.Z + 500 then
+            local hd = hdist(bottom, cam)
+            if hd > 150 and hd < 800 and hd < bd and not H.trace(cam, short_of(cam, bottom, 15)) then
+                best, bd = { at = bottom, kind = "vent " .. v.name }, hd
+            end
+        end
+    end
     for _, cls in ipairs({ "prop_vent_C", "prop_ventStatic_C" }) do
         for _, v in ipairs(FindAllOf(cls) or {}) do
             if H.valid(v) then
                 local ok, l = pcall(H.loc, v)
                 if ok and l.Z > cam.Z + 60 and l.Z < cam.Z + 500 then
                     local hd = hdist(l, cam)
-                    if hd > 150 and hd < 800 and hd < bd and not H.trace(cam, short_of(cam, l, 20)) then best, bd = { X = l.X, Y = l.Y, Z = l.Z - 8 }, hd end
+                    if hd > 150 and hd < 800 and hd < bd and not H.trace(cam, short_of(cam, l, 20)) then best, bd = { at = l, kind = "vent prop" }, hd end
                 end
             end
         end
     end
-    if best then return best, "vent" end
+    if best then return best.at, best.kind end
+    if S.vd_ceiling == 0 then
+        return nil, string.format("no ceiling vent in view 1.5-8 m away (%d vent mesh(es) in this level)", #(VENTS.list or {}))
+    end
     if not H.indoors() then return nil, "no vent above the player and not indoors" end
     for _ = 1, 16 do
         local ang = yaw + (fixed and 180 or (math.random() < 0.5 and rnd(80, 180) or rnd(-180, -80)))
@@ -252,33 +350,56 @@ local function doll_spot(cam, yaw, fixed)
         if not H.trace(cam, base) then
             local up, hl = H.trace(base, { X = base.X, Y = base.Y, Z = base.Z + 500 })
             if up and hl and hl.Z - cam.Z > 60 then
-                local at = { X = base.X, Y = base.Y, Z = hl.Z - 6 }
-                if not H.trace(cam, short_of(cam, at, 20)) then return at, "ceiling" end
+                local at = { X = base.X, Y = base.Y, Z = hl.Z }
+                if not H.trace(cam, short_of(cam, at, 20)) then return at, "bare ceiling" end
             end
         end
     end
     return nil, "no vent or ceiling spot above the player"
 end
+-- Lying pose: up axis (feet -> head) points toward the player and vd_tilt down; face (+X, as scare 34 turns it) down.
+local function doll_pose(vent, cam)
+    local dx, dy = cam.X - vent.X, cam.Y - vent.Y
+    local n = math.max(1, math.sqrt(dx * dx + dy * dy)); dx, dy = dx / n, dy / n
+    local t = math.rad(S.vd_tilt)
+    local U = { X = dx * math.cos(t), Y = dy * math.cos(t), Z = -math.sin(t) }
+    local F = { X = -dx * math.sin(t), Y = -dy * math.sin(t), Z = -math.cos(t) }
+    local top = { X = vent.X + dx * S.vd_out, Y = vent.Y + dy * S.vd_out, Z = vent.Z - S.vd_drop }
+    local feet = { X = top.X - U.X * S.vd_len, Y = top.Y - U.Y * S.vd_len, Z = top.Z - U.Z * S.vd_len }
+    local head = { X = top.X - U.X * 12, Y = top.Y - U.Y * 12, Z = top.Z - U.Z * 12 }
+    local kml = StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
+    local rot = kml:MakeRotFromXZ(F, U)
+    return feet, { Pitch = rot.Pitch, Yaw = rot.Yaw, Roll = rot.Roll }, head
+end
 local function doll_run(fixed)
     if H.valid(D.a) then return false, "already there" end
     local cam, yaw = H.camera()
     if not cam then return false, "no camera" end
-    local at, where = doll_spot(cam, yaw, fixed)
-    if not at then return false, where end
-    local pitch = math.deg(math.atan(cam.Z - at.Z, math.max(1, hdist(at, cam))))   -- negative: it looks down at them
-    local a, kind = spawn_head(at, { Pitch = pitch, Yaw = face_yaw(at, cam), Roll = 0 })
-    if not a then return false, kind end
-    D.a = a
+    local vent, where = doll_spot(cam, yaw, fixed)
+    if not vent then return false, where end
+    local okp, feet, rot, head = pcall(doll_pose, vent, cam)
+    if not okp then return false, "pose failed: " .. tostring(feet) end
+    local out, m = {}, nil
+    pcall(function()
+        H.gamemode():spawnPropThroughGamemode(FName("mann1"), { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = feet, Scale3D = { X = 1, Y = 1, Z = 1 } }, 1, out)
+    end)
+    for _, v in pairs(out) do if H.valid(v) then m = v end end
+    if not m then return false, "mokujin spawn failed" end
+    pcall(function() m.StaticMesh:SetSimulatePhysics(false) end)   -- frozen in the pose, can't be grabbed (scare 34)
+    pcall(function() m.StaticMesh:SetCollisionEnabled(0) end)      -- it overlaps the ceiling; nothing to bump
+    pcall(function() m:setIgnoreSave(true) end)                     -- never in a save
+    pcall(function() m:K2_SetActorLocationAndRotation(feet, rot, false, {}, true) end)
+    D.a = m
     D.gen = D.gen + 1
     local gen, t0, seen = D.gen, os.clock(), false
     local function tick()
         if D.gen ~= gen then return end
-        if not H.valid(a) then D.a = nil; return end
-        local ok, ang, d, eye = pcall(look_angle, at)
+        if not H.valid(m) then D.a = nil; return end
+        local ok, ang, d, eye = pcall(look_angle, head)
         if ok then
-            if not seen and ang < 8 and d < 1500 and not H.trace(eye, short_of(eye, at, 20)) then
+            if not seen and ang < 8 and d < 1500 then
                 seen = true
-                local snd = M.jump(short_of(eye, at, 30), 2)
+                local snd = M.jump(short_of(eye, head, 30), 2)
                 log(string.format("vent doll: looked at from %.1f m, jumpscare %s", d / 100, tostring(snd)))
             elseif seen and ang > 30 then doll_stop("looked away"); return
             elseif not seen and (os.clock() - t0 > 300 or d > 2000) then doll_stop(d > 2000 and "player left" or "never seen"); return end
@@ -286,8 +407,8 @@ local function doll_run(fixed)
         H.after(0.1, tick)
     end
     H.after(0.1, tick)
-    return true, string.format("a doll's head pokes out of the %s %.1f m away, %.1f m above the eyes (%s)", where,
-        H.dist(at, cam) / 100, (at.Z - cam.Z) / 100, kind)
+    return true, string.format("a mokujin lies in the %s %.1f m away, head out %.1f m above the eyes (tilt %d deg, pose P%.0f Y%.0f R%.0f)",
+        where, H.dist(vent, cam) / 100, (head.Z - cam.Z) / 100, S.vd_tilt, rot.Pitch, rot.Yaw, rot.Roll)
 end
 
 -------------------------------------------------------------------------------- 49 mimic steps
@@ -946,14 +1067,14 @@ end
 M.EFFECTS = {
     watcher       = { cost = 3, cd = 900,  stop = watcher_stop, run = function(_, fx) return watcher_run(fx) end },
     vent_doll     = { cost = 3, cd = 900,  stop = doll_stop,    run = function(_, fx) return doll_run(fx) end },
-    mimic_steps   = { cost = 2, cd = 600,  stop = steps_stop,   run = function(_, fx) return steps_run(fx) end },
+    mimic_steps   = { cost = 4, cd = 600,  stop = steps_stop,   run = function(_, fx) return steps_run(fx) end },
     fake_safe     = { cost = 3, cd = 900,  stop = fake_stop,    run = function(_, fx) return fake_run(fx) end },
     lights_toward = { cost = 5, cd = 1200, stop = toward_stop,  run = function(_, fx) return toward_run(fx) end },
     dont_move     = { cost = 4, cd = 1200, stop = dm_stop,      run = function(_, fx) return dm_run(fx) end },
     infrasound    = { cost = 2, cd = 900,  stop = infra_stop,   run = function(_, fx) return infra_run(fx) end },
     red_light     = { cost = 3, cd = 900,  stop = red_stop,     run = function(_, fx) return red_run(fx) end },
     shadow_corner = { cost = 4, cd = 900,  stop = rv_stop,      run = function(_, fx) return reveal_run(false, fx) end },
-    jerky         = { cost = 5, cd = 1200, stop = rv_stop,      run = function(_, fx) return reveal_run(true, fx) end },
+    jerky         = { cost = 7, cd = 1200, stop = rv_stop,      run = function(_, fx) return reveal_run(true, fx) end },
     lurker        = { cost = 4, cd = 1800, stop = lurker_stop,  run = function(_, fx) return lurker_run(fx) end },
     lurker_now    = { cost = 1, cd = 0,    run = function() return lurker_now() end },
     lurker_end    = { cost = 1, cd = 0,    run = function() return lurker_end() end },

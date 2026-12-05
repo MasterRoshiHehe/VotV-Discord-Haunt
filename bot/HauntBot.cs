@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.39";
+    internal const string Version = "1.9.51";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -85,6 +85,8 @@ static class HauntBot
         new[] { "nightfall", "POOL: Nightfall (the day turns to night for a while)" }, new[] { "nightfall_lights", "POOL: Lights out + nightfall" },
         new[] { "blackout", "POOL: Blackout (base power breaks down + nightfall)" },
         new[] { "clatter", "Kitchen clatter (stops when they look)" }, new[] { "cut_off", "Cut-off message (3 emails, the last one stops)" },   // 1.9.38 FNAF batch 1
+        new[] { "wake_visitor", "Wake-up visitor (buy while they sleep)" }, new[] { "back_screen", "Back from the screen (while they use a computer)" },   // 1.9.43 FNAF batch 2
+        new[] { "wake_steps", "Wake-up footsteps (buy while they sleep)" }, new[] { "screen_breath", "Breath when they leave the screen (while they use a computer)" }, new[] { "echo", "Echo: copies up to 3 sounds they make, from another room" }, new[] { "runner", "Runner: fast steps sprint at them (close a door!)" }, new[] { "echo_once", "Echo (small): copies one sound they make" }, new[] { "runner_past", "Runner going past: fast steps run by and away" }, new[] { "door_breath", "Breathing behind a closed door near them (they open it: lights die)" }, new[] { "hello", "Hello? A laugh, then their flashlight won't work" }, new[] { "door_breath_short", "Breathing behind a door (small, 8 s)" }, new[] { "hello_once", "Hello? A whisper and a laugh (small, no flashlight)" }, new[] { "lying_guide", "Lying guide: a calm email leads them into a trap" }, new[] { "chimes", "Countdown chimes: a light goes out with each chime" }, new[] { "guide_small", "Lying guide (small): an email sends them somewhere, a breath" }, new[] { "chimes_short", "Chimes (small): 3 chimes, 3 lights out" }, new[] { "static_follow", "Static creeps room to room toward them (lights stop it)" }, new[] { "static_short", "Static (small): creeps closer for a bit" }, new[] { "vent_fail", "Vent failure: an alarm, then hallucinations until they reboot it" }, new[] { "ready_beep", "Keep it ready: a computer beeps; it fails if they leave it" }, new[] { "vent_short", "Vent failure (small): alarm, 10 s of hallucinations" }, new[] { "ready_short", "Keep it ready (small): 30 s, lights go if they leave" }, new[] { "toy", "Toy in the dark: it comes closer while the flashlight is off it" }, new[] { "showtime", "Showtime: power out, a tune and eyes in the doorway" }, new[] { "toy_small", "Toy in the dark (small): 30 s, no sting" }, new[] { "showtime_short", "Showtime (small): power out, a short tune, no sting" }, new[] { "night_shift", "POOL: Night shift (3 min, every scare costs 1 less)" }, new[] { "friend_turns", "The friend turns: their Kerfur stares in the dark (needs a Kerfur)" }, new[] { "night_hour", "POOL: Short night shift (90 s, every scare costs 1 less)" }, new[] { "friend_glance", "The friend glances: their Kerfur turns its head to them (needs a Kerfur)" },
         new[] { "random", "Random scare" },
     };
     // Prices (Spook Points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -95,11 +97,11 @@ static class HauntBot
     static readonly Dictionary<string, int> DefaultCost = new Dictionary<string, int> {
         { "bang", 1 }, { "breath", 1 }, { "email", 1 }, { "knock", 1 }, { "sound", 1 }, { "soundboard", 1 },
         { "cupboard", 2 }, { "door", 2 }, { "flashlight_flicker", 2 }, { "flicker", 2 }, { "light_on", 2 }, { "moved", 2 },
-        { "spawn", 2 }, { "sting", 2 }, { "switch", 2 }, { "throw", 2 }, { "tip", 2 }, { "voice", 2 },
+        { "spawn", 2 }, { "sting", 3 }, { "switch", 3 }, { "throw", 3 }, { "tip", 2 }, { "voice", 2 },
         { "water", 2 }, { "figure", 3 }, { "ghost", 3 }, { "power", 3 }, { "stalker", 3 }, { "doorside", 4 },
-        { "lights_out", 4 }, { "cupboards", 5 }, { "false_hunt", 5 }, { "presence", 5 }, { "ceiling", 6 }, { "dont_look", 6 },
-        { "mannequin", 7 }, { "storm", 13 }, { "long_night", 18 }, { "lurker_finale", 16 }, { "nightfall", 15 }, { "nightfall_lights", 18 }, { "blackout", 20 }, { "clatter", 2 }, { "cut_off", 3 }, { "eyes", 8 }, { "fog_hunt", 8 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 1 }, { "rearrange", 2 }, { "quiet", 2 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 2 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 5 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
-        { "chase", 9 }, { "lockdown", 15 } };
+        { "lights_out", 4 }, { "cupboards", 5 }, { "false_hunt", 5 }, { "presence", 6 }, { "ceiling", 6 }, { "dont_look", 6 },
+        { "mannequin", 7 }, { "storm", 13 }, { "long_night", 18 }, { "lurker_finale", 16 }, { "nightfall", 15 }, { "nightfall_lights", 18 }, { "blackout", 20 }, { "clatter", 2 }, { "cut_off", 3 }, { "wake_visitor", 6 }, { "back_screen", 7 }, { "wake_steps", 3 }, { "screen_breath", 3 }, { "echo", 8 }, { "runner", 9 }, { "echo_once", 4 }, { "runner_past", 5 }, { "door_breath", 6 }, { "hello", 5 }, { "door_breath_short", 4 }, { "hello_once", 3 }, { "lying_guide", 8 }, { "chimes", 7 }, { "guide_small", 5 }, { "chimes_short", 4 }, { "static_follow", 6 }, { "static_short", 4 }, { "vent_fail", 7 }, { "ready_beep", 9 }, { "vent_short", 4 }, { "ready_short", 5 }, { "toy", 7 }, { "showtime", 10 }, { "toy_small", 4 }, { "showtime_short", 6 }, { "night_shift", 14 }, { "friend_turns", 5 }, { "night_hour", 11 }, { "friend_glance", 2 }, { "eyes", 8 }, { "fog_hunt", 7 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 5 }, { "rearrange", 2 }, { "quiet", 3 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 4 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 7 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
+        { "chase", 10 }, { "lockdown", 15 } };
 
     static Dictionary<string, int> Prices()
     {
@@ -184,7 +186,7 @@ static class HauntBot
         return l;
     }
     // 1.9.17 pool-only spooks (cost 13-18): only through /haunt-pot, a second friend confirms, the mod runs one at a time
-    internal static readonly string[] Pooled = { "long_night", "lurker_finale", "lockdown", "storm", "nightfall", "nightfall_lights", "blackout" };   // 1.9.34 nightfalls
+    internal static readonly string[] Pooled = { "long_night", "lurker_finale", "lockdown", "storm", "nightfall", "nightfall_lights", "blackout", "night_shift", "night_hour" };   // 1.9.34 nightfalls
     // 1.9.29 teases (mod tease.lua, docs/TEASES.md): tease_<theme> = a harmless sound from one of the base's machines
     // (sometimes the real scare follows), payoff_<theme> = that real scare (cheaper while the theme is armed),
     // spook_<theme> = both in one purchase. Own commands /spook-tease, /spook-payoff, /spook-bundle, not /spook1..10:
@@ -886,7 +888,7 @@ static class HauntBot
             if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("day_discord:board-") || kv.Key.StartsWith("streak_discord:board-") ||
                                          kv.Key.StartsWith("pool_u") || kv.Key.StartsWith("day_u") || kv.Key.StartsWith("streak_u") ||
-                                         kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker" || kv.Key == "pooled" ||
+                                         kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker" || kv.Key == "pooled" || kv.Key == "screen" || kv.Key == "armed_fnaf" || kv.Key == "nightshift" ||
                                          kv.Key == "bonus" || kv.Key == "today" || kv.Key == "daily_free" || kv.Key == "heat" || kv.Key == "heat_on" || kv.Key == "heat_band" || kv.Key == "caught_on" || kv.Key == "caught_last")) sb.Append(kv.Key + "=" + kv.Value + "\n");
         lock (queue) { int wi = 0; foreach (var w in queue) sb.Append("wait_" + (++wi) + "=" + w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name.Replace("\n", " ") + "\n"); }
         foreach (var l in PotBus()) sb.Append(l + "\n");
@@ -2477,6 +2479,21 @@ static class HauntBot
             var f = m["lurker"].Split('|');
             long till; long.TryParse(f[0], out till);
             if (f.Length == 2 && till > now) sb.Append("\nLurker: running, " + Span((int)(till - now)) + " left, " + f[1] + " appearance(s) left (/spook1 Lurker: show it now / end it now).");
+        }
+        // 1.9.43 FNAF 64/66: armed until they leave a screen; screen=1 while they use one (friends time it)
+        if (m.ContainsKey("armed_fnaf"))
+        {
+            var f = m["armed_fnaf"].Split(' ');
+            int left;
+            if (f.Length == 2 && int.TryParse(f[1], out left) && left > 0) sb.Append("\nArmed: " + Label(f[0]) + ", " + Span(left) + " left (it happens when they leave the screen).");
+        }
+        if (m.ContainsKey("screen") && m["screen"].Trim() == "1") sb.Append("\nThey are using a screen right now.");
+        // 1.9.51 FNAF 89/91 night shift: nightshift=<unix till>|<discount>
+        if (m.ContainsKey("nightshift"))
+        {
+            var f = m["nightshift"].Split('|');
+            long till; long.TryParse(f[0], out till);
+            if (f.Length == 2 && till > now) sb.Append("\nNight shift: every scare costs " + f[1].Trim() + " less, " + Span((int)(till - now)) + " left.");
         }
         if (m.ContainsKey("pooled"))
         {
