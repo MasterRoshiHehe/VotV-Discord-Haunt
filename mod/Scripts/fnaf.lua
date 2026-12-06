@@ -50,6 +50,13 @@
 --  90 friend_turns  (1.9.51) their own Kerfur: lights out, it turns its head to them with a changed face, one step.
 --  91 night_hour    (1.9.51, pool only, light version of 89) 90 s.
 --  92 friend_glance (1.9.51, light version of 90) 4 s head turn, red light, lights and face untouched.
+--  93 noise         (1.9.54) 5 min noise meter: running, landing, doors, switches, drops and throws fill it, quiet drains
+--              it. Never strikes by itself: haunters tap (1 pt), UNLEASH from 50 % (2 pt: bangs + flicker; 75 %+ = the
+--              HUNT) or end it (0 pt).
+--  94 shut_in       (1.9.54, big) knocks at a door 15-25 m away, then it walks toward them 30-40 s: hidden behind a closed
+--              door = it rattles it once and leaves; found in the open = lights out and a sting.
+--  95 noise_short   (1.9.54, light version of 93) 2 min, 3 taps, no HUNT.
+--  96 shut_short    (1.9.54, light version of 94) 15-18 s search, caught = a breath.
 -- Prices (user 2026-12-05: judge cost by how scary, fill the thin price tiers): 63 = 6, 64 = 7 (6-7 had 3 scares),
 -- light versions 3 (1-2 points already had 21 each). Batch 3 (user: "some of them in the more empty categories"):
 -- 67 = 8, 68 = 9 (after the 2026-12-05 price map 7 had 4 scares, 8 had 3, 9 one), light 69 = 4, 70 = 5.
@@ -59,6 +66,7 @@
 -- Batch 7: 81 = 7, 82 = 9 (9 points had 2), light 83 = 4, 84 = 5.
 -- Batch 8: 85 = 7, 86 = 10 (10-12 points had 1 scare), light 87 = 4, 88 = 6.
 -- Batch 9: 89 = 14 pool (14 was empty), 90 = 5, light 91 = 11 pool (11-12 were empty), 92 = 2.
+-- Batch 10: 93 = 6 (plus 1-2 per tap/unleash), 94 = 9 (9 had 3), light 95 = 4, 96 = 5.
 -- Rules (FNAF-FEASIBILITY.md "Shared rules"): timers only through main's own list (H.after), every repeating check is
 -- an H.after chain that first checks its generation number; one-shot sounds only (nothing looping in batch 1);
 -- FindAllOf only once at a scare's start; every callback runs under pcall and ends its scare on an error; stop(why,
@@ -72,7 +80,8 @@ M.ORDER = { "clatter", "cut_off", "wake_visitor", "back_screen", "wake_steps", "
     "static_follow", "static_short",
     "vent_fail", "ready_beep", "vent_short", "ready_short",
     "toy", "showtime", "toy_small", "showtime_short",
-    "night_shift", "friend_turns", "night_hour", "friend_glance" }
+    "night_shift", "friend_turns", "night_hour", "friend_glance",
+    "noise", "shut_in", "noise_short", "shut_short" }
 M.LABEL = { clatter = "kitchen clatter", cut_off = "cut-off message", wake_visitor = "wake-up visitor",
     back_screen = "back from the screen", wake_steps = "wake-up steps", screen_breath = "screen breath",
     echo = "echo of you", runner = "runner", echo_once = "one echo", runner_past = "runner going past",
@@ -81,7 +90,9 @@ M.LABEL = { clatter = "kitchen clatter", cut_off = "cut-off message", wake_visit
     static_follow = "static that follows", static_short = "short static",
     vent_fail = "vent failure", ready_beep = "keep it ready", vent_short = "short vent failure", ready_short = "keep it ready (short)",
     toy = "toy in the dark", showtime = "showtime", toy_small = "toy in the dark (small)", showtime_short = "short showtime",
-    night_shift = "night shift", friend_turns = "the friend turns", night_hour = "short night shift", friend_glance = "the friend glances" }
+    night_shift = "night shift", friend_turns = "the friend turns", night_hour = "short night shift", friend_glance = "the friend glances",
+    noise = "noise meter", shut_in = "shut yourself in", noise_short = "noise meter (small)", shut_short = "shut yourself in (short)",
+    noise_tap = "noise meter: tap", noise_unleash = "noise meter: UNLEASH", noise_end = "noise meter: end" }
 -- F7 Debug > Tests rows and HauntBot's Discord names (bot/HauntBot.cs Scares[] must say the same)
 M.BOT_NAME = {
     clatter = "Kitchen clatter (stops when they look)",
@@ -116,10 +127,18 @@ M.BOT_NAME = {
     friend_turns = "The friend turns: their Kerfur stares in the dark (needs a Kerfur)",
     night_hour = "POOL: Short night shift (90 s, every scare costs 1 less)",
     friend_glance = "The friend glances: their Kerfur turns its head to them (needs a Kerfur)",
+    noise = "Noise meter: their noise fills it, YOU decide when it strikes (5 min)",
+    shut_in = "BIG: Shut yourself in (knocks, then it searches the base)",
+    noise_short = "Noise meter (small): 2 min, no HUNT",
+    shut_short = "Shut yourself in (short): 15-18 s search, a breath if caught",
+    noise_tap = "Noise meter: tap toward their last noise (noise running)",
+    noise_unleash = "Noise meter: UNLEASH (from 50 %, HUNT from 75 %)",
+    noise_end = "Noise meter: end it quietly",
 }
 -- 61-62 are small: random mode may pick them. 63-66 only make sense at their moment (waking, a screen).
 M.NOT_RANDOM = { wake_visitor = true, back_screen = true, wake_steps = true, screen_breath = true, runner = true, ready_beep = true,
-    night_shift = true, night_hour = true }   -- pool only (bought with /haunt-pot)
+    night_shift = true, night_hour = true,
+    noise = true, shut_in = true }   -- 93 is haunter-operated (user pick #3), 94 needs a door to hide behind   -- pool only (bought with /haunt-pot)
 -- held while asleep: main.lua's queue plays these first once the player wakes
 M.WAKE = { wake_visitor = true, wake_steps = true }
 
@@ -161,6 +180,10 @@ M.DEFS = {
     { key = "fn_kerf_min",       label = "Scare 90 stares from (s)",          kind = "num", def = 8,  min = 3,  max = 30,  step = 1 },
     { key = "fn_kerf_max",       label = "Scare 90 stares to (s)",            kind = "num", def = 12, min = 3,  max = 30,  step = 1 },
     { key = "fn_kerf_face",      label = "Scare 90 face: 0 spooky, 1 red, 2 stare", kind = "num", def = 0, min = 0, max = 2, step = 1 },
+    { key = "fn_noise_min",      label = "Scare 93 noise meter lasts (min)",  kind = "num", def = 5,  min = 2,  max = 15,  step = 1 },
+    { key = "fn_noise_pct",      label = "Scares 93/95 unleash from (%)",     kind = "num", def = 50, min = 20, max = 90,  step = 5 },
+    { key = "fn_shut_min",       label = "Scare 94 search from (s)",          kind = "num", def = 30, min = 10, max = 90,  step = 5 },
+    { key = "fn_shut_max",       label = "Scare 94 search to (s)",            kind = "num", def = 40, min = 10, max = 90,  step = 5 },
     { key = "fn_ready_snd",      label = "Scares 82/84 sound: 0 desk done, 1 ping, 2 microwave", kind = "num", def = 0, min = 0, max = 2, step = 1 },
 }
 
@@ -210,6 +233,13 @@ M.TESTS = {
     { id = "fn_friend_turns", label = "the friend turns (needs a Kerfur within 15 m)", fx = "friend_turns", num = 90 },
     { id = "fn_night_hour", label = "short night shift (30 s)", fx = "night_hour", num = 91 },
     { id = "fn_friend_glance", label = "the friend glances (needs a Kerfur within 15 m)", fx = "friend_glance", num = 92 },
+    { id = "fn_noise", label = "noise meter (90 s)", fx = "noise", num = 93 },
+    { id = "fn_noise_80", label = "noise meter: set 80 % (noise running)", fx = "noise", args = { "set80" }, num = 93 },
+    { id = "fn_noise_tap", label = "noise meter: tap (noise running)", fx = "noise_tap", num = 93 },
+    { id = "fn_noise_unleash", label = "noise meter: UNLEASH (noise running)", fx = "noise_unleash", num = 93 },
+    { id = "fn_shut_in", label = "shut yourself in (20 s search)", fx = "shut_in", num = 94 },
+    { id = "fn_noise_short", label = "noise meter small (90 s)", fx = "noise_short", num = 95 },
+    { id = "fn_shut_short", label = "shut yourself in short (15 s search)", fx = "shut_short", num = 96 },
 }
 
 local H, S = nil, nil
@@ -2291,6 +2321,288 @@ local function friend_turns(id, fixed)
         small and "" or ", face changed, red light")
 end
 
+-------------------------------------------------------------------------------- 93-96 noise meter, shut yourself in
+-- Game facts (dumps CL-18319896): mainPlayer_C GetVelocity (walk defSpeed 400, run ~800), bIsCrouched,
+-- CharacterMovement:IsFalling (a jump/fall ends = a landing); doors (door_C.isOpened) and light switches
+-- (trigger_lightRoot_C.isActive) through the echo's sensor; a held item (grabbing_actor) let go: its GetVelocity tells a
+-- throw from a drop. Noise meter NEVER attacks by itself (user rule): haunters watch it (status noise=) and press
+-- noise_tap / noise_unleash / noise_end. Shut in: knocks (metalDoorKnock_Cue) at a plain door 15-25 m away, a hunter
+-- point walks toward them (caught.lua's walk: eye 160 cm, a wall stops it, steps from where it is); hidden = a closed
+-- door_C within 1.1 m of the line hunter-eye -> camera (door_between) once, and not seen since. Rattle = jammed + doorOpen(false) wiggle (never
+-- jam()), the door goes on main's jammed_doors so big_end always unjams it (door_C.jammed is saved by the game).
+local NZ = { gen = 0, run = nil }   -- 93 / 95
+local SI = { gen = 0 }              -- 94 / 96 (main's big scare "shut_in" holds the run)
+local NOISE_GAIN = { run = 4, land = 8, door = 7, switch = 4, drop = 4, throw = 12 }
+local TAP = { KNOCK, INS .. "insanitySfx_metalClings_Cue.insanitySfx_metalClings_Cue" }
+
+local function noise_end(why)
+    local r = NZ.run
+    if not r then return end
+    NZ.gen = NZ.gen + 1
+    NZ.run = nil
+    if r.lights and H.lights_busy() == r.lights then H.lights_restore(r.id .. " " .. why) end
+    log(string.format("%s: %s (meter %.0f %%, %d tap(s) used)", r.id, why, r.pct, r.taps))
+end
+local function noise(id, args, fixed)
+    if args and args[1] == "set80" then
+        if not NZ.run then return false, "no noise session is running" end
+        NZ.run.pct = 80
+        return true, "noise meter set to 80 % (test)"
+    end
+    if NZ.run then return false, "not usable now: a noise session is already running" end
+    local cam = H.camera()
+    if not cam then return false, "no camera" end
+    local small = id == "noise_short"
+    local dur = fixed and 90 or (small and 120 or S.fn_noise_min * 60)
+    NZ.gen = NZ.gen + 1
+    local g = NZ.gen
+    NZ.run = { id = id, small = small, pct = 0, taps = 0, max_taps = small and 3 or 6, last_tap = -1e9, quiet = 0,
+        t0 = os.clock(), till = os.clock() + dur, till_unix = os.time() + math.floor(dur), st = {}, events = 0 }
+    local r = NZ.run
+    sense_near(r.st, cam)
+    local falling, held = false, nil
+    local function add(kind, at)
+        local n = NOISE_GAIN[kind] or 0
+        r.pct = math.min(100, r.pct + n)
+        r.quiet = 0
+        r.last_at = at
+        r.events = r.events + 1
+    end
+    local function tick()
+        if NZ.gen ~= g then return end
+        local c = H.camera()
+        if not c then noise_end("no camera"); return end
+        if os.clock() >= r.till then noise_end(string.format("faded at %.0f %%", r.pct)); return end
+        local p = H.player()
+        local loud = false
+        local v, crouch, fall = 0, false, false
+        pcall(function() local x = p:GetVelocity(); v = math.sqrt(x.X * x.X + x.Y * x.Y) end)
+        pcall(function() crouch = p.bIsCrouched == true end)
+        pcall(function() fall = p.CharacterMovement:IsFalling() == true end)
+        if v > (S.react_run_speed or 550) and not crouch then r.pct = math.min(100, r.pct + NOISE_GAIN.run * 0.25); r.quiet = 0; r.last_at = c; loud = true end
+        if falling and not fall then add("land", c); loud = true end
+        falling = fall
+        for _, e in ipairs(sense(r.st, c)) do
+            if e.kind == "door opened" or e.kind == "door closed" then add("door", c); loud = true
+            elseif e.kind == "light on" or e.kind == "light off" then add("switch", c); loud = true end
+        end
+        local h = held_item()
+        if held and not h then
+            local sp = 0
+            pcall(function() local x = held:GetVelocity(); sp = math.sqrt(x.X * x.X + x.Y * x.Y + x.Z * x.Z) end)
+            add(sp > 300 and "throw" or "drop", c); loud = true
+        end
+        held = h
+        if not loud then
+            r.quiet = r.quiet + 0.25
+            if r.quiet >= 3 then r.pct = math.max(0, r.pct - 2 * 0.25) end
+        end
+        H.after(0.25, guard(id .. " tick", tick, noise_end))
+    end
+    H.after(0.25, guard(id .. " tick", tick, noise_end))
+    return true, string.format("%s: %.0f s; the meter fills when they run, jump, drop or throw things, use doors and switches. It never strikes by itself: tap (1), UNLEASH from %d %% (2), end (0)",
+        M.LABEL[id], dur, S.fn_noise_pct)
+end
+local function noise_tap()
+    local r = NZ.run
+    if not r then return false, "no noise session is running" end
+    if r.taps >= r.max_taps then return false, string.format("no taps left (%d per session)", r.max_taps) end
+    if os.clock() - r.last_tap < 8 then return false, string.format("taps are 8 s apart (%.0f s left)", 8 - (os.clock() - r.last_tap)) end
+    local c, y = H.camera()
+    if not c then return false, "no camera" end
+    local dir = y + 180
+    local toward = "behind them"
+    if r.last_at then
+        local dx, dy = r.last_at.X - c.X, r.last_at.Y - c.Y
+        if dx * dx + dy * dy > 100 * 100 then dir = math.deg(math.atan(dy, dx)); toward = "toward their last noise" end
+    end
+    local n = math.random(2, 3)
+    local d0 = rnd(6, 10) * 100
+    local snd = TAP[math.random(#TAP)]
+    for i = 1, n do
+        local d = math.max(200, d0 - (i - 1) * 200)
+        H.after((i - 1) * rnd(0.6, 0.9), guard(r.id .. " tap", function()
+            local cc = H.camera()
+            if cc and NZ.run == r then H.play_at(snd, H.around(cc, dir, d, rnd(-20, 40)), 1.1, false) end
+        end))
+    end
+    r.taps = r.taps + 1
+    r.last_tap = os.clock()
+    r.pct = math.min(100, r.pct + 5)
+    log(string.format("%s: tap %d: %d taps %s, %.0f m and closer (meter %.0f %%)", r.id, r.taps, n, toward, d0 / 100, r.pct))
+    return true, string.format("%d taps %s (%d tap(s) left), meter %.0f %%", n, toward, r.max_taps - r.taps, r.pct)
+end
+-- 50-74 %: 3 hard bangs at the nearest closed door (else behind a wall), lights within 12 m flicker 2 s, steps run off
+local function noise_mid(r, c, y)
+    local how
+    local best, bd
+    for _, e in ipairs(near_list({ "door_C" }, c, 150, 2500)) do
+        local okd, opened = pcall(function() return e.a.isOpened end)
+        if okd and opened == false and (not best or e.d < bd) then best, bd = e, e.d end
+    end
+    local at
+    if best then at = best.l; how = string.format("3 bangs at a door %.0f m away", bd / 100)
+    else at = H.around(c, y + 180, 600, 0); how = "3 bangs behind them" end
+    for i = 0, 2 do H.after(i * 0.45, guard(r.id .. " bang", function() H.play_at(BANG, at, 1.6, true) end)) end
+    if not H.lights_busy() then
+        local groups = H.lit_groups(12)
+        if #groups > 0 then
+            r.lights = groups; H.lights_take(groups)
+            for i = 0, 7 do H.after(1.4 + i * 0.25, guard(r.id .. " flicker", function()
+                if H.lights_busy() == groups then pcall(H.lamps_set, groups, i % 2 == 1) end end)) end
+            H.after(3.6, guard(r.id .. " lights", function() if H.lights_busy() == groups then H.lights_restore(r.id .. " flicker over") end end))
+            how = how .. string.format(", %d light group(s) flicker", #groups)
+        end
+    end
+    local away = math.random(0, 359)
+    for i = 1, 6 do H.after(2 + i * 0.3, guard(r.id .. " steps", function()
+        local cc = H.camera(); if cc then H.play_at(STEP_FAST, H.around(cc, away, 300 + i * 150, -150), 1.0 - i * 0.1, false) end end)) end
+    return how .. ", steps run off"
+end
+local function noise_unleash()
+    local r = NZ.run
+    if not r then return false, "no noise session is running" end
+    if r.pct < S.fn_noise_pct then return false, string.format("the meter is only %.0f %% (unleash from %d %%)", r.pct, S.fn_noise_pct) end
+    local c, y = H.camera()
+    if not c then return false, "no camera" end
+    local pct = r.pct
+    local what
+    if pct >= 75 and not r.small then
+        local okh, mh = false, "the HUNT can't start now"
+        if H.big_running() then mh = "a big scare is running"
+        elseif EFF and EFF.hunt then okh, mh = EFF.hunt.run(nil, false) end
+        if okh then
+            H.mark_fx("hunt")
+            what = "the HUNT: " .. tostring(mh)
+        else
+            what = noise_mid(r, c, y)
+            H.after(2, guard(r.id .. " sting", function() H.sting() end))
+            what = what .. string.format(", a sting (HUNT refused: %s)", tostring(mh))
+        end
+    else
+        what = noise_mid(r, c, y)
+    end
+    -- the session ends; a flicker still running keeps its own lock until it gives the lights back
+    local lights = r.lights
+    r.lights = nil
+    NZ.gen = NZ.gen + 1
+    NZ.run = nil
+    log(string.format("%s: UNLEASHED at %.0f %%: %s%s", r.id, pct, what, lights and " (its flicker gives the lights back by itself)" or ""))
+    return true, string.format("UNLEASHED at %.0f %%: %s", pct, what)
+end
+local function noise_stop_cmd()
+    if not NZ.run then return false, "no noise session is running" end
+    noise_end("ended by a haunter")
+    return true, "noise meter ended quietly"
+end
+
+local function shut_over(why)
+    SI.gen = SI.gen + 1
+    local r = SI.run
+    SI.run = nil
+    if H.big_running() == "shut_in" then H.big_end(why) end
+    if r then log(string.format("%s: %s", r.id, why)) end
+end
+local function shut_in(id, fixed)
+    local cam, yaw = H.camera()
+    if not cam then return false, "no camera" end
+    local small = id == "shut_short"
+    -- where it knocks: a plain door 15-25 m away, else a bang behind a wall
+    local start, how
+    local doors = H.plain_doors(cam, 1500, 2500)
+    if #doors > 0 then
+        local e = doors[math.random(#doors)]
+        start, how = H.loc(e[1]), string.format("3 knocks at a door %.0f m away", e[2] / 100)
+    else
+        for _ = 1, 12 do
+            local at = H.around(cam, math.random(0, 359), rnd(15, 25) * 100, 0)
+            local blk, hit = H.trace(cam, at)
+            if blk and hit and H.dist(cam, hit) >= 200 then start = at; break end
+        end
+        if not start then return false, "not usable now: no door 15-25 m away and no wall to knock behind" end
+        how = string.format("3 bangs behind a wall %.0f m away", H.dist(cam, start) / 100)
+    end
+    local ok, why = H.big_start("shut_in")
+    if not ok then return false, "not usable now: " .. tostring(why) end
+    SI.gen = SI.gen + 1
+    local g = SI.gen
+    SI.run = { id = id, small = small }
+    local fz = floor_at(cam).Z
+    local h = { at = { X = start.X, Y = start.Y, Z = fz }, hidden = 0, t = 0, door = nil }
+    local T = small and (fixed and 15 or 18) or (fixed and 20 or rnd(S.fn_shut_min, S.fn_shut_max))
+    local snd = #doors > 0 and KNOCK or BANG
+    for i = 0, 2 do H.after(i * 0.5, guard(id .. " knock", function() if SI.gen == g then H.play_at(snd, start, 2.0, true) end end, shut_over)) end
+    local EYE = 160
+    local function caught_end(reason)
+        local c, y = H.camera()
+        local lights = "nothing lit"
+        if not H.lights_busy() then
+            local groups = H.lit_groups(12)
+            if #groups > 0 then H.lights_take(groups); pcall(H.lamps_set, groups, false); lights = string.format("%d light group(s) out", #groups) end
+        end
+        if small then H.breath(false)
+        elseif H.jump and c then H.jump(H.around(c, y + 180, 60, 10), 1.6)
+        else H.sting() end
+        log(string.format("%s: caught (%s): %s for 3 s, %s", id, reason, lights, small and "a breath" or "a sting behind the head"))
+        H.after(3, guard(id .. " end", function() if SI.gen == g then shut_over("caught, lights back") end end, shut_over))
+    end
+    local step_t = 0
+    local function tick()
+        if SI.gen ~= g then return end
+        if H.big_running() ~= "shut_in" then SI.run = nil; return end
+        local c = H.camera()
+        if not c then shut_over("no camera"); return end
+        h.t = h.t + 0.5
+        local dx, dy = c.X - h.at.X, c.Y - h.at.Y
+        local d = math.sqrt(dx * dx + dy * dy)
+        if d > 150 then
+            local s = math.min(d - 150, 140 * 0.5)
+            local nx = { X = h.at.X + dx / d * s, Y = h.at.Y + dy / d * s, Z = fz }
+            local from = { X = h.at.X, Y = h.at.Y, Z = fz + EYE }
+            if not H.trace(from, { X = nx.X, Y = nx.Y, Z = fz + EYE }) then h.at = nx
+            else   -- blocked: side-step 1-2 m
+                local side = (math.random() < 0.5 and 90 or -90) + math.deg(math.atan(dy, dx))
+                local sx = H.around({ X = h.at.X, Y = h.at.Y, Z = fz }, side, rnd(100, 200), 0)
+                if not H.trace(from, { X = sx.X, Y = sx.Y, Z = fz + EYE }) then h.at = { X = sx.X, Y = sx.Y, Z = fz } end
+            end
+        end
+        local eye = { X = h.at.X, Y = h.at.Y, Z = fz + EYE }
+        d = math.sqrt((c.X - eye.X) ^ 2 + (c.Y - eye.Y) ^ 2)
+        local door = door_between(eye, c)
+        local seen = not door and not H.trace(eye, c)
+        -- hidden = it can't see them and a closed door has stood between them (a side-step off the line keeps it)
+        if door then h.door = door end
+        if seen then h.hidden = 0 elseif h.door then h.hidden = h.hidden + 0.5 end
+        step_t = step_t + 0.5
+        if step_t >= 0.6 then step_t = 0; H.play_at(STEP, { X = h.at.X, Y = h.at.Y, Z = fz + 10 }, 0.6 + 0.5 * math.max(0, 1 - d / 2500), false) end
+        if h.t >= 2 and seen and d <= 200 then caught_end(string.format("found them in the open, %.1f m", d / 100)); return end
+        if h.t >= T then
+            if h.hidden >= 4 and h.door and H.valid(h.door) then
+                local dd = h.door
+                local rattled = false
+                pcall(function()
+                    if not dd.isMoving and not dd.jammed and not dd.superClosed then
+                        dd.jammed = true; H.jam_add(dd); dd:doorOpen(false); rattled = true
+                    end
+                end)
+                H.after(2.2, guard(id .. " unjam", function() if H.valid(dd) then pcall(function() dd.jammed = false end) end end))
+                local dl = H.loc(dd)
+                for i = 1, 3 do H.after(2.4 + 0.6 * i, guard(id .. " away", function()
+                    local cc = H.camera(); if cc then H.play_at(STEP, { X = dl.X + (dl.X - cc.X) * 0.25 * i, Y = dl.Y + (dl.Y - cc.Y) * 0.25 * i, Z = fz + 10 }, 0.5 - 0.1 * i, false) end end)) end
+                log(string.format("%s: they hid behind a closed door (%.1f s): it %s, three steps walk away", id, h.hidden, rattled and "rattles the door once" or "stops at the door"))
+                H.after(4.8, guard(id .. " end", function() if SI.gen == g then shut_over("they hid: it left") end end, shut_over))
+            else
+                caught_end("not hidden behind a closed door when the search ended")
+            end
+            return
+        end
+        H.after(0.5, guard(id .. " tick", tick, shut_over))
+    end
+    H.after(4, guard(id .. " tick", tick, shut_over))
+    return true, string.format("%s: %s; 4 s later it searches %.0f s (hide behind a closed door)", M.LABEL[id], how, T)
+end
+
+
 -------------------------------------------------------------------------------- module API
 -- PANIC, mod off (forget = nil) and a level change (forget = true). main calls it once per EFFECTS entry: idempotent.
 -- Nothing of batch 1 lives in the world (one-shot sounds, emails): stopping = no more sounds / parts.
@@ -2319,16 +2631,24 @@ local function stop(why, forget)
     if ST.run then show_end("stopped (" .. tostring(why) .. ")", forget) end
     if NS.run then ns_end("stopped (" .. tostring(why) .. ")", false) end
     if FT.run then friend_end("stopped (" .. tostring(why) .. ")", forget) end
+    if NZ.run then
+        if forget then NZ.run.lights = nil end
+        noise_end("stopped (" .. tostring(why) .. ")")
+    end
+    if SI.run then
+        if forget then SI.gen = SI.gen + 1; SI.run = nil   -- level change: main's big_end(why, true) drops the lists
+        else shut_over("stopped (" .. tostring(why) .. ")") end
+    end
     if forget then SL.asleep, SL.woke = false, -1e9 end
     CL.gen, CO.gen, WV.gen, BS.gen, EC.gen, RN.gen = CL.gen + 1, CO.gen + 1, WV.gen + 1, BS.gen + 1, EC.gen + 1, RN.gen + 1
     DB.gen, HE.gen, GD.gen, CH.gen = DB.gen + 1, HE.gen + 1, GD.gen + 1, CH.gen + 1
     SF.gen, VF.gen, RB.gen, TY.gen, ST.gen = SF.gen + 1, VF.gen + 1, RB.gen + 1, TY.gen + 1, ST.gen + 1
-    NS.gen, FT.gen = NS.gen + 1, FT.gen + 1
+    NS.gen, FT.gen, NZ.gen, SI.gen = NS.gen + 1, FT.gen + 1, NZ.gen + 1, SI.gen + 1
 end
 M.stop = stop
 
 -- an armed screen scare is waiting, not running: it does not hold the stress test
-function M.busy() return CL.run ~= nil or CO.run ~= nil or WV.run ~= nil or (BS.run ~= nil and BS.run.a ~= nil) or EC.run ~= nil or RN.run ~= nil or DB.run ~= nil or DB.lb ~= nil or HE.run ~= nil or (GD.run ~= nil and GD.run.arrived == true) or CH.run ~= nil or SF.run ~= nil or VF.run ~= nil or RB.run ~= nil or TY.run ~= nil or ST.run ~= nil or FT.run ~= nil end
+function M.busy() return CL.run ~= nil or CO.run ~= nil or WV.run ~= nil or (BS.run ~= nil and BS.run.a ~= nil) or EC.run ~= nil or RN.run ~= nil or DB.run ~= nil or DB.lb ~= nil or HE.run ~= nil or (GD.run ~= nil and GD.run.arrived == true) or CH.run ~= nil or SF.run ~= nil or VF.run ~= nil or RB.run ~= nil or TY.run ~= nil or ST.run ~= nil or FT.run ~= nil or NZ.run ~= nil or SI.run ~= nil end
 -- main.lua's 0.5 s loop, before it releases held scares: notice the wake the same tick
 function M.tick()
     local g, asleep = H.gamemode(), false
@@ -2343,8 +2663,10 @@ function M.status(f)
     if GD.run and not GD.run.arrived then f:write(string.format("armed_fnaf=%s:%s %d\n", GD.run.id, GD.run.sc.id,
         math.max(0, math.floor((GD.run.sent or os.clock()) + (S.fn_guide_wait * 60) - os.clock())))) end
     if NS.run then f:write(string.format("nightshift=%d|%d\n", NS.run.till_unix, math.floor(S.fn_ns_off))) end
+    -- 93/95: noise=<end unix>|<meter %>|<taps left>|<unleash from %> (HauntBot /haunt-status + its buttons)
+    if NZ.run then f:write(string.format("noise=%d|%d|%d|%d\n", NZ.run.till_unix, math.floor(NZ.run.pct), NZ.run.max_taps - NZ.run.taps, math.floor(S.fn_noise_pct))) end
 end
-M.RUNS = function() return { clatter = CL.run, cut_off = CO.run, wake = WV.run, screen = BS.run, sleep = SL, echo = EC.run, runner = RN.run, door = DB.run, door_lb = DB.lb, hello = HE.run, guide = GD.run, chimes = CH.run, static = SF.run, vent = VF.run, ready = RB.run, toy = TY.run, show = ST.run, night = NS.run, friend = FT.run } end   -- offline tests
+M.RUNS = function() return { clatter = CL.run, cut_off = CO.run, wake = WV.run, screen = BS.run, sleep = SL, echo = EC.run, runner = RN.run, door = DB.run, door_lb = DB.lb, hello = HE.run, guide = GD.run, chimes = CH.run, static = SF.run, vent = VF.run, ready = RB.run, toy = TY.run, show = ST.run, night = NS.run, friend = FT.run, noise = NZ.run, shut = SI.run } end   -- offline tests
 
 M.EFFECTS = {
     clatter = { cost = 2, cd = 600,  stop = stop, run = function(_, fixed) return clatter(fixed) end },
@@ -2379,6 +2701,14 @@ M.EFFECTS = {
     friend_turns  = { cost = 5, cd = 1800, stop = stop, run = function(_, fixed) return friend_turns("friend_turns", fixed) end },
     night_hour    = { cost = 11, cd = 0,   stop = stop, run = function(_, fixed) return night_shift("night_hour", fixed) end },
     friend_glance = { cost = 2, cd = 600,  stop = stop, run = function(_, fixed) return friend_turns("friend_glance", fixed) end },
+    noise         = { cost = 6, cd = 1800, stop = stop, run = function(args, fixed) return noise("noise", args, fixed) end },
+    shut_in       = { cost = 9, cd = 1800, stop = stop, run = function(_, fixed) return shut_in("shut_in", fixed) end },
+    noise_short   = { cost = 4, cd = 900,  stop = stop, run = function(args, fixed) return noise("noise_short", args, fixed) end },
+    shut_short    = { cost = 5, cd = 900,  stop = stop, run = function(_, fixed) return shut_in("shut_short", fixed) end },
+    -- 93/95 haunter controls (not scares: not in M.ORDER, no number, never random; HauntBot buttons on the noise reply)
+    noise_tap     = { cost = 1, cd = 0,    stop = stop, run = function() return noise_tap() end },
+    noise_unleash = { cost = 2, cd = 0,    stop = stop, run = function() return noise_unleash() end },
+    noise_end     = { cost = 0, cd = 0,    stop = stop, run = function() return noise_stop_cmd() end },
 }
 
 -- H: S, log, after, valid, asset, camera, dist, loc, trace, play_at, blocked, email, bang, flicker, around, player,
@@ -2393,7 +2723,8 @@ function M.init(helpers, effects)
         "around", "player", "gamemode", "sanity", "find_spot", "spawn_facing", "figure_setup", "breath",
         "play_2d", "plain_doors", "spawn", "snd_cut", "lit_groups", "lamps_set", "lights_busy", "lights_take", "lights_restore",
         "flash_busy", "flash_take", "flash_restore", "knock", "doorside", "cupboards", "cup_near", "cup_act", "sting", "play_pitch",
-        "spawn_item", "prop_held", "eyer_at", "big_running", "power_busy", "power_cut", "power_mine", "power_restore", "pool_only" }) do
+        "spawn_item", "prop_held", "eyer_at", "big_running", "power_busy", "power_cut", "power_mine", "power_restore", "pool_only",
+        "mark_fx", "big_start", "big_end", "jam_add" }) do
         assert(type(H[k]) == "function", "fnaf.lua: helper '" .. k .. "' missing")
     end
     assert(type(H.water_rows) == "table", "fnaf.lua: helper 'water_rows' missing")

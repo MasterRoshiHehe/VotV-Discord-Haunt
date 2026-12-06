@@ -25,6 +25,7 @@ foreach ($r in $roots) {
         Copy-Item (Join-Path $src 'Scripts\caught.lua') (Join-Path $dst 'Scripts\caught.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\stakes.lua') (Join-Path $dst 'Scripts\stakes.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\fnaf.lua') (Join-Path $dst 'Scripts\fnaf.lua') -Force
+        Copy-Item (Join-Path $src 'Scripts\where.lua') (Join-Path $dst 'Scripts\where.lua') -Force   # 1.9.56
         if (Test-Path (Join-Path $src 'Scripts\zikke.lua')) { Copy-Item (Join-Path $src 'Scripts\zikke.lua') (Join-Path $dst 'Scripts\zikke.lua') -Force }
         New-Item -ItemType Directory -Force (Join-Path $dst 'assets') | Out-Null
         Copy-Item (Join-Path $src 'assets\*.png') (Join-Path $dst 'assets') -Force
@@ -35,3 +36,8 @@ foreach ($r in $roots) {
     }
 }
 Write-Host "Haunt deployed to $n profile(s). main.lua sha256: $((Get-FileHash (Join-Path $src 'Scripts\main.lua')).Hash.Substring(0,12))"
+# List local mods in r2modman (mods.yml entry per Local-* folder; keeps r2modman's on/off switch). Close r2modman first.
+$reg = Join-Path (Split-Path -Parent $root) 'Claude\scripts\r2-local-mods.py'
+$py = Join-Path (Split-Path -Parent $root) 'Claude\.venv\Scripts\python.exe'
+if (-not (Test-Path $py)) { $py = 'python' }
+if (Test-Path $reg) { & $py -I $reg } else { Write-Host "r2-local-mods.py not found: Haunt will not show in r2modman's list." }

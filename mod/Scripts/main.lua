@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.52"
+local VERSION = "haunt 1.9.56"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -1632,6 +1632,9 @@ local function big_start(name)
     big = name; big_token = {}; FXF.big_t0 = os.clock()
     return true
 end
+-- 1.9.54: for fnaf.lua's 94 shut yourself in (these locals live only in this block)
+FXF.big_start = big_start
+FXF.jam_add = function(d) jammed_doors[#jammed_doors + 1] = d end
 -- 1.9.40: a big scare whose tick died (error) would stay "running" with its sounds; ended after S.snd_max_s.
 FXF.big_watch = function()
     if big and FXF.big_t0 and os.clock() - FXF.big_t0 > S.snd_max_s then big_end(string.format("watchdog: still running after %d s", S.snd_max_s)) end
@@ -2454,6 +2457,14 @@ do
         if ok2 then FXF.heat = m else print("[Haunt] heat.lua init failed: " .. tostring(e2) .. "\n") end
     else print("[Haunt] heat.lua not loaded: " .. tostring(m) .. "\n") end
 end
+-- 1.9.56 where the player is / what they do (where.lua) for friends: HauntBot shows it. FXF.where = module or nil.
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "where.lua")
+    if ok and type(m) == "table" then
+        local ok2, e2 = pcall(m.init, { S = S, log = log }, DEFS)
+        if ok2 then FXF.where = m else print("[Haunt] where.lua init failed: " .. tostring(e2) .. "\n") end
+    else print("[Haunt] where.lua not loaded: " .. tostring(m) .. "\n") end
+end
 -- 1.9.31 caught / safe (caught.lua, docs/STAKES.md): HUNT, Lockdown, The Chase end caught or safe. FXF.caught = module or nil.
 do
     local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "caught.lua")
@@ -2641,7 +2652,12 @@ do
                 after(t, function() if power_busy == mine then power_restore("timer") end end)
                 return true, string.format("base lights power cut for %.0f s (%d rooms saved)", t, #rooms), mine
             end,
-            pool_only = function(n) return MORE ~= nil and MORE.POOL[n] == true end }, EFFECTS)   -- 1.9.51 night shift
+            pool_only = function(n) return MORE ~= nil and MORE.POOL[n] == true end,   -- 1.9.51 night shift
+            -- 1.9.54 (93-96): a HUNT unleashed from the noise meter takes the hunt's cooldown; 94 is a big scare whose
+            -- rattled door goes on jammed_doors so big_end always unjams it
+            mark_fx = function(n) last_fx[n] = os.time() end,
+            big_start = function(n) return FXF.big_start(n) end, big_end = function(why) big_end(why) end,
+            jam_add = function(d) FXF.jam_add(d) end }, EFFECTS)
         -- 1.9.51: 89/91 night shift are pool-only (more.lua's pot rules); "running" = the shift is on
         if ok2 and MORE then
             MORE.POOL.night_shift = true; MORE.POOL.night_hour = true
@@ -2810,7 +2826,7 @@ EFFECTS.ritual = setmetatable({ cost = 0, run = function(args, fixed)
     local n = tonumber(args and args[1]) or (fixed and 2 or 0)
     local now = os.time()
     if not fixed and last_big and now - last_big < S.big_gap then
-        return false, string.format("a big scare ran %d min ago (big scares at most every %d min)", math.floor((now - last_big) / 60), math.floor(S.big_gap / 60))
+        return false, string.format("a big scare ran %d min ago (big scares at most every %d min, next one in %d:%02d)", math.floor((now - last_big) / 60), math.floor(S.big_gap / 60), math.floor((S.big_gap - (now - last_big)) / 60), (S.big_gap - (now - last_big)) % 60)
     end
     local pool_ = {}
     local function ready(x) return S["fx_" .. x] ~= 0 and not (last_fx[x] and now - last_fx[x] < EFFECTS[x].cd) end
@@ -2992,7 +3008,7 @@ local function run_effect(name, args, source, payers)
         for _, t in ipairs(recent) do if now - t < 60 then keep[#keep + 1] = t end end
         recent = keep
         if not why and #recent >= S.per_minute then why = string.format("already %d scares this minute (max %d)", #recent, S.per_minute) end
-        if not why and e.cost >= 6 and last_big and now - last_big < S.big_gap then why = string.format("a big scare ran %d min ago (big scares at most every %d min)", math.floor((now - last_big) / 60), math.floor(S.big_gap / 60)) end
+        if not why and e.cost >= 6 and last_big and now - last_big < S.big_gap then why = string.format("a big scare ran %d min ago (big scares at most every %d min, next one in %d:%02d)", math.floor((now - last_big) / 60), math.floor(S.big_gap / 60), math.floor((S.big_gap - (now - last_big)) / 60), (S.big_gap - (now - last_big)) % 60) end
         if payers then
             local have = 0
             for k, n in pairs(payers) do have = have + n; if not why and pool(k).b < n then why = "a friend in the pot no longer has the points he put in" end end
@@ -3309,9 +3325,9 @@ local function command(line)
         local why = blocked()
         local wait = S.queue_on ~= 0 and from:find("^discord") and HELD.WHY[why] and name ~= "soundboard" and name ~= "voice"
         if wait and #HELD.list < S.queue_max then
-            HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, t = os.time(), payers = payers }
+            HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, t = os.time(), payers = payers, rid = rid }   -- 1.9.55: rid = tell the friend later
             ok, code = true, 2
-            msg = string.format("waiting: %s, it plays when that is over (%d waiting, kept %d min, Spook Points are checked then)", why, #HELD.list, S.queue_min)
+            msg = string.format("waiting: %s, it plays when that is over (%d waiting, kept %d min, Spook Points are used then and you get a message)", why, #HELD.list, S.queue_min)
             log("queued " .. name .. " from " .. from .. ": " .. why .. " (" .. #HELD.list .. " waiting)")
         elseif wait then ok, msg = false, why .. ", and already " .. #HELD.list .. " scares are waiting (max " .. S.queue_max .. ")"
         elseif name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from, payers) end
@@ -3352,6 +3368,7 @@ local function write_status()
     if FXF.nightfall then pcall(FXF.nightfall.status, f) end   -- 1.9.34 nightfall=idle|fall|hold|rise
     if FXF.fnaf then pcall(FXF.fnaf.status, f) end   -- 1.9.38 FNAF scares
     if HAUNT_ZIKKE then pcall(HAUNT_ZIKKE.status, f) end
+    if FXF.where then pcall(FXF.where.update, player, gamemode, gps); pcall(FXF.where.status, f) end   -- 1.9.56 time, place, activity
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
         local who = h.payers and "a pot" or h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from:gsub("^discord:", "")
@@ -3388,7 +3405,7 @@ function FM.page_of(d)
         per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, react_on = 1, tease_on = 1, update_notice = 1 }
     local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, snd_loop_s = 1, snd_max_s = 1, remote_volume = 1, mute_discord = 1 }
     local BUDGET = { budget_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1 }
-    local DISCORD = { allow_discord = 1, voice_seconds = 1, panic_refund = 1 }
+    local DISCORD = { allow_discord = 1, voice_seconds = 1, panic_refund = 1, where_on = 1 }
     local FRIENDS = { streak_on = 1, streak_pts = 1, pair_on = 1, pair_s = 1, pair_pts = 1,
         mission_on = 1, mission_min = 1, mission_pay = 1, ritual_min = 1, ritual_cd = 1, pot_discount = 1, pot_min = 1, pooled_cd = 1 }
     if MAIN[k] then return "main" elseif BUDGET[k] then return "budget" elseif AUDIO[k] then return "audio"
@@ -3794,6 +3811,7 @@ local function forget_world(why)
     local b = big_end(why, true)
     if INTERF then pcall(INTERF.stop, why) end
     if HAUNT_ZIKKE then pcall(HAUNT_ZIKKE.stop, why) end
+    if FXF.where then pcall(FXF.where.forget) end
     for _, e in pairs(EFFECTS) do if rawget(e, "stop") then pcall(e.stop, why, true) end end   -- 44-46
     hunt_busy, stalker_busy, remote_until = false, false, 0
     lights_busy, power_busy, flash_busy, trip_busy = nil, nil, nil, false
@@ -3854,13 +3872,23 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
                 if FXF.fnaf then for i, x in ipairs(HELD.list) do if FXF.fnaf.WAKE[x.name] then table.insert(HELD.list, 1, table.remove(HELD.list, i)); break end end end
                 local h = table.remove(HELD.list, 1)
                 local age = os.time() - h.t
+                local ok, msg
                 if age > S.queue_min * 60 then
+                    ok, msg = false, string.format("it waited %d min (kept %d min), so it was dropped", math.floor(age / 60), S.queue_min)
                     log(string.format("dropped waiting %s from %s: it waited %d min (keep for %d min)", h.name, h.from, math.floor(age / 60), S.queue_min))
                 else
-                    local ok, msg
                     if h.name == "random" then ok, msg = random_scare(h.from) else ok, msg = run_effect(h.name, h.args, h.from, h.payers) end
                     log(string.format("waited %d s, then %s: %s", age, ok and "played" or "not played", tostring(msg)))
                     HELD.next_at = os.time() + math.random(5, 10)
+                end
+                -- 1.9.55 (friend 2026-12-06): a waiting scare's points are taken when it plays; tell the friend (HauntBot
+                -- posts later_<rid>) so a later refusal does not look like it ate points
+                if h.rid then
+                    if not ok then msg = tostring(msg or "") .. "; no Spook Points used" end
+                    results[#results + 1] = string.format("rpool=%s %d %d", h.rid, pool(key_of(h.from)).b, S.budget_max)
+                    results[#results + 1] = string.format("later=%s %d %s %s", h.rid, ok and 1 or 0, h.name, (tostring(msg or ""):gsub("[\r\n]", " ")))
+                    while #results > 40 do table.remove(results, 1) end
+                    write_status()
                 end
             end
             if S.random ~= 0 and S.enabled ~= 0 then

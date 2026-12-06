@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.9.56
+- **Friends see the in-game time, where you are and what you are doing.** /haunt-status, the HauntBot Player board
+  and the bot's Discord status now show e.g. "In game: Day 12, 23:41 (storm). Where: in the base bedroom. Doing: sleeping."
+  Places come from the game itself: every named room (base rooms, vents, basement, sub-basement, bunker, bunkhouse,
+  wind turbines, cult village, kill shed, wine cellar, mountain tunnel, rift, caves, backrooms), each satellite by name
+  (Bravo to Yankee), "outside the base", near a landmark, or "in the woods, N m from the base", plus the caves, the void,
+  the dream dimensions and the Halloween maps. Activities: paused, asleep, dreaming, dead, knocked down, at a computer
+  (which one), minigames (server, transformer, bolts, safe, arcade), ATM, printer, workbench, oven, TV, radio, notebook,
+  inventory, driving the ATV, sitting (on what), climbing / on a ladder, swimming, running / walking / crouching,
+  holding or using a tool (sweeping, mopping, digging, fishing, metal detecting, armed...), carrying or dragging things, on fire.
+- Turn it off: F7 > Discord > "Friends see time, place, activity". Updated every 2 s from the status file the mod already
+  writes; the Discord status changes at most once a minute.
+- Needs HauntBot 1.9.56 (friends too, to see it on their Player board). Includes 1.9.55.
+
+## 1.9.55
+- **A waiting scare now tells the friend when it plays, and what it cost.** A scare sent while the player is paused
+  or asleep waits and takes its Spook Points only when it plays. The friend used to hear nothing then, so a later
+  "Did not happen ... no Spook Points used. Your Spook Points now 1/10" looked like the refused scare ate the points
+  (a friend's countdown chimes waited 5 s, played and took 7 points; his HUNT 9 min later was refused by the big-scare
+  gap). Now a second answer arrives when the waiting scare plays (or is dropped): "Your waiting scare (...) happened:
+  ... Your Spook Points now 0/10." Works for /spook commands and the player board. Needs HauntBot 1.9.55 on the
+  player's PC, and on the friend's PC for board scares.
+- The big-scare refusal now says when the next big scare is possible ("next one in 0:43").
+
+## 1.9.54
+- **Four new scares, 93-96** (Discord: 6, 9, 4 and 5 points). 95 and 96 are lighter versions of 93 and 94.
+  93 is run by the friends: after buying it they get three buttons (tap 1 point, UNLEASH 2 points, end free) and
+  /haunt-status shows how full it is. 94 is a big scare. Details in `docs/SCARES.md` (spoilers).
+- Test buttons: F7 > Debug [SPOILERS] > Tests (93-96 sit with the other FNAF tests); settings under
+  F7 > Debug [SPOILERS] > Scare tuning > FNAF scares.
+- HauntBot 1.9.54 knows the new scares and buttons; mod and HauntBot share one version.
+
+## 1.9.53
+- **HauntBot shows the right prices.** The app's scare list could show old prices (a friend saw Asmongold at 1 point,
+  the game charges 5): it read them from the game's status file even when that file was left over from an older mod.
+  Now the file's prices count only while the game is running; otherwise the app uses its own version's prices.
+- **Scaring another player shows his game's prices.** When you pick a friend on the left of the scare board, the price
+  list now comes from his game (his game is the one that takes the points). Needs HauntBot 1.9.53 on both PCs; with an
+  older HauntBot on his side the list falls back to your prices.
+- Mod unchanged apart from the version number (mod and HauntBot share one version).
+
 ## 1.9.52
 - **HauntBot: no spoilers in its window.** With "No spoilers" ticked (on by default, top of the HauntBot window),
   the log no longer shows which friend scared you, when, or that a scare is waiting. Start, connection and error

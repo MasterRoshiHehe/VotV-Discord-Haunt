@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.52";
+    internal const string Version = "1.9.56";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -86,7 +86,7 @@ static class HauntBot
         new[] { "blackout", "POOL: Blackout (base power breaks down + nightfall)" },
         new[] { "clatter", "Kitchen clatter (stops when they look)" }, new[] { "cut_off", "Cut-off message (3 emails, the last one stops)" },   // 1.9.38 FNAF batch 1
         new[] { "wake_visitor", "Wake-up visitor (buy while they sleep)" }, new[] { "back_screen", "Back from the screen (while they use a computer)" },   // 1.9.43 FNAF batch 2
-        new[] { "wake_steps", "Wake-up footsteps (buy while they sleep)" }, new[] { "screen_breath", "Breath when they leave the screen (while they use a computer)" }, new[] { "echo", "Echo: copies up to 3 sounds they make, from another room" }, new[] { "runner", "Runner: fast steps sprint at them (close a door!)" }, new[] { "echo_once", "Echo (small): copies one sound they make" }, new[] { "runner_past", "Runner going past: fast steps run by and away" }, new[] { "door_breath", "Breathing behind a closed door near them (they open it: lights die)" }, new[] { "hello", "Hello? A laugh, then their flashlight won't work" }, new[] { "door_breath_short", "Breathing behind a door (small, 8 s)" }, new[] { "hello_once", "Hello? A whisper and a laugh (small, no flashlight)" }, new[] { "lying_guide", "Lying guide: a calm email leads them into a trap" }, new[] { "chimes", "Countdown chimes: a light goes out with each chime" }, new[] { "guide_small", "Lying guide (small): an email sends them somewhere, a breath" }, new[] { "chimes_short", "Chimes (small): 3 chimes, 3 lights out" }, new[] { "static_follow", "Static creeps room to room toward them (lights stop it)" }, new[] { "static_short", "Static (small): creeps closer for a bit" }, new[] { "vent_fail", "Vent failure: an alarm, then hallucinations until they reboot it" }, new[] { "ready_beep", "Keep it ready: a computer beeps; it fails if they leave it" }, new[] { "vent_short", "Vent failure (small): alarm, 10 s of hallucinations" }, new[] { "ready_short", "Keep it ready (small): 30 s, lights go if they leave" }, new[] { "toy", "Toy in the dark: it comes closer while the flashlight is off it" }, new[] { "showtime", "Showtime: power out, a tune and eyes in the doorway" }, new[] { "toy_small", "Toy in the dark (small): 30 s, no sting" }, new[] { "showtime_short", "Showtime (small): power out, a short tune, no sting" }, new[] { "night_shift", "POOL: Night shift (3 min, every scare costs 1 less)" }, new[] { "friend_turns", "The friend turns: their Kerfur stares in the dark (needs a Kerfur)" }, new[] { "night_hour", "POOL: Short night shift (90 s, every scare costs 1 less)" }, new[] { "friend_glance", "The friend glances: their Kerfur turns its head to them (needs a Kerfur)" },
+        new[] { "wake_steps", "Wake-up footsteps (buy while they sleep)" }, new[] { "screen_breath", "Breath when they leave the screen (while they use a computer)" }, new[] { "echo", "Echo: copies up to 3 sounds they make, from another room" }, new[] { "runner", "Runner: fast steps sprint at them (close a door!)" }, new[] { "echo_once", "Echo (small): copies one sound they make" }, new[] { "runner_past", "Runner going past: fast steps run by and away" }, new[] { "door_breath", "Breathing behind a closed door near them (they open it: lights die)" }, new[] { "hello", "Hello? A laugh, then their flashlight won't work" }, new[] { "door_breath_short", "Breathing behind a door (small, 8 s)" }, new[] { "hello_once", "Hello? A whisper and a laugh (small, no flashlight)" }, new[] { "lying_guide", "Lying guide: a calm email leads them into a trap" }, new[] { "chimes", "Countdown chimes: a light goes out with each chime" }, new[] { "guide_small", "Lying guide (small): an email sends them somewhere, a breath" }, new[] { "chimes_short", "Chimes (small): 3 chimes, 3 lights out" }, new[] { "static_follow", "Static creeps room to room toward them (lights stop it)" }, new[] { "static_short", "Static (small): creeps closer for a bit" }, new[] { "vent_fail", "Vent failure: an alarm, then hallucinations until they reboot it" }, new[] { "ready_beep", "Keep it ready: a computer beeps; it fails if they leave it" }, new[] { "vent_short", "Vent failure (small): alarm, 10 s of hallucinations" }, new[] { "ready_short", "Keep it ready (small): 30 s, lights go if they leave" }, new[] { "toy", "Toy in the dark: it comes closer while the flashlight is off it" }, new[] { "showtime", "Showtime: power out, a tune and eyes in the doorway" }, new[] { "toy_small", "Toy in the dark (small): 30 s, no sting" }, new[] { "showtime_short", "Showtime (small): power out, a short tune, no sting" }, new[] { "night_shift", "POOL: Night shift (3 min, every scare costs 1 less)" }, new[] { "friend_turns", "The friend turns: their Kerfur stares in the dark (needs a Kerfur)" }, new[] { "night_hour", "POOL: Short night shift (90 s, every scare costs 1 less)" }, new[] { "friend_glance", "The friend glances: their Kerfur turns its head to them (needs a Kerfur)" }, new[] { "noise", "Noise meter: their noise fills it, YOU decide when it strikes (5 min)" }, new[] { "shut_in", "BIG: Shut yourself in (knocks, then it searches the base)" }, new[] { "noise_short", "Noise meter (small): 2 min, no HUNT" }, new[] { "shut_short", "Shut yourself in (short): 15-18 s search, a breath if caught" }, new[] { "noise_tap", "Noise meter: tap toward their last noise (noise running)" }, new[] { "noise_unleash", "Noise meter: UNLEASH (from 50 %, HUNT from 75 %)" }, new[] { "noise_end", "Noise meter: end it quietly" },
         new[] { "random", "Random scare" },
     };
     // Prices (Spook Points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -100,18 +100,47 @@ static class HauntBot
         { "spawn", 2 }, { "sting", 3 }, { "switch", 3 }, { "throw", 3 }, { "tip", 2 }, { "voice", 2 },
         { "water", 2 }, { "figure", 3 }, { "ghost", 3 }, { "power", 3 }, { "stalker", 3 }, { "doorside", 4 },
         { "lights_out", 4 }, { "cupboards", 5 }, { "false_hunt", 5 }, { "presence", 6 }, { "ceiling", 6 }, { "dont_look", 6 },
-        { "mannequin", 7 }, { "storm", 13 }, { "long_night", 18 }, { "lurker_finale", 16 }, { "nightfall", 15 }, { "nightfall_lights", 18 }, { "blackout", 20 }, { "clatter", 2 }, { "cut_off", 3 }, { "wake_visitor", 6 }, { "back_screen", 7 }, { "wake_steps", 3 }, { "screen_breath", 3 }, { "echo", 8 }, { "runner", 9 }, { "echo_once", 4 }, { "runner_past", 5 }, { "door_breath", 6 }, { "hello", 5 }, { "door_breath_short", 4 }, { "hello_once", 3 }, { "lying_guide", 8 }, { "chimes", 7 }, { "guide_small", 5 }, { "chimes_short", 4 }, { "static_follow", 6 }, { "static_short", 4 }, { "vent_fail", 7 }, { "ready_beep", 9 }, { "vent_short", 4 }, { "ready_short", 5 }, { "toy", 7 }, { "showtime", 10 }, { "toy_small", 4 }, { "showtime_short", 6 }, { "night_shift", 14 }, { "friend_turns", 5 }, { "night_hour", 11 }, { "friend_glance", 2 }, { "eyes", 8 }, { "fog_hunt", 7 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 5 }, { "rearrange", 2 }, { "quiet", 3 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 4 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 7 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
+        { "mannequin", 7 }, { "storm", 13 }, { "long_night", 18 }, { "lurker_finale", 16 }, { "nightfall", 15 }, { "nightfall_lights", 18 }, { "blackout", 20 }, { "clatter", 2 }, { "cut_off", 3 }, { "wake_visitor", 6 }, { "back_screen", 7 }, { "wake_steps", 3 }, { "screen_breath", 3 }, { "echo", 8 }, { "runner", 9 }, { "echo_once", 4 }, { "runner_past", 5 }, { "door_breath", 6 }, { "hello", 5 }, { "door_breath_short", 4 }, { "hello_once", 3 }, { "lying_guide", 8 }, { "chimes", 7 }, { "guide_small", 5 }, { "chimes_short", 4 }, { "static_follow", 6 }, { "static_short", 4 }, { "vent_fail", 7 }, { "ready_beep", 9 }, { "vent_short", 4 }, { "ready_short", 5 }, { "toy", 7 }, { "showtime", 10 }, { "toy_small", 4 }, { "showtime_short", 6 }, { "night_shift", 14 }, { "friend_turns", 5 }, { "night_hour", 11 }, { "friend_glance", 2 }, { "noise", 6 }, { "shut_in", 9 }, { "noise_short", 4 }, { "shut_short", 5 }, { "noise_tap", 1 }, { "noise_unleash", 2 }, { "noise_end", 0 }, { "eyes", 8 }, { "fog_hunt", 7 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 5 }, { "rearrange", 2 }, { "quiet", 3 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 4 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 7 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
         { "chase", 10 }, { "lockdown", 15 } };
 
     static Dictionary<string, int> Prices()
     {
         long age;
         var p = new Dictionary<string, int>(DefaultCost);
-        foreach (var kv in ReadStatus(out age))
+        var m = ReadStatus(out age);
+        // 1.9.53 (user: a friend's app showed Asmongold at 1, the game charges 5): haunt_status.txt stays on disk after the
+        // game closes, so an old file (from a mod older than 1.9.43) kept old prices in the app for good. Its prices count
+        // only while the game is running now; otherwise this version's prices (the same as the mod of this version).
+        if (age > PriceFreshSeconds) return p;
+        foreach (var kv in m)
         {
             int c;
             if (kv.Key.StartsWith("cost_") && int.TryParse(kv.Value, out c)) p[kv.Key.Substring(5)] = c;
         }
+        return p;
+    }
+    const long PriceFreshSeconds = 120;
+
+    // 1.9.53: prices sent to the other players' apps: "id:n,..." for every price that differs from DefaultCost (normally
+    // only the teases), with this copy's version (botv) so the receiver knows which DefaultCost they are relative to.
+    static string CostDiff()
+    {
+        int d;
+        return string.Join(",", Prices().Where(kv => !DefaultCost.TryGetValue(kv.Key, out d) || d != kv.Value).OrderBy(kv => kv.Key).Select(kv => kv.Key + ":" + kv.Value));
+    }
+    // A remote player's prices, as his game charges them (his game is the one that takes the points). Null = his
+    // HauntBot is older than 1.9.53 (sends no prices).
+    internal static Dictionary<string, int> RemotePrices(Remote r)
+    {
+        string diff;
+        if (r == null || !r.Kv.TryGetValue("costs", out diff)) return null;
+        var p = new Dictionary<string, int>(DefaultCost);   // a different botv: prices it didn't send are this version's (best guess)
+        foreach (var e in diff.Split(','))
+        {
+            int i = e.LastIndexOf(':'), c;
+            if (i > 0 && int.TryParse(e.Substring(i + 1), out c)) p[e.Substring(0, i)] = c;
+        }
+        foreach (var kv in r.Kv) { int c; if (kv.Key.StartsWith("cost_payoff_") && int.TryParse(kv.Value, out c)) p[kv.Key.Substring(5)] = c; }
         return p;
     }
 
@@ -891,13 +920,16 @@ static class HauntBot
     {
         long age;
         var m = ReadStatus(out age);
+        try { Presence(age <= 15 ? m : null); } catch (Exception e) { Log("Discord status: " + e.Message); }   // 1.9.56
         var sb = new StringBuilder("HB1 st " + Me + "\npid=" + PlayerId + "\ngame=" + (age <= 15 ? "1" : "0") + "\n");
         foreach (var k in new[] { "enabled", "allow_discord", "budget", "budget_max", "state", "held", "version", "last" })
             if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
+        sb.Append("botv=" + Version + "\ncosts=" + CostDiff() + "\n");   // 1.9.53 this game's prices for the other players' apps
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("day_discord:board-") || kv.Key.StartsWith("streak_discord:board-") ||
                                          kv.Key.StartsWith("pool_u") || kv.Key.StartsWith("day_u") || kv.Key.StartsWith("streak_u") ||
-                                         kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker" || kv.Key == "pooled" || kv.Key == "screen" || kv.Key == "armed_fnaf" || kv.Key == "nightshift" ||
-                                         kv.Key == "bonus" || kv.Key == "today" || kv.Key == "daily_free" || kv.Key == "heat" || kv.Key == "heat_on" || kv.Key == "heat_band" || kv.Key == "caught_on" || kv.Key == "caught_last")) sb.Append(kv.Key + "=" + kv.Value + "\n");
+                                         kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker" || kv.Key == "pooled" || kv.Key == "screen" || kv.Key == "armed_fnaf" || kv.Key == "nightshift" || kv.Key == "noise" ||
+                                         kv.Key == "bonus" || kv.Key == "today" || kv.Key == "daily_free" || kv.Key == "heat" || kv.Key == "heat_on" || kv.Key == "heat_band" || kv.Key == "caught_on" || kv.Key == "caught_last" ||
+                                         kv.Key == "where_on" || kv.Key == "gtime" || kv.Key == "where" || kv.Key == "doing" || kv.Key == "weather")) sb.Append(kv.Key + "=" + kv.Value + "\n");   // 1.9.56 where/doing
         lock (queue) { int wi = 0; foreach (var w in queue) sb.Append("wait_" + (++wi) + "=" + w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name.Replace("\n", " ") + "\n"); }
         foreach (var l in PotBus()) sb.Append(l + "\n");
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("cd_")))
@@ -1027,7 +1059,7 @@ static class HauntBot
                 {
                     if (Nm(h[3]) != Nm(Me) && h[3] != "everyone") return;
                     lock (busDone) if (!busDone.Add(h[2])) return;
-                    string text = RunBoard(rest, h[4], h.Length >= 6 ? h[5] : null);   // h[5]: the sender's Discord id (1.9.37)
+                    string text = RunBoard(rest, h[4], h.Length >= 6 ? h[5] : null, h[2]);   // h[5]: the sender's Discord id (1.9.37)
                     Http("POST", BusUrl(""), BusText("HB1 res " + h[2] + " " + Nm(Me) + "\n" + text), true);
                 }
                 else if (h.Length >= 4 && h[1] == "res")   // HB1 res <rid> <player>
@@ -1042,7 +1074,7 @@ static class HauntBot
     }
 
     // A board command for this PC's game: the same path as a friend's /scare (budget, cooldowns, waiting while asleep).
-    static string RunBoard(string line, string from, string uid = null)
+    static string RunBoard(string line, string from, string uid = null, string busRid = null)
     {
         // trust boundary: one line, a known scare, arguments only hex (the email words)
         if (!System.Text.RegularExpressions.Regex.IsMatch(line, "^[a-z0-9_]+( [0-9A-F]{0,2000}){0,3}$")) return "Not a scare I know.";   // 1.9.33: email sender = 3rd
@@ -1063,6 +1095,7 @@ static class HauntBot
         string answer = null;
         for (int i = 0; i < 16 && answer == null; i++) { Thread.Sleep(250); answer = FindResult(rid); }
         string text = answer ?? "Sent, but the game did not answer yet (loading or a long pause?).";
+        if (busRid != null && text.StartsWith("Waiting:")) WatchHeld(rid, null, busRid, line.Split(' ')[0], from);
         LogSpoiler(from + " -> " + line.Split(' ')[0] + " (player board): " + text);
         return text;
     }
@@ -1080,17 +1113,25 @@ static class HauntBot
             try { mid = Str(Json.DeserializeObject(Http("POST", BusUrl(""), BusText("HB1 cmd " + rid + " " + Nm(target) + " " + Nm(Me) + (MyWalletKey().StartsWith("u") ? " " + MyWalletKey().Substring(1) : "") + "\n" + line), true)) as Dictionary<string, object>, "id"); }
             catch (Exception e) { BoardSay("Not sent: " + e.Message); }
             Thread.Sleep(30000);   // answers come within a few seconds; then the command is removed from the channel
-            lock (myCmds) myCmds.Remove(rid);
             if (mid != null) try { Http("DELETE", BusUrl("/" + mid), null, true); } catch { }
+            Thread.Sleep(15 * 60000);   // 1.9.55: a waiting scare (player asleep/paused) answers again when it plays, up to 10 min later
+            lock (myCmds) myCmds.Remove(rid);
         });
     }
 
     internal static string BoardKey(string player) { return "discord:board-" + Safe(player); }
     // 1.9.22 (user): the board's scare list uses the same price groups as /spook1../spook10 (Tiers, this game's prices);
     // Discord's /spook2b splits are merged back into one price. Pool-only spooks need a pot, so they are not here.
-    internal static List<KeyValuePair<int, List<string[]>>> BoardTiers()
+    // 1.9.53: the prices of the game the scare goes to (a friend's game charges its own prices), else this game's
+    internal static Dictionary<string, int> BoardPrices(string target)
     {
-        var p = Prices();
+        if (target == null || target == "everyone" || target.Equals(Me, StringComparison.OrdinalIgnoreCase)) return Prices();
+        return RemotePrices(FindOnline(target)) ?? Prices();
+    }
+    internal static string BoardPriceKey(string target) { return string.Join(",", BoardPrices(target).OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value)); }
+    internal static List<KeyValuePair<int, List<string[]>>> BoardTiers(string target = null)
+    {
+        var p = BoardPrices(target);
         int c = 0;
         return Tiers(p).SelectMany(t => t.Value).Concat(Teases).Where(x => x[0] != "voice" && x[0] != "soundboard")   // 1.9.29 teases too
             .GroupBy(x => p.TryGetValue(x[0], out c) ? c : -1).OrderBy(g => g.Key)
@@ -1216,7 +1257,7 @@ static class HauntBot
     }
     static readonly Dictionary<string, Pot> pots = new Dictionary<string, Pot>();
     static readonly string NotifyFile = Path.Combine(Dir, "hauntbot_notify.txt"), IamFile = Path.Combine(Dir, "hauntbot_iam.txt");
-    internal static readonly string[] NoPot = { "random", "voice", "soundboard", "email", "lurker_now", "lurker_end" };
+    internal static readonly string[] NoPot = { "random", "voice", "soundboard", "email", "lurker_now", "lurker_end", "noise_tap", "noise_unleash", "noise_end" };
 
     // <uid>=<value> files; every copy keeps its own (each one sees every command)
     static Dictionary<string, string> KvFile(string file, string key, string set)
@@ -2044,17 +2085,29 @@ static class HauntBot
             string answer = null;
             for (int i = 0; i < 16 && answer == null; i++) { Thread.Sleep(250); answer = FindResult(rid); }
             text = answer ?? "Sent, but the game did not answer yet (loading or a long pause?).";
+            if (text.StartsWith("Waiting:")) WatchHeld(rid, tok, null, scare.Split(' ')[0], uname);
         }
-        Answer(tok, (waited ? "Your waiting scare: " : "") + text, followup);
+        // 1.9.54: a started noise meter (93/95) gets its control buttons (tap 1, UNLEASH 2, end 0)
+        object[] comps = null;
+        string first = scare.Split(' ')[0];
+        string me = PlayerName != "" ? ":" + PlayerName : "";   // buttons go to this player's HauntBot only
+        if ((first == "noise" || first == "noise_short") && text.Contains("never strikes by itself"))
+            comps = new object[] { new Dictionary<string, object> { { "type", 1 }, { "components", new object[] {
+                new Dictionary<string, object> { { "type", 2 }, { "style", 2 }, { "label", "Tap (1)" }, { "custom_id", "fx:noise_tap" + me } },
+                new Dictionary<string, object> { { "type", 2 }, { "style", 4 }, { "label", "UNLEASH (2)" }, { "custom_id", "fx:noise_unleash" + me } },
+                new Dictionary<string, object> { { "type", 2 }, { "style", 2 }, { "label", "End (0)" }, { "custom_id", "fx:noise_end" + me } } } } } };
+        Answer(tok, (waited ? "Your waiting scare: " : "") + text, followup, comps);
         LogSpoiler(uname + " -> " + scare.Split(' ')[0] + ": " + text);
     }
 
-    static void Answer(string tok, string text, bool followup)
+    static void Answer(string tok, string text, bool followup, object[] comps = null)
     {
         try
         {
-            if (followup) Http("POST", Api + "/webhooks/" + appId + "/" + tok, Json.Serialize(new Dictionary<string, object> { { "content", Tag(text) }, { "flags", 64 } }), false);
-            else Http("PATCH", Api + "/webhooks/" + appId + "/" + tok + "/messages/@original", Json.Serialize(new Dictionary<string, object> { { "content", Tag(text) } }), false);
+            var body = new Dictionary<string, object> { { "content", Tag(text) } };
+            if (comps != null) body["components"] = comps;
+            if (followup) { body["flags"] = 64; Http("POST", Api + "/webhooks/" + appId + "/" + tok, Json.Serialize(body), false); }
+            else Http("PATCH", Api + "/webhooks/" + appId + "/" + tok + "/messages/@original", Json.Serialize(body), false);
         }
         catch (Exception e) { Log("Could not answer the friend on Discord: " + e.Message); }
     }
@@ -2422,7 +2475,7 @@ static class HauntBot
                 int eq = line.IndexOf('=');
                 if (eq < 1) continue;
                 string k = line.Substring(0, eq), v = line.Substring(eq + 1).TrimEnd('\r');
-                if (k == "result" || k == "place" || k == "rpool") { int sp = v.IndexOf(' '); if (sp > 0) m[k + "_" + v.Substring(0, sp)] = v.Substring(sp + 1); }
+                if (k == "result" || k == "place" || k == "rpool" || k == "later") { int sp = v.IndexOf(' '); if (sp > 0) m[k + "_" + v.Substring(0, sp)] = v.Substring(sp + 1); }
                 else m[k] = v;
             }
             long t;
@@ -2430,6 +2483,50 @@ static class HauntBot
         }
         catch (IOException) { }
         return m;
+    }
+
+    // 1.9.55 (friend 2026-12-06): a scare that waited (player asleep/paused) takes its Spook Points when it plays.
+    // The game writes later_<rid>=<ok> <scare> <message> then; the friend gets a second answer with the real points,
+    // so a later "Did not happen" does not look like it ate them.
+    class Held { public int Rid; public string Tok, BusRid, Scare, Who; public DateTime At; }
+    static readonly List<Held> held = new List<Held>();
+    static Thread heldThread;
+    static void WatchHeld(int rid, string tok, string busRid, string scare, string who)
+    {
+        lock (held)
+        {
+            held.Add(new Held { Rid = rid, Tok = tok, BusRid = busRid, Scare = scare, Who = who, At = DateTime.UtcNow });
+            if (heldThread == null) { heldThread = new Thread(HeldLoop) { IsBackground = true, Name = "waiting scares" }; heldThread.Start(); }
+        }
+    }
+    static void HeldLoop()
+    {
+        while (true)
+        {
+            Thread.Sleep(2000);
+            List<Held> now;
+            lock (held) { held.RemoveAll(x => (DateTime.UtcNow - x.At).TotalMinutes > 14); now = held.ToList(); }   // Discord tokens last 15 min
+            if (now.Count == 0) continue;
+            long age;
+            var m = ReadStatus(out age);
+            foreach (var h in now)
+            {
+                string r;
+                if (!m.TryGetValue("later_" + h.Rid, out r)) continue;
+                lock (held) held.Remove(h);
+                var p = r.Split(new[] { ' ' }, 3);
+                string msg = p.Length > 2 ? p[2] : "", pl, budget = "";
+                if (m.TryGetValue("rpool_" + h.Rid, out pl)) { var b = pl.Split(' '); if (b.Length >= 2) budget = " Your Spook Points now " + b[0] + "/" + b[1] + "."; }
+                string text = "Your waiting scare (" + Label(h.Scare) + ") " + (p[0] == "1" ? "happened: " : "did not happen: ") + msg + "." + budget;
+                try
+                {
+                    if (h.Tok != null) Answer(h.Tok, text, true);
+                    else if (h.BusRid != null && busChannel != null) Http("POST", BusUrl(""), BusText("HB1 res " + h.BusRid + " " + Nm(Me) + "\n" + text), true);
+                }
+                catch (Exception e) { Log("Could not tell a friend that a waiting scare played: " + e.Message); }
+                LogSpoiler(h.Who + " -> " + h.Scare + " (waited): " + text);
+            }
+        }
     }
 
     static string FindResult(int rid)
@@ -2501,6 +2598,13 @@ static class HauntBot
             long till; long.TryParse(f[0], out till);
             if (f.Length == 2 && till > now) sb.Append("\nNight shift: every scare costs " + f[1].Trim() + " less, " + Span((int)(till - now)) + " left.");
         }
+        // 1.9.54 FNAF 93/95 noise meter: noise=<unix till>|<meter %>|<taps left>|<unleash from %>
+        if (m.ContainsKey("noise"))
+        {
+            var f = m["noise"].Split('|');
+            long till; long.TryParse(f[0], out till);
+            if (f.Length == 4 && till > now) sb.Append("\nNoise meter: " + f[1].Trim() + " % (unleash from " + f[3].Trim() + " %, HUNT from 75 %), " + Span((int)(till - now)) + " left, " + f[2].Trim() + " tap(s) left (/spook buttons: tap, UNLEASH, end).");
+        }
         if (m.ContainsKey("pooled"))
         {
             var f = m["pooled"].Split('|');
@@ -2541,6 +2645,37 @@ static class HauntBot
     }
 
     // 1.9.26 heat meter: friends only (the player never sees it; their own window and /haunt-iam hide it)
+    // 1.9.56 (user 2026-12-06): in-game time, where the player is and what they do, so friends who don't watch the
+    // stream can pick a fitting spook. From the mod (where.lua); the player can turn it off (F7 > Discord).
+    internal static string WhereText(Dictionary<string, string> m)
+    {
+        if (!m.ContainsKey("doing") || (m.ContainsKey("where_on") && m["where_on"] == "0")) return "";
+        Func<string, string> g = k => m.ContainsKey(k) ? m[k] : "";
+        string t = g("gtime"), w = g("weather");
+        return (t != "" ? "In game: " + t + (w != "" ? " (" + w + ")" : "") + "\n" : "") + "Where: " + g("where") + "\nDoing: " + g("doing");
+    }
+
+    // Discord status of the bot: "<player>: Day 12, 23:41 - in the base bedroom - sleeping". Sent only when it changes,
+    // at most once a minute (Discord allows 5 a minute); cleared when the game stops or the player turned it off.
+    static string presLast = null;
+    static DateTime presAt = DateTime.MinValue;
+    static void Presence(Dictionary<string, string> m)
+    {
+        var ws = current;
+        if (ws == null || ws.State != WebSocketState.Open) { presLast = null; return; }
+        string text = "";
+        if (m != null && m.ContainsKey("doing") && !(m.ContainsKey("where_on") && m["where_on"] == "0"))
+        {
+            Func<string, string> g = k => m.ContainsKey(k) ? m[k] : "";
+            text = (PlayerName != "" ? PlayerName + ": " : "") + g("gtime") + " - " + g("where") + " - " + g("doing");
+            if (text.Length > 128) text = text.Substring(0, 125) + "...";
+        }
+        if (text == presLast || (DateTime.UtcNow - presAt).TotalSeconds < 60) return;
+        presLast = text; presAt = DateTime.UtcNow;
+        var acts = text == "" ? new object[0] : new object[] { new Dictionary<string, object> { { "name", "Custom Status" }, { "type", 4 }, { "state", text } } };
+        Send(ws, new Dictionary<string, object> { { "op", 3 }, { "d", new Dictionary<string, object> { { "since", null }, { "activities", acts }, { "status", "online" }, { "afk", false } } } }).Wait(5000);
+    }
+
     internal static string HeatText(Dictionary<string, string> m)
     {
         if (!m.ContainsKey("heat") || (m.ContainsKey("heat_on") && m["heat_on"] == "0")) return "";
@@ -2586,6 +2721,8 @@ static class HauntBot
         if (age > 15) return "The player's game is not running (or the Haunt mod is not loaded) right now.";
         string s = m.ContainsKey("enabled") && m["enabled"] == "1" ? "Haunt is ON." : "Haunt is OFF in the player's menu (scares are refused).";
         if (m.ContainsKey("allow_discord") && m["allow_discord"] == "0") s += " Discord scares are turned off.";
+        string where = WhereText(m);   // 1.9.56
+        if (where != "") s += "\n" + where + "\n";
         string mx = m.ContainsKey("budget_max") ? m["budget_max"] : "?";
         // one Spook Points per haunter (1.9.5); a friend who never scared yet has a full one
         if (poolKey != null) s += " Your Spook Points " + (m.ContainsKey("pool_" + poolKey) ? m["pool_" + poolKey] : mx) + "/" + mx + ".";
@@ -3670,10 +3807,12 @@ class HauntForm : Form
     static string Hex(string text) { return BitConverter.ToString(Encoding.UTF8.GetBytes(text ?? "")).Replace("-", ""); }
 
     // price list from this game's prices (the same ones Discord shows); keeps the picked price when it still exists
+    string boardTiersKey;
     void BoardTiersLoad()
     {
         string was = boardTier.SelectedItem as string;
-        boardTiers = HauntBot.BoardTiers();
+        boardTiersKey = HauntBot.BoardPriceKey(BoardTargetQuiet());
+        boardTiers = HauntBot.BoardTiers(BoardTargetQuiet());
         boardTier.BeginUpdate();
         boardTier.Items.Clear();
         foreach (var t in boardTiers) boardTier.Items.Add((t.Key < 0 ? "Other" : t.Key + (t.Key == 1 ? " point" : " points")) + " (" + t.Value.Count + ")");
@@ -3759,6 +3898,7 @@ class HauntForm : Form
     void BoardInfo()
     {
         string who = BoardTargetQuiet();
+        if (boardTiers != null && HauntBot.BoardPriceKey(who) != boardTiersKey) BoardTiersLoad();   // 1.9.53 other player picked, or prices changed
         string text;
         if (who == null)
             text = HauntBot.BusReady ? "No other player is online right now. Players show up here while their HauntBot is running and connected (and drop out about 40 s after it stops)."
@@ -3785,6 +3925,8 @@ class HauntForm : Form
         sb.Append(r.Name + "   (updated " + ago + " s ago, mod " + v("version") + ")\n\n");
         sb.Append("Haunt: " + (v("enabled") == "1" ? "ON" : "OFF (scares are refused)") + (v("allow_discord") == "0" ? ", friends' scares turned off" : "") + "\n");
         sb.Append("Right now: " + v("state") + "\n");
+        string where = HauntBot.WhereText(r.Kv);   // 1.9.56
+        if (where != "") sb.Append(where + "\n");
         string mine = "pool_" + HauntBot.MyWalletKey();
         sb.Append("Your Spook Points here: " + (r.Kv.ContainsKey(mine) ? r.Kv[mine] : v("budget_max")) + "/" + v("budget_max") + "\n");
         string free = HauntBot.FreeText(r.Kv, HauntBot.MyWalletKey()).Trim();
