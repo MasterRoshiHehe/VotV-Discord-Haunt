@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.56";
+    internal const string Version = "1.9.57";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -326,6 +326,8 @@ static class HauntBot
 
     public static event Action<string> LogLine;      // the window shows these
     public static event Action<string> StateChanged;
+    public static event Action<string, string, bool> LiveLine;   // 1.9.57 live debug log window: source, line, spoiler
+    public static bool LiveLog = false;                          // 1.9.57 "Live debug log" (live_log), off by default
     public static bool HideNames = true;              // 1.9.52 surprise / no spoilers: friends' scare activity (who, what, when, queued) stays out of the window, full detail only in hauntbot.log
     public static string BotName = null;
     public static string BotId = null;
@@ -339,6 +341,7 @@ static class HauntBot
     {
         string line = DateTime.Now.ToString("HH:mm:ss ") + s;
         var h = LogLine; if (h != null) try { h(line); } catch { }
+        var lv = LiveLine; if (lv != null) try { lv("bot", line, false); } catch { }
         try { lock (fileLock) File.AppendAllText(LogFile, line + Environment.NewLine); } catch { }
     }
 
@@ -347,6 +350,7 @@ static class HauntBot
     {
         string line = DateTime.Now.ToString("HH:mm:ss ") + s;
         if (!HideNames) { var h = LogLine; if (h != null) try { h(line); } catch { } }
+        var lv = LiveLine; if (lv != null) try { lv("bot", line, true); } catch { }
         try { lock (fileLock) File.AppendAllText(LogFile, line + Environment.NewLine); } catch { }
     }
 
@@ -709,6 +713,7 @@ static class HauntBot
             else if (k == "max_delay") { int c; if (int.TryParse(v, out c)) maxDelay = Math.Max(0, Math.Min(840, c)); }
             else if (k == "queue_per_friend") { int c; if (int.TryParse(v, out c)) perFriend = Math.Max(1, c); }
             else if (k == "hide_names") HideNames = v != "0";
+            else if (k == "live_log") LiveLog = v == "1";
             else if (k == "update_check") CheckUpdates = v != "0";   // 1.9.20: on by default (the old check_updates key is ignored)
             else if (k == "mod_folder") ModDir = v;
             else if (k == "player") PlayerName = v;
@@ -724,6 +729,7 @@ static class HauntBot
             "# HauntBot settings. Keep this file private: the token logs in as your bot.\r\n" +
             "token=" + token + "\r\nrole=" + roleName + "\r\ncooldown=" + cooldown + "\r\nsoundboard_cooldown=" + sbCooldown +
             "\r\nhide_names=" + (HideNames ? 1 : 0) +
+            "\r\n# live_log=1: open the live debug log window with HauntBot (local files only)\r\nlive_log=" + (LiveLog ? 1 : 0) +
             "\r\n# update_check=1: ask github.com for the newest version at start and every 6 hours (nothing about you is sent)\r\nupdate_check=" + (CheckUpdates ? 1 : 0) +
             "\r\n# mod_folder: the Haunt mod's folder in your mod manager profile (empty = found automatically)\r\nmod_folder=" + ModDir +
             "\r\n# start_with_game=1: a Windows startup entry starts HauntBot hidden in the tray; it connects only while the game runs\r\nstart_with_game=" + (StartWithGame ? 1 : 0) +
@@ -2455,6 +2461,7 @@ static class HauntBot
                     byte[] b = Encoding.UTF8.GetBytes(line + "\n");
                     f.Write(b, 0, b.Length);
                 }
+                var lv = LiveLine; if (lv != null) try { lv("bridge", "-> game: " + line, LiveLogForm.BridgeSpoiler(line)); } catch { }
                 return;
             }
             catch (IOException) { if (i >= 10) throw; Thread.Sleep(50); }
@@ -3256,7 +3263,22 @@ class HauntForm : Form
     readonly Label title, status, game, tokenMsg, waiting;
     readonly TextBox tokenBox, logBox;
     readonly Button btnStart, btnStop, btnInvite;
-    readonly CheckBox chkMute, chkHide, chkUpd, chkGame;
+    readonly CheckBox chkMute, chkHide, chkUpd, chkGame, chkLive;
+    LiveLogForm live;
+    bool mainClosing = false;
+    void ShowLive(bool on)
+    {
+        if (on)
+        {
+            if (live == null || live.IsDisposed)
+            {
+                live = new LiveLogForm(Icon);
+                live.FormClosed += (s, e) => { live = null; if (!mainClosing && chkLive.Checked) chkLive.Checked = false; };
+            }
+            live.Show(); if (live.WindowState == FormWindowState.Minimized) live.WindowState = FormWindowState.Normal; live.Activate();
+        }
+        else if (live != null && !live.IsDisposed) live.Close();
+    }
     Label banner;
     string warned;
     NotifyIcon tray;
@@ -3412,6 +3434,15 @@ class HauntForm : Form
 
         // log
         L(this, "What is happening", 18, 540, 300, 20, Purple, F(10, FontStyle.Bold));
+        // 1.9.57: live debug log in its own window (game log, HauntBot log, status changes, bridge), follows No spoilers
+        chkLive = new CheckBox { Text = "Live debug log (own window)", Left = 330, Top = 539, Width = 236, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.LiveLog };
+        chkLive.CheckedChanged += (s, e) =>
+        {
+            HauntBot.LiveLog = chkLive.Checked;
+            try { HauntBot.SaveConfig(); } catch { }
+            ShowLive(chkLive.Checked);
+        };
+        Controls.Add(chkLive);
         L(this, "Waiting scares", 572, 236, 212, 20, Purple, F(10, FontStyle.Bold));
         waiting = L(this, "", 572, 258, 212, 148, Dim, F(8.5f, FontStyle.Regular));
         chkGame = new CheckBox { Text = "Start with the game", Left = 572, Top = 410, Width = 212, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.StartWithGame };
@@ -3487,11 +3518,12 @@ class HauntForm : Form
         }
         if (HauntBot.StartupNew && HauntBot.StartWithGame)
             HauntBot.Log("New: 'Start with the game' is on. HauntBot added itself to Windows startup (Task Manager > Startup apps > HauntBot); it waits hidden in the tray and only connects to Discord while the game runs. Untick 'Start with the game' to remove it.");
-        FormClosing += (s, e) => { if (e.Cancel) return; HauntBot.LogLine -= AddLog; HauntBot.Stop(); if (tray != null) tray.Visible = false; };
+        FormClosing += (s, e) => { if (e.Cancel) return; mainClosing = true; if (live != null && !live.IsDisposed) live.Close(); HauntBot.LogLine -= AddLog; HauntBot.Stop(); if (tray != null) tray.Visible = false; };
         Shown += (s, e) =>
         {
             HauntBot.Log("HauntBot " + "ready. Files: " + Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VotV"));
             if (HauntBot.HasToken && !HauntBot.Tray) HauntBot.Start();
+            if (HauntBot.LiveLog && !HauntBot.Tray) ShowLive(true);
             if (HauntBot.CheckUpdates) CheckUpdate();
         };
     }
@@ -4010,6 +4042,251 @@ class HauntForm : Form
         chkMute.Checked = mute != "0";
         settingChecks = false;
         btnInvite.Enabled = HauntBot.InviteUrl() != null;
+    }
+}
+
+// 1.9.57 live debug log (user 2026-12-07: "a toggle to have a live debug/monitor log so I can follow what happens live
+// when testing"). Own window, opened by "Live debug log" in the main window (saved as live_log, off by default).
+// Shows, as they happen: new haunt.log lines (the game mod), HauntBot's own log lines, haunt_status.txt changes and
+// every line HauntBot writes to haunt_inbox.txt (the bridge to the game). Cheap: one 500 ms timer that reads only the
+// bytes added to haunt.log since the last tick and re-reads haunt_status.txt only when its time stamp changes; at most
+// 2000 lines kept. No spoilers (HideNames) on: friends' scare activity stays hidden here too. Game lines are shown only
+// when they match a list of plain housekeeping lines (loads, settings, level changes, sleep, menus, your own tests,
+// errors); status keys only from a list about the player and the mod (on/off, state, Spook Points, place, activity);
+// bridge lines only for update notices and HauntBot's own panic. Turning No spoilers off shows the hidden lines.
+class LiveLogForm : Form
+{
+    class Entry { public string Time, Src, Text; public bool Spoiler; }
+    const int Cap = 2000;
+    static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VotV");
+    static readonly System.Text.RegularExpressions.Regex GameSafe = new System.Text.RegularExpressions.Regex(
+        @"^(haunt \d|settings in effect|level changed|refill|slow scan|player fell asleep|woke at|flat menu|test |test:|in function|stack traceback|scares \d+-\d+ loaded|fnaf: \d+ scares ready|showed game popup|[\w/ -]+: loaded|\w+ loaded|.*\bERROR\b)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    static readonly HashSet<string> StatusSafe = new HashSet<string> { "enabled", "allow_discord", "state", "version", "budget", "budget_max",
+        "held", "where", "doing", "weather", "where_on", "volume", "mute_discord" };
+    static readonly HashSet<string> StatusQuiet = new HashSet<string> { "time", "gtime" };   // change every few seconds: shown only in the first snapshot
+    readonly System.Collections.Concurrent.ConcurrentQueue<Entry> pending = new System.Collections.Concurrent.ConcurrentQueue<Entry>();
+    readonly List<Entry> buf = new List<Entry>();
+    readonly TextBox box;
+    readonly Label head;
+    readonly CheckBox cGame, cBot, cStatus, cBridge, cPause, cTop;
+    readonly System.Windows.Forms.Timer tick;
+    long gamePos = -1;
+    string gamePart = "";
+    DateTime statusStamp = DateTime.MinValue;
+    Dictionary<string, string> lastStatus;
+    bool lastHide;
+    readonly Action<string, string, bool> onLine;
+
+    public LiveLogForm(Icon icon)
+    {
+        Text = "HauntBot - live debug log";
+        if (icon != null) Icon = icon;
+        BackColor = Color.FromArgb(12, 8, 18); ForeColor = Color.FromArgb(225, 215, 235);
+        Font = new Font("Segoe UI", 9f);
+        ClientSize = new Size(980, 520); MinimumSize = new Size(560, 260);
+        StartPosition = FormStartPosition.Manual;
+        var wa = Screen.PrimaryScreen.WorkingArea;
+        Location = new Point(Math.Max(wa.Left, wa.Right - 1000), Math.Max(wa.Top, wa.Bottom - 580));
+        head = new Label { Left = 8, Top = 6, Width = 960, Height = 18, ForeColor = Color.FromArgb(150, 135, 170), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+        Controls.Add(head);
+        int x = 8;
+        Func<string, int, CheckBox> C = (t, w) => { var c = new CheckBox { Text = t, Left = x, Top = 26, Width = w, Checked = true, ForeColor = ForeColor, BackColor = Color.Transparent }; x += w; Controls.Add(c); return c; };
+        cGame = C("Game (haunt.log)", 130); cBot = C("HauntBot", 85); cStatus = C("Status changes", 115); cBridge = C("Bridge to game", 120);
+        cPause = C("Pause", 70); cPause.Checked = false;
+        cTop = C("Always on top", 115); cTop.Checked = false;
+        foreach (var c in new[] { cGame, cBot, cStatus, cBridge }) c.CheckedChanged += (s, e) => Render();
+        cPause.CheckedChanged += (s, e) => { if (!cPause.Checked) Render(); };
+        cTop.CheckedChanged += (s, e) => TopMost = cTop.Checked;
+        Func<string, int, EventHandler, Button> Bt = (t, w, h) =>
+        {
+            var b = new Button { Text = t, Left = x, Top = 23, Width = w, Height = 24, FlatStyle = FlatStyle.Flat, ForeColor = ForeColor, BackColor = Color.FromArgb(24, 16, 34) };
+            b.FlatAppearance.BorderColor = Color.FromArgb(160, 80, 220); b.Click += h; x += w + 6; Controls.Add(b); return b;
+        };
+        Bt("Clear", 60, (s, e) => { buf.Clear(); Render(); });
+        Bt("Copy", 60, (s, e) => { try { if (box.Text.Length > 0) Clipboard.SetText(box.Text); } catch { } });
+        Bt("Open folder", 90, (s, e) => { try { System.Diagnostics.Process.Start("explorer.exe", "\"" + Dir + "\""); } catch { } });
+        box = new TextBox { Left = 8, Top = 52, Width = 964, Height = 460, Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both,
+                            BackColor = Color.FromArgb(6, 4, 10), ForeColor = Color.FromArgb(110, 220, 170), BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9),
+                            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+        Controls.Add(box);
+
+        lastHide = HauntBot.HideNames;
+        Backfill();
+        onLine = (src, line, spoiler) => pending.Enqueue(Split(src, line, spoiler));
+        HauntBot.LiveLine += onLine;
+        tick = new System.Windows.Forms.Timer { Interval = 500 };
+        tick.Tick += (s, e) => Poll();
+        tick.Start();
+        FormClosed += (s, e) => { tick.Stop(); HauntBot.LiveLine -= onLine; };
+        Header();
+        Render();
+    }
+
+    static Entry Split(string src, string line, bool spoiler)
+    {
+        // "HH:mm:ss text" (both logs) keeps its own time; other lines get the time they were seen
+        if (line.Length > 9 && line[2] == ':' && line[5] == ':' && line[8] == ' ') return new Entry { Time = line.Substring(0, 8), Src = src, Text = line.Substring(9), Spoiler = spoiler };
+        return new Entry { Time = DateTime.Now.ToString("HH:mm:ss"), Src = src, Text = line, Spoiler = spoiler };
+    }
+
+    static bool GameSpoiler(string line)
+    {
+        string t = line.Length > 9 && line[2] == ':' && line[8] == ' ' ? line.Substring(9) : line;
+        if (t.IndexOf("discord:", StringComparison.OrdinalIgnoreCase) >= 0 || t.IndexOf("board-", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        return !GameSafe.IsMatch(t);
+    }
+
+    internal static bool BridgeSpoiler(string line) { return !(line.StartsWith("notice ") || line == "panic from=hauntbot"); }
+
+    void Header()
+    {
+        head.Text = "Live: game log, HauntBot log, status changes, lines sent to the game. Files: " + Dir +
+            (HauntBot.HideNames ? "   |   No spoilers ON: friends' scare lines are hidden." : "   |   No spoilers off: everything is shown.");
+    }
+
+    // last 100 lines of haunt.log, and of hauntbot.log only with No spoilers off (lines from before 1.9.57 can't be told apart)
+    void Backfill()
+    {
+        try
+        {
+            string f = Path.Combine(Dir, "haunt.log");
+            if (File.Exists(f))
+            {
+                string[] tail = ReadTail(f, 64 * 1024, out gamePos);
+                foreach (string l in tail.Skip(Math.Max(0, tail.Length - 100))) buf.Add(Split("game", l, GameSpoiler(l)));
+            }
+            else gamePos = 0;
+        }
+        catch { gamePos = 0; }
+        if (!HauntBot.HideNames)
+            try
+            {
+                long dummy;
+                string[] tail = ReadTail(Path.Combine(Dir, "hauntbot.log"), 32 * 1024, out dummy);
+                foreach (string l in tail.Skip(Math.Max(0, tail.Length - 100))) buf.Add(Split("bot", l, true));
+            }
+            catch { }
+        buf.Sort((a, b) => string.CompareOrdinal(a.Time, b.Time));   // same day: puts the two logs in order
+        buf.Add(new Entry { Time = DateTime.Now.ToString("HH:mm:ss"), Src = "live", Text = "---- live from here ----" });
+    }
+
+    static string[] ReadTail(string path, int max, out long end)
+    {
+        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            end = fs.Length;
+            long start = Math.Max(0, end - max);
+            fs.Seek(start, SeekOrigin.Begin);
+            var b = new byte[end - start];
+            int n = 0; while (n < b.Length) { int r = fs.Read(b, n, b.Length - n); if (r <= 0) break; n += r; }
+            var lines = Encoding.UTF8.GetString(b, 0, n).Replace("\r", "").Split('\n').Where(l => l.Length > 0).ToArray();
+            return start > 0 && lines.Length > 0 ? lines.Skip(1).ToArray() : lines;   // first line may be cut
+        }
+    }
+
+    void Poll()
+    {
+        var add = new List<Entry>();
+        Entry q;
+        while (pending.TryDequeue(out q)) add.Add(q);
+        try { PollGame(add); } catch { }
+        try { PollStatus(add); } catch { }
+        if (lastHide != HauntBot.HideNames) { lastHide = HauntBot.HideNames; Header(); Render(); }
+        if (add.Count == 0) return;
+        buf.AddRange(add);
+        if (buf.Count > Cap) { buf.RemoveRange(0, buf.Count - Cap + 500); if (!cPause.Checked) Render(); return; }
+        if (cPause.Checked) return;
+        var sb = new StringBuilder();
+        foreach (var e in add) if (Visible(e)) sb.Append(Fmt(e)).Append("\r\n");
+        if (sb.Length > 0) box.AppendText(sb.ToString());
+    }
+
+    void PollGame(List<Entry> add)
+    {
+        string f = Path.Combine(Dir, "haunt.log");
+        if (!File.Exists(f)) return;
+        using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            long len = fs.Length;
+            if (gamePos < 0 || len < gamePos) { gamePos = 0; gamePart = ""; add.Add(new Entry { Time = DateTime.Now.ToString("HH:mm:ss"), Src = "live", Text = "haunt.log started again" }); }
+            if (len == gamePos) return;
+            if (len - gamePos > 256 * 1024) { gamePos = len - 256 * 1024; gamePart = ""; }
+            fs.Seek(gamePos, SeekOrigin.Begin);
+            var b = new byte[len - gamePos];
+            int n = 0; while (n < b.Length) { int r = fs.Read(b, n, b.Length - n); if (r <= 0) break; n += r; }
+            gamePos += n;
+            string text = gamePart + Encoding.UTF8.GetString(b, 0, n).Replace("\r", "");
+            int cut = text.LastIndexOf('\n');
+            gamePart = cut < 0 ? text : text.Substring(cut + 1);   // keep a half-written last line for the next tick
+            if (cut < 0) return;
+            foreach (string l in text.Substring(0, cut).Split('\n')) if (l.Length > 0) add.Add(Split("game", l, GameSpoiler(l)));
+        }
+    }
+
+    void PollStatus(List<Entry> add)
+    {
+        string f = Path.Combine(Dir, "haunt_status.txt");
+        if (!File.Exists(f)) return;
+        DateTime t = File.GetLastWriteTimeUtc(f);
+        if (t == statusStamp) return;
+        string text;
+        using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var r = new StreamReader(fs, Encoding.UTF8)) text = r.ReadToEnd();
+        var m = new Dictionary<string, string>();
+        foreach (string raw in text.Replace("\r", "").Split('\n'))
+        {
+            int eq = raw.IndexOf('=');
+            if (eq > 0) m[raw.Substring(0, eq)] = raw.Substring(eq + 1);
+        }
+        if (!m.ContainsKey("version")) return;   // caught mid-write by the game: try again next tick
+        statusStamp = t;
+        string now = DateTime.Now.ToString("HH:mm:ss");
+        if (lastStatus == null)
+        {
+            var parts = new List<string>();
+            foreach (string k in new[] { "version", "enabled", "state", "budget", "budget_max", "held", "gtime", "where", "doing" })
+                if (m.ContainsKey(k)) parts.Add(k + "=" + m[k]);
+            add.Add(new Entry { Time = now, Src = "status", Text = "now: " + string.Join(", ", parts) });
+        }
+        else
+        {
+            var safe = new List<string>(); var spoil = new List<string>();
+            foreach (var kv in m)
+            {
+                if (StatusQuiet.Contains(kv.Key)) continue;
+                string old;
+                if (lastStatus.TryGetValue(kv.Key, out old) && old == kv.Value) continue;
+                string s = kv.Key + ": " + (old == null ? "(new)" : old) + " -> " + kv.Value;
+                (StatusSafe.Contains(kv.Key) ? safe : spoil).Add(s);
+            }
+            foreach (var kv in lastStatus)
+                if (!m.ContainsKey(kv.Key) && !StatusQuiet.Contains(kv.Key)) (StatusSafe.Contains(kv.Key) ? safe : spoil).Add(kv.Key + ": removed");
+            if (safe.Count > 0) add.Add(new Entry { Time = now, Src = "status", Text = string.Join("   ", safe) });
+            if (spoil.Count > 0) add.Add(new Entry { Time = now, Src = "status", Text = string.Join("   ", spoil), Spoiler = true });
+        }
+        lastStatus = m;
+    }
+
+    bool Visible(Entry e)
+    {
+        if (e.Spoiler && HauntBot.HideNames) return false;
+        if (e.Src == "game") return cGame.Checked;
+        if (e.Src == "bot") return cBot.Checked;
+        if (e.Src == "status") return cStatus.Checked;
+        if (e.Src == "bridge") return cBridge.Checked;
+        return true;
+    }
+
+    static string Fmt(Entry e) { return e.Time + " " + e.Src.PadRight(6) + " " + e.Text; }
+
+    void Render()
+    {
+        var sb = new StringBuilder();
+        foreach (var e in buf) if (Visible(e)) sb.Append(Fmt(e)).Append("\r\n");
+        box.Text = sb.ToString();
+        box.SelectionStart = box.TextLength;
+        box.ScrollToCaret();
     }
 }
 

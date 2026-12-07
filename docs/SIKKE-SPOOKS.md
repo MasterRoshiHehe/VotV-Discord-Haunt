@@ -1,9 +1,9 @@
-# Zikke spooks: big spook design + feasibility, small spook ideas
+# Sikke spooks: big spook design + feasibility, small spook ideas
 
 2026-12-05, design only, nothing built. Checked against Haunt main.lua/more.lua on the PC (1.9.43) and docs
-DISCORD-SOUND-OBJECT.md (game media player), ZIKKE-RIG.md (no-Unreal flipbook route).
+DISCORD-SOUND-OBJECT.md (game media player), SIKKE-RIG.md (no-Unreal flipbook route).
 
-## Voice lines (user supplies; drop in Haunt\zikke\audio\)
+## Voice lines (user supplies; drop in Haunt\sikke\audio\)
 yes_yes_girl, how_to_pay, no_dont, no_1..no_N, what, no_money, heeere, get_a, shock (SHOCK = loud jump scare).
 Prefer .wav or .ogg, mono, peak-normalized; SHOCK file loud on its own (game volume can't go much above 1.0).
 
@@ -12,7 +12,7 @@ VotV can only play its own cooked sounds with PlaySoundAtLocation. Our own files
 - **A (recommended): the game's media player.** Radios/TVs (prop_radio_internet, prop_tv2) play files with
   MediaPlayer.OpenFile through a MediaSoundComponent with the game's 3D attenuation. Haunt spawns a hidden emitter
   at the spot and opens the file. Real 3D (direction, distance, game volume). Unproven in Haunt: first build is
-  a one-line test scare "Zikke voice test" (says "What?" 8 m away). Risk: ~0.1-0.3 s start delay (pre-open files).
+  a one-line test scare "Sikke voice test" (says "What?" 8 m away). Risk: ~0.1-0.3 s start delay (pre-open files).
 - B (fallback): HauntBot plays the file through Windows with left/right pan (how /voice clips work now). Works,
   but only while HauntBot runs, and sounds "in your headphones".
 - C: Unreal pak with SoundWaves. Not available (no UE install).
@@ -22,14 +22,14 @@ VotV can only play its own cooked sounds with PlaySoundAtLocation. Our own files
 |---|---|---|---|
 | 1 | Power cut | yes (scare power: setPower light channel off, rooms saved + restored) | longer timer, ends with the spook |
 | 2 | 2-10 s, "What?" far away on the player's floor | spot picking: new, easy | spot = a lamp/switch 10-25 m away, same floor (height +-2 m), no line of sight (trace) |
-| 3 | Zikke hidden there (crawl/crouch idle) | mesh: Interference route + flipbook | spawned behind cover at the "What?" spot |
+| 3 | Sikke hidden there (crawl/crouch idle) | mesh: Interference route + flipbook | spawned behind cover at the "What?" spot |
 | 4 | Player walks toward it -> "yes yes yes, girl" | new, easy | distance to spot drops by 4 m, or within 8 m |
 | 5 | Flashlight on + aimed at him -> "no don't do it", flashlight flickers then dead 10-20 s | flicker: yes (fx_flashlight); forced off: new | hold light_R hidden even if player clicks it; then hand back to game state |
 | 6 | He's gone; only the lamp nearest the player turns on | new, medium | power is off, so the room's light root won't light. Plan: our own PointLight at that lamp (no game state touched), or force that one root on (probe) |
 | 7 | Player looking at the light -> footsteps in the dark (or vent if near one) | yes (footstepVent_Cue, mimic steps, vent finder) | |
 | 8 | "Heeeere" right behind the player | new, easy | 3D voice 0.8 m behind the head |
 | 9 | Pause, lamp dies with a violent sound | yes (bulb spark / breaker sounds) | |
-| 10 | Random light flickers a few times, then another flickers and Zikke stands in it for one blink | new, medium | same light trick as 6; flipbook pose shown only during that "on" |
+| 10 | Random light flickers a few times, then another flickers and Sikke stands in it for one blink | new, medium | same light trick as 6; flipbook pose shown only during that "on" |
 | 11 | Darkness 5-15 s | | |
 | 12 | "Get a..." from in front, 6-10 m | | in front of the camera, trace so it's not in a wall |
 | 13 | He charges into the face + SHOCK loud | new, medium | run pose, 0.5-0.7 s rush to 0.3 m in front of the eyes, SHOCK 2D at max; then gone, power back |
@@ -52,7 +52,7 @@ crawl or crouch idle (hidden), standing idle (flicker reveal), run/charge (In Pl
 7. **Behind you** (6): copied steps stop, "Heeeere" behind; turn around -> he's there for 0.2 s, gone.
 8. **Mini SHOCK** (7): one flicker, "Get a..." in the dark, SHOCK in the face. The big spook's ending alone.
 9. **Shop haggler** (3): at the order computer, "How to pay here for?" then "No money?" when the player looks.
-10. **Zikke stalker / figure** (3): existing stalker/figure scares with his mesh instead of the game's figure.
+10. **Sikke stalker / figure** (3): existing stalker/figure scares with his mesh instead of the game's figure.
 
 ## Build order
 1. Voice test (route A) + spot picker. 2. Small spooks 1-3 (voice only, no mesh). 3. Mesh + flipbook once Mixamo

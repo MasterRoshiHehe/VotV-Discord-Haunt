@@ -229,7 +229,7 @@ local okb, eb = pcall(__FM.build); check("M5 FM.build ok", okb, eb)
 if okb then
     local okf, ef = pcall(__FM.fill_tests); check("M6 fill_tests ok", okf, ef)
     local P2 = __FM.pages
-    check("M7 sc_e has 36 rows + back", #P2.sc_e.rows == 37, #P2.sc_e.rows)
+    check("M7 sc_e has 47 rows (36 FNAF + 11 Sikke) + back", #P2.sc_e.rows == 48, #P2.sc_e.rows)
     check("M8 t_fnaf has 41 rows + back", #P2.t_fnaf.rows == 42, #P2.t_fnaf.rows)
     local found = {}
     for _, r in ipairs(P2.tc2.rows) do if r.test and r.test.fx == "clatter" then found.c = __FM.row_text(r) end end

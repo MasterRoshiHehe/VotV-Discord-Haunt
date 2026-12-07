@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.56"
+local VERSION = "haunt 1.9.57"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -145,15 +145,15 @@ do
         print("[Haunt] fnaf.lua not loaded: " .. tostring(m) .. "\n")
     end
 end
--- Zikke (zikke.lua, docs/ZIKKE-SPOOKS.md): voice player first (build "zikke voice 1"), global like fnaf.lua.
+-- Sikke (sikke.lua, docs/SIKKE-SPOOKS.md): voice player, body, spooks, global like fnaf.lua.
 do
-    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "zikke.lua")
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "sikke.lua")
     if ok and type(m) == "table" then
-        HAUNT_ZIKKE = m
+        HAUNT_SIKKE = m
         for _, d in ipairs(m.DEFS) do DEFS[#DEFS + 1] = d end
     else
-        HAUNT_ZIKKE = nil
-        print("[Haunt] zikke.lua not loaded: " .. tostring(m) .. "\n")
+        HAUNT_SIKKE = nil
+        print("[Haunt] sikke.lua not loaded: " .. tostring(m) .. "\n")
     end
 end
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
@@ -187,6 +187,10 @@ local NOT_RANDOM = { hunt = true, trip = true, chase = true, false_hunt = true, 
 if HAUNT_FNAF then   -- 1.9.38: scares 61+ continue the numbering
     for _, n in ipairs(HAUNT_FNAF.ORDER) do SCARE_ORDER[#SCARE_ORDER + 1] = n; SCARE_LABEL[n] = HAUNT_FNAF.LABEL[n] end
     for n, v in pairs(HAUNT_FNAF.NOT_RANDOM) do NOT_RANDOM[n] = v end
+end
+if HAUNT_SIKKE and HAUNT_SIKKE.ORDER then   -- Sikke spooks continue the numbering after fnaf.lua
+    for _, n in ipairs(HAUNT_SIKKE.ORDER) do SCARE_ORDER[#SCARE_ORDER + 1] = n; SCARE_LABEL[n] = HAUNT_SIKKE.LABEL[n] end
+    for n, v in pairs(HAUNT_SIKKE.NOT_RANDOM) do NOT_RANDOM[n] = v end
 end
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
@@ -638,12 +642,26 @@ end
 -- and put it back (isActive + updLig, the group's own refresh) after power is on again. Without this the 1.2-1.4
 -- power cut left all base lights off with the panel on (haunt-lights-1 log, 2026-12-02 19:12:56).
 local power_busy = nil   -- { light = old light channel, rooms = { {lightRoot, isActive}, ... } }
+-- 1.9.56 Sikke test (2026-12-07): setPower alone left the basement panel (powerControl_C) green with its lever up.
+-- The panel's own path: press_light, then buttonsVisibility() (bulbs, lever move, lighRoots.setActive, base sockets,
+-- gamemode.setPower) and playSND (its clunk), exactly what flipping the lever does (powerControl ubergraph 0C46-0C76).
+-- No panel (or it throws): plain setPower as before.
+FXF.panel_light = function(g, on)
+    local box = first("powerControl_C")
+    local ok = valid(box) and pcall(function()
+        box.press_light = on
+        box:playSND(on)
+        box:buttonsVisibility()
+    end)
+    if not ok and g then g:setPower(g.usesp_calc, g.usesp_downl, g.usesp_coords, g.usesp_play, on) end
+    log(string.format("power panel: light lever %s (%s)", on and "up" or "down", ok and "the panel's own switch" or "setPower only, no panel"))
+end
 local function power_restore(why)
     if power_busy == nil then return end
     local g = gamemode()
     local was = power_busy
     power_busy = nil
-    if g then g:setPower(g.usesp_calc, g.usesp_downl, g.usesp_coords, g.usesp_play, was.light) end
+    if g and not (was.light and g.usesp_light) then FXF.panel_light(g, was.light) end
     local n = 0
     for _, r in ipairs(was.rooms) do
         if valid(r[1]) and r[2] then pcall(function() r[1].isActive = true; r[1]:updLig() end); n = n + 1 end
@@ -663,7 +681,7 @@ FXF.power = function()
         if valid(lr) then rooms[#rooms + 1] = { lr, lr.isActive } end
     end
     power_busy = { light = true, rooms = rooms }
-    g:setPower(g.usesp_calc, g.usesp_downl, g.usesp_coords, g.usesp_play, false)
+    FXF.panel_light(g, false)
     after(t, function() power_restore("timer") end)
     return true, string.format("base lights power cut for %.0f s (%d rooms saved)", t, #rooms)
 end
@@ -2648,7 +2666,7 @@ do
                 for _, lr in ipairs(FindAllOf("trigger_lightRoot_C") or {}) do if valid(lr) then rooms[#rooms + 1] = { lr, lr.isActive } end end
                 local mine = { light = true, rooms = rooms }
                 power_busy = mine
-                g:setPower(g.usesp_calc, g.usesp_downl, g.usesp_coords, g.usesp_play, false)
+                FXF.panel_light(g, false)
                 after(t, function() if power_busy == mine then power_restore("timer") end end)
                 return true, string.format("base lights power cut for %.0f s (%d rooms saved)", t, #rooms), mine
             end,
@@ -2674,10 +2692,26 @@ do
     end
 end
 
--- Zikke voice player (zikke.lua): no scares yet, only F7 test rows.
-if HAUNT_ZIKKE then
-    local okz, ez = pcall(HAUNT_ZIKKE.init, { S = S, log = log, valid = valid, asset = asset, camera = camera, around = around, gps = gps, player = player })
-    if not okz then log("zikke.lua init failed: " .. tostring(ez)); HAUNT_ZIKKE = nil end
+-- Sikke (sikke.lua): voice player, body (flipbook), spooks sk_shock / sk_peek / sk_dont / sk_window.
+if HAUNT_SIKKE then
+    local okz, ez = pcall(HAUNT_SIKKE.init, { S = S, log = log, valid = valid, asset = asset, camera = camera, around = around, gps = gps, player = player,
+        after = after, feet_z = feet_z, dist = dist, loc = loc, trace = trace, indoors = indoors, gamemode = gamemode, play_at = play_at,
+        big_start = function(n) return FXF.big_start(n) end, big_end = function(why) big_end(why) end, big_running = function() return big_running() end,
+        power_mine = function(tok) return tok ~= nil and power_busy == tok end, power_restore = function(why) power_restore(why) end,
+        power_cut = function(t)   -- as fnaf.lua's: only the light channel, rooms saved; its timer restores only its own cut
+            local g = gamemode()
+            if not g then return false, "no gamemode" end
+            if power_busy ~= nil then return false, "power is already cut" end
+            if not g.usesp_light then return false, "base lights are already switched off on the power panel" end
+            local rooms = {}
+            for _, lr in ipairs(FindAllOf("trigger_lightRoot_C") or {}) do if valid(lr) then rooms[#rooms + 1] = { lr, lr.isActive } end end
+            local mine = { light = true, rooms = rooms }
+            power_busy = mine
+            FXF.panel_light(g, false)
+            after(t, function() if power_busy == mine then power_restore("timer") end end)
+            return true, string.format("base lights power cut (%d rooms saved)", #rooms), mine
+        end }, EFFECTS)
+    if not okz then log("sikke.lua init failed: " .. tostring(ez)); HAUNT_SIKKE = nil end
 end
 
 -------------------------------------------------------------------------------- scares 44-46 (1.9.6, the user's picks)
@@ -3059,7 +3093,7 @@ end
 -- Everything that is running stops and the world goes back (PANIC and turning the mod off).
 local function restore_all(why)
     if INTERF then INTERF.stop(why) end
-    if HAUNT_ZIKKE then pcall(HAUNT_ZIKKE.stop, why) end
+    if HAUNT_SIKKE then pcall(HAUNT_SIKKE.stop, why) end
     hunt_busy = false
     stalker_busy = false
     remote_until = 0
@@ -3173,7 +3207,7 @@ local TESTS = {
 if FXF.tease then for _, t in ipairs(FXF.tease.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.29 tease test buttons
 if FXF.nightfall then for _, t in ipairs(FXF.nightfall.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.34 nightfall test buttons
 if FXF.fnaf then for _, t in ipairs(FXF.fnaf.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.38 FNAF test buttons
-if HAUNT_ZIKKE then for _, t in ipairs(HAUNT_ZIKKE.TESTS) do TESTS[#TESTS + 1] = t end end   -- Zikke voice test
+if HAUNT_SIKKE then for _, t in ipairs(HAUNT_SIKKE.TESTS) do TESTS[#TESTS + 1] = t end end   -- Sikke voice test
 
 -- Stress test (crash audit 1.9.1): test scares back to back, 1 s apart once the one before is done (big scares and
 -- hunts finish first, at most 120 s each). PANIC stops it. Results go to haunt.log as "stress k/n: ...".
@@ -3181,7 +3215,7 @@ function stress(what, times)
     local ids = {}
     for _, t in ipairs(TESTS) do
         local big = t.num and t.num >= 29 and t.num <= 38
-        if t.fx ~= "random" and t.fx ~= "interf_reset" and t.fx ~= "heat" and t.fx ~= "notice" and t.fx ~= "zikke" and not DISCORD_ONLY[t.fx]
+        if t.fx ~= "random" and t.fx ~= "interf_reset" and t.fx ~= "heat" and t.fx ~= "notice" and t.fx ~= "sikke" and not DISCORD_ONLY[t.fx]
             and (what == "all" or (what == "big" and big) or what == t.id) then ids[#ids + 1] = t end
     end
     local n = math.max(1, math.floor(tonumber(times) or (what == "big" and 2 or 1)))
@@ -3211,9 +3245,9 @@ local function run_test(id)
     for i, t in ipairs(TESTS) do
         if t.id == id then
             if t.fx == "heat" then status = FXF.heat and FXF.heat.test(t.id) or "heat.lua is missing"; return end   -- 1.9.26
-            if t.fx == "zikke" then
-                status = "Zikke test in 3 s..."
-                after(3, function() status = HAUNT_ZIKKE and HAUNT_ZIKKE.test(t.id) or "zikke.lua is missing" end)
+            if t.fx == "sikke" then
+                status = "Sikke test in 3 s..."
+                after(3, function() status = HAUNT_SIKKE and HAUNT_SIKKE.test(t.id) or "sikke.lua is missing" end)
                 return
             end
             if t.fx == "notice" then FXF.notice_add({ "notice", "update", VERSION:match("[%d%.]+") or "0" }, true); status = "out-of-date popup shows when you are back in the game"; return end   -- 1.9.37
@@ -3367,7 +3401,7 @@ local function write_status()
     if FXF.tease then pcall(FXF.tease.status, f) end   -- 1.9.29 tease prices, armed themes
     if FXF.nightfall then pcall(FXF.nightfall.status, f) end   -- 1.9.34 nightfall=idle|fall|hold|rise
     if FXF.fnaf then pcall(FXF.fnaf.status, f) end   -- 1.9.38 FNAF scares
-    if HAUNT_ZIKKE then pcall(HAUNT_ZIKKE.status, f) end
+    if HAUNT_SIKKE then pcall(HAUNT_SIKKE.status, f) end
     if FXF.where then pcall(FXF.where.update, player, gamemode, gps); pcall(FXF.where.status, f) end   -- 1.9.56 time, place, activity
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
@@ -3516,6 +3550,7 @@ FM.BOT_NAME = {
     spook_insanity = "Tease + payoff (insanity): a hallucination sound, later footsteps walk up behind them",
 }
 if HAUNT_FNAF then for k, v in pairs(HAUNT_FNAF.BOT_NAME) do FM.BOT_NAME[k] = v end end   -- 1.9.38
+if HAUNT_SIKKE and HAUNT_SIKKE.BOT_NAME then for k, v in pairs(HAUNT_SIKKE.BOT_NAME) do FM.BOT_NAME[k] = v end end
 -- Test pages by Spook Points price (user 2026-12-04). Price = the live EFFECTS[fx].cost (the same number
 -- haunt_status.txt gives HauntBot; tease prices follow tease_cost), so the pages are filled again on every F7 open.
 FM.COST_PAGES = { { 1, 1, "1 point" }, { 2, 2, "2 points" }, { 3, 3, "3 points" }, { 4, 5, "4-5 points" },
@@ -3534,7 +3569,7 @@ function FM.fill_tests()
     for n, t in ipairs(TESTS) do
         if t.fx == "random" then random_row = { test = t, n = n }
         else
-            local c, id = FM.test_cost(t), "tc_other"
+            local c, id = (not t.free) and FM.test_cost(t) or nil, "tc_other"   -- t.free: debug row, always on the No price page
             if c then for i, b in ipairs(FM.COST_PAGES) do if c >= b[1] and c <= b[2] then id = "tc" .. i; break end end end
             local r = P[id].rows; r[#r + 1] = { test = t, n = n, cost = c }
         end
@@ -3810,7 +3845,7 @@ local function forget_world(why)
     timers = {}
     local b = big_end(why, true)
     if INTERF then pcall(INTERF.stop, why) end
-    if HAUNT_ZIKKE then pcall(HAUNT_ZIKKE.stop, why) end
+    if HAUNT_SIKKE then pcall(HAUNT_SIKKE.stop, why) end
     if FXF.where then pcall(FXF.where.forget) end
     for _, e in pairs(EFFECTS) do if rawget(e, "stop") then pcall(e.stop, why, true) end end   -- 44-46
     hunt_busy, stalker_busy, remote_until = false, false, 0
@@ -3848,7 +3883,7 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             if ticks % 4 == 0 then pcall(BON.tick) end
             if FXF.tease then pcall(FXF.tease.tick) end   -- 1.9.29 pending tease payoffs
             if FXF.fnaf then pcall(FXF.fnaf.tick) end   -- 1.9.38 FNAF scares
-            if HAUNT_ZIKKE then pcall(HAUNT_ZIKKE.tick) end
+            if HAUNT_SIKKE then pcall(HAUNT_SIKKE.tick) end
             sleep_check()
             pcall(SND.sweep)   -- 1.9.40 sound watchdog
             if FXF.big_watch then pcall(FXF.big_watch) end

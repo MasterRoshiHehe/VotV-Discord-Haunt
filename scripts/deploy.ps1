@@ -26,10 +26,10 @@ foreach ($r in $roots) {
         Copy-Item (Join-Path $src 'Scripts\stakes.lua') (Join-Path $dst 'Scripts\stakes.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\fnaf.lua') (Join-Path $dst 'Scripts\fnaf.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\where.lua') (Join-Path $dst 'Scripts\where.lua') -Force   # 1.9.56
-        if (Test-Path (Join-Path $src 'Scripts\zikke.lua')) { Copy-Item (Join-Path $src 'Scripts\zikke.lua') (Join-Path $dst 'Scripts\zikke.lua') -Force }
+        if (Test-Path (Join-Path $src 'Scripts\sikke.lua')) { Copy-Item (Join-Path $src 'Scripts\sikke.lua') (Join-Path $dst 'Scripts\sikke.lua') -Force }
         New-Item -ItemType Directory -Force (Join-Path $dst 'assets') | Out-Null
         Copy-Item (Join-Path $src 'assets\*.png') (Join-Path $dst 'assets') -Force
-        if (Test-Path (Join-Path $src 'assets\zikke')) { New-Item -ItemType Directory -Force (Join-Path $dst 'assets\zikke') | Out-Null; Copy-Item (Join-Path $src 'assets\zikke\*') (Join-Path $dst 'assets\zikke') -Force }
+        if (Test-Path (Join-Path $src 'assets\sikke')) { New-Item -ItemType Directory -Force (Join-Path $dst 'assets\sikke') | Out-Null; Copy-Item (Join-Path $src 'assets\sikke\*') (Join-Path $dst 'assets\sikke') -Force }
         Copy-Item (Join-Path $src 'enabled.txt') (Join-Path $dst 'enabled.txt') -Force
         Write-Host "deployed: $dst"
         $n++

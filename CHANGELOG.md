@@ -1,6 +1,25 @@
 # Changelog
 
+## 1.9.57
+- **Sikke, ready for play testing.** Eleven Sikke spooks (97-107, see docs/SCARES.md): get a SHOCK (big), peek, don't
+  do it, window, behind you, behind you at a screen, closer every time, behind you then closer, hide and seek (big),
+  field trip (big), copycat. Every place he stands is checked against the game's walkable floor (navmesh), so no more
+  bodies in walls or floors. All voices are WAV with full-length playback. F7 > Debug > Tests lists them by price; the
+  peek "stays 60 s" screenshot row is on the No price page. Friends can buy them in Discord after the next HauntBot build.
+- **Live debug log in HauntBot.** Tick "Live debug log (own window)" (under the Waiting scares, next to "What is happening")
+  to open a second window that follows what happens while you test: new haunt.log lines from the game, HauntBot's own
+  log, haunt_status.txt changes (on/off, state, Spook Points, place, activity...) and every line HauntBot sends to the
+  game. Filters per source, Pause, Clear, Copy, Open folder, Always on top. Off by default; remembered (live_log).
+- **No spoilers is respected:** while it is ticked, friends' scare lines stay hidden in the live window too (game lines
+  only from a list of housekeeping lines, your own tests and errors; status only player/mod keys; bridge only update
+  notices and HauntBot's own panic). Untick No spoilers and the hidden lines appear.
+- Cheap: one 500 ms timer reading only new bytes; at most 2000 lines kept. Mod version bumped only so mod and HauntBot match.
+
 ## 1.9.56
+- **Sikke** (dev build "sikke 2", 2026-12-07, version unchanged): his body in game (Mixamo animations baked into poses,
+  built like the game's 3D-printed models), 36 voice lines (levelled), and four spooks: get a SHOCK (big, 12), peek (4),
+  don't do it (2), window (5). F7 > Debug > Tests has a row for each plus voice/body checks. Needs a HauntBot build
+  before friends can buy them in Discord. Not in public packs yet.
 - **Friends see the in-game time, where you are and what you are doing.** /haunt-status, the HauntBot Player board
   and the bot's Discord status now show e.g. "In game: Day 12, 23:41 (storm). Where: in the base bedroom. Doing: sleeping."
   Places come from the game itself: every named room (base rooms, vents, basement, sub-basement, bunker, bunkhouse,
@@ -109,9 +128,9 @@
 - Needs HauntBot 1.9.45 for the new scares in Discord.
 
 ## 1.9.44
-- **Zikke voice player** (dev build "zikke voice 1", 2026-12-05, version unchanged): `zikke.lua` plays our own sound
-  files in 3D the way the game's radios/TVs do (media player). F7 test row "Zikke voice: 'What?' 6 m to your right".
-  No scare yet. Files in `mod/assets/zikke/` (.wav or .mp3). Not in public packs yet.
+- **Sikke voice player** (dev build "sikke voice 1", 2026-12-05, version unchanged): `sikke.lua` plays our own sound
+  files in 3D the way the game's radios/TVs do (media player). F7 test row "Sikke voice: 'What?' 6 m to your right".
+  No scare yet. Files in `mod/assets/sikke/` (.wav or .mp3). Not in public packs yet.
 - **Four new scares, 67-70** (Discord: 8, 9, 4 and 5 points). 67 and 69 react to what the player does; 68 and 70
   are sound-only. 69 and 70 are lighter versions of 67 and 68. Details in `docs/SCARES.md` (spoilers). 68 is never
   picked by random mode.

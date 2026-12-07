@@ -12,5 +12,9 @@ graphify-out/
 docs/HANDOFF.md
 3rdpartyassets/
 
-# Zikke working files (friend's model, audio, Mixamo downloads): private until the user decides
-zikke/
+# Sikke working files (friend's model, audio, Mixamo downloads): private until the user decides
+sikke/
+
+# test logs copied aside, one-off patch scripts
+logs/
+scripts/tmp_*.py
