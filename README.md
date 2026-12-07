@@ -122,8 +122,9 @@ crash records; user name and tokens masked, nothing uploaded). Send that file.
 
 ## Credits
 
-- Voices of the Void by MrDrNose (all sounds, figures and items used are the game's own, except the scare 42 model).
+- Voices of the Void by MrDrNose (all sounds, figures and items used are the game's own, except the scare 42 model and Sikke).
 - Scare 42 tall figure model: Noah Summers, [nsmmrs.itch.io/slender-man-character-model](https://nsmmrs.itch.io/slender-man-character-model) (free for any use).
+- Sikke model: made by [Alexander Gjerdevik](https://www.instagram.com/alexander.gjerdevik/). Sikke's animations: Adobe [Mixamo](https://www.mixamo.com).
 - [RE-UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) and Thunderstore's `unreal_shimloader` (mod loading).
 - Ideas from Phasmophobia (Kinetic Games), the Twitch game Daylight, Crowd Control and the VotV Chaos Mod.
 - Discord API (discord.com/developers).

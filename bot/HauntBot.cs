@@ -3389,6 +3389,9 @@ class HauntForm : Form
         try { using (var small = new Bitmap(logo, 64, 64)) Icon = Icon.FromHandle(small.GetHicon()); } catch { }
 
         title = L(this, "HauntBot", 14, 4, 450, 64, Eye, TitleFont());
+        // user 2026-12-07: the running version in small text right after the logo title
+        var ver = L(this, "v" + HauntBot.Version, 14 + Math.Min(380, TextRenderer.MeasureText(title.Text, title.Font).Width) + 2, 44, 90, 18, Dim, F(8.5f, FontStyle.Regular));
+        ver.BringToFront();
         L(this, "Lets your Discord friends haunt your Voices of the Void game.", 18, 68, 540, 20, Dim, F(9.5f, FontStyle.Italic));
 
         // 1 token
@@ -3434,17 +3437,18 @@ class HauntForm : Form
         chkMute = new CheckBox { Text = "Mute Discord on this PC while a friend's soundboard sound plays in the game", Left = 10, Top = 58, Width = 530, ForeColor = CText, BackColor = Color.Transparent };
         chkMute.CheckedChanged += (s, e) => { if (!settingChecks) try { HauntBot.SetGameSetting("mute_discord", chkMute.Checked ? "1" : "0"); HauntBot.Log("Mute Discord during soundboard: " + (chkMute.Checked ? "on" : "off") + "."); } catch (Exception x) { HauntBot.Log("Could not change the setting: " + x.Message); } };
         p3.Controls.Add(chkMute);
-        chkHide = new CheckBox { Text = "No spoilers: hide friends' scares (who, what, when) from the log below", Left = 10, Top = 84, Width = 530, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.HideNames };
+        chkHide = new CheckBox { Text = "No spoilers: hide friends' scares from the log below", Left = 10, Top = 84, Width = 420, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.HideNames };
         chkHide.CheckedChanged += (s, e) => { HauntBot.HideNames = chkHide.Checked; try { HauntBot.SaveConfig(); } catch { }
             HauntBot.Log(chkHide.Checked ? "No spoilers on: friends' scares are not shown here (full detail only in hauntbot.log)." : "No spoilers off: friends' scares show here with names and times."); };
         p3.Controls.Add(chkHide);
         var panic = B(p3, "PANIC", 440, 80, 96, Eye, (s, e) => HauntBot.Panic());
         panic.ForeColor = Eye;
+        panic.BringToFront();   // the No spoilers row was drawn over it (red box edge only)
 
         // log
         L(this, "What is happening", 18, 540, 300, 20, Purple, F(10, FontStyle.Bold));
         // 1.9.57: live debug log in its own window (game log, HauntBot log, status changes, bridge), follows No spoilers
-        chkLive = new CheckBox { Text = "Live debug log (own window)", Left = 330, Top = 539, Width = 236, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.LiveLog };
+        chkLive = new CheckBox { Text = "Live debug log (own window)", Left = 584, Top = 540, Width = 200, Height = 20, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.LiveLog };
         chkLive.CheckedChanged += (s, e) =>
         {
             HauntBot.LiveLog = chkLive.Checked;
