@@ -1148,7 +1148,9 @@ static class HauntBot
     {
         var p = BoardPrices(target);
         int c = 0;
-        return Tiers(p).SelectMany(t => t.Value).Concat(Teases).Where(x => x[0] != "voice" && x[0] != "soundboard")   // 1.9.29 teases too
+        // user 2026-12-07: the list stopped at 12 points; the 13+ pool spooks (bought together with /haunt-pot) show too
+        var pooled = Scares.Where(s => Pooled.Contains(s[0])).Select(s => new[] { s[0], s[1] + " [pool: /haunt-pot]" });
+        return Tiers(p).SelectMany(t => t.Value).Concat(pooled).Concat(Teases).Where(x => x[0] != "voice" && x[0] != "soundboard")   // 1.9.29 teases too
             .GroupBy(x => p.TryGetValue(x[0], out c) ? c : -1).OrderBy(g => g.Key)
             .Select(g => new KeyValuePair<int, List<string[]>>(g.Key, g.ToList())).ToList();
     }
@@ -3673,7 +3675,14 @@ class HauntForm : Form
     Panel board;
     ListBox boardList;
     TextBox boardInfo, boardLog, mailSubj, mailText;
-    ComboBox boardScare, boardTier;
+    // user 2026-12-07: long names were cut off in the two drop-down lists; now a "Pick a scare" button opens a full
+    // panel of buttons (one per scare, full text, wrapped), price buttons on the left, search on top
+    Button boardPickBtn;
+    string boardPickId, boardPickName;
+    Panel pick;
+    TextBox pickFind;
+    FlowLayoutPanel pickTiersP, pickGrid;
+    int pickTier = int.MinValue;   // int.MinValue = all prices, int.MaxValue = random
     TextBox boardFind;
     Label boardFound, boardWaitText;
     ComboBox boardDelay, mailFrom;
@@ -3747,6 +3756,7 @@ class HauntForm : Form
     {
         if (board == null) BuildBoard();
         board.Visible = on;
+        if (!on && pick != null) pick.Visible = false;
         if (on) { board.BringToFront(); BoardTiersLoad(); BoardRefresh(); boardTimer.Start(); } else if (boardWaits.Count == 0) boardTimer.Stop();   // waiting scares keep ticking
     }
 
@@ -3766,25 +3776,13 @@ class HauntForm : Form
         boardInfo = new TextBox { Left = 248, Top = 78, Width = 536, Height = 266, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = CText, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9.5f) };
         board.Controls.Add(boardInfo);
 
-        // price (like /spook1../spook10), then the scare; typing in the search box searches every price
-        boardTier = new ComboBox { Left = 16, Top = 392, Width = 128, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Card, ForeColor = CText, FlatStyle = FlatStyle.Flat, MaxDropDownItems = 20 };
-        boardTier.SelectedIndexChanged += (s, e) => { if (boardFind.Text != "") boardFind.Text = ""; else BoardFill(); };
-        board.Controls.Add(boardTier);
-        boardScare = new ComboBox { Left = 150, Top = 392, Width = 342, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Card, ForeColor = CText, FlatStyle = FlatStyle.Flat, MaxDropDownItems = 25, DropDownWidth = 360 };
-        board.Controls.Add(boardScare);
-        // 1.9.33 (user: add search): a big search box above the lists; it searches every price at once, typos allowed.
-        // Enter opens the matches, Up/Down picks one without leaving the box.
+        // pick button (opens the scare buttons panel); typing in the search box opens it with that search
+        boardPickBtn = B(board, "Pick a scare...  (all prices, click here)", 16, 389, 476, Purple, (s, e) => ShowPick(""));
+        boardPickBtn.TextAlign = ContentAlignment.MiddleLeft; boardPickBtn.AutoEllipsis = true;
         L(board, "Find a scare:", 16, 356, 130, 22, Ecto, F(11, FontStyle.Bold));
         boardFind = new TextBox { Left = 150, Top = 353, Width = 342, BackColor = Color.FromArgb(8, 5, 12), ForeColor = Cyan, BorderStyle = BorderStyle.FixedSingle, Font = F(11, FontStyle.Regular) };
         boardFind.TextChanged += (s, e) => BoardFill();
-        boardFind.KeyDown += (s, e) =>
-        {
-            int n = boardIds.Count;
-            if (e.KeyCode == Keys.Down && n > 0) { boardScare.SelectedIndex = Math.Min(boardScare.SelectedIndex + 1, n - 1); e.Handled = true; }
-            else if (e.KeyCode == Keys.Up && n > 0) { boardScare.SelectedIndex = Math.Max(boardScare.SelectedIndex - 1, 0); e.Handled = true; }
-            else if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; boardScare.Focus(); boardScare.DroppedDown = true; }
-            else if (e.KeyCode == Keys.Escape) { boardFind.Text = ""; e.SuppressKeyPress = true; }
-        };
+        boardFind.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ShowPick(boardFind.Text); } };
         board.Controls.Add(boardFind);
         SendMessage(boardFind.Handle, 0x1501, (IntPtr)1, "type a word: light, door, steps... (all prices)");   // EM_SETCUEBANNER: grey hint while empty
         boardFound = L(board, "", 500, 356, 130, 22, Dim, F(9f, FontStyle.Regular));
@@ -3799,9 +3797,9 @@ class HauntForm : Form
         {
             string who = BoardTarget();
             if (who == null) return;
-            int i = boardScare.SelectedIndex;
-            if (i < 0 || i >= boardIds.Count) { BoardLog("Pick a scare first."); return; }
-            BoardSend(who, boardIds[i], boardScare.SelectedItem.ToString());
+            if (boardPickId == null) { BoardLog("Pick a scare first."); return; }
+            if (HauntBot.Pooled.Contains(boardPickId)) { BoardLog("That one needs friends to chip in: use /haunt-pot in Discord."); return; }
+            BoardSend(who, boardPickId, boardPickName);
         });
         var pb = B(board, "PANIC", 650, 389, 134, Eye, (s, e) =>
         {
@@ -3855,48 +3853,118 @@ class HauntForm : Form
     string boardTiersKey;
     void BoardTiersLoad()
     {
-        string was = boardTier.SelectedItem as string;
         boardTiersKey = HauntBot.BoardPriceKey(BoardTargetQuiet());
         boardTiers = HauntBot.BoardTiers(BoardTargetQuiet());
-        boardTier.BeginUpdate();
-        boardTier.Items.Clear();
-        foreach (var t in boardTiers) boardTier.Items.Add((t.Key < 0 ? "Other" : t.Key + (t.Key == 1 ? " point" : " points")) + " (" + t.Value.Count + ")");
-        boardTier.Items.Add("Random scare");
-        boardTier.EndUpdate();
-        int k = was != null ? boardTier.Items.IndexOf(was) : -1;
-        boardTier.SelectedIndex = k >= 0 ? k : 0;
+        if (pick != null && pick.Visible) PickFill();
         BoardFill();
     }
     void BoardFill()
     {
-        if (boardTiers == null) return;
+        // typing in the board's search box opens the scare panel with that search
         string q = boardFind.Text.Trim();
-        boardIds.Clear();
-        boardScare.BeginUpdate();
-        boardScare.Items.Clear();
-        if (q == "")
+        if (q != "") { boardFind.Text = ""; ShowPick(q); return; }
+        if (boardFound != null) { boardFound.Text = "or click below:"; boardFound.ForeColor = Dim; }
+    }
+    void ShowPick(string q)
+    {
+        if (pick == null) BuildPick();
+        if (boardTiers == null) BoardTiersLoad();
+        pick.Visible = true; pick.BringToFront();
+        pickFind.Text = q ?? "";
+        pickFind.Focus(); pickFind.SelectionStart = pickFind.Text.Length;
+        PickFill();
+    }
+    void BuildPick()
+    {
+        pick = new Panel { Left = 0, Top = 0, Width = ClientSize.Width, Height = ClientSize.Height, BackColor = Bg, Visible = false };
+        Controls.Add(pick);
+        L(pick, "Pick a scare", 16, 8, 400, 40, Eye, F(20, FontStyle.Bold));
+        B(pick, "Back", 684, 14, 100, Purple, (s, e) => pick.Visible = false);
+        L(pick, "Search:", 16, 58, 70, 22, Ecto, F(11, FontStyle.Bold));
+        pickFind = new TextBox { Left = 90, Top = 55, Width = 694, BackColor = Color.FromArgb(8, 5, 12), ForeColor = Cyan, BorderStyle = BorderStyle.FixedSingle, Font = F(11, FontStyle.Regular) };
+        pickFind.TextChanged += (s, e) => PickFill();
+        pickFind.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; if (pickFind.Text != "") pickFind.Text = ""; else pick.Visible = false; } };
+        pick.Controls.Add(pickFind);
+        SendMessage(pickFind.Handle, 0x1501, (IntPtr)1, "type a word: light, door, steps... (searches all prices)");
+        pickTiersP = new FlowLayoutPanel { Left = 16, Top = 92, Width = 150, Height = pick.Height - 104, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Bg };
+        pick.Controls.Add(pickTiersP);
+        pickGrid = new FlowLayoutPanel { Left = 174, Top = 92, Width = 610, Height = pick.Height - 104, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoScroll = true, BackColor = Bg };
+        pick.Controls.Add(pickGrid);
+    }
+    static string TierName(int k) { return k == int.MinValue ? "All prices" : k == int.MaxValue ? "Random scare" : k < 0 ? "Teases / other" : k + (k == 1 ? " point" : " points"); }
+    void PickFill()
+    {
+        if (pick == null || boardTiers == null) return;
+        string q = pickFind.Text.Trim();
+        // price buttons on the left
+        pickTiersP.SuspendLayout();
+        foreach (Control c in pickTiersP.Controls.Cast<Control>().ToList()) c.Dispose();
+        var keys = new List<int> { int.MinValue };
+        keys.AddRange(boardTiers.Select(t => t.Key));
+        keys.Add(int.MaxValue);
+        foreach (int k in keys)
         {
-            foreach (var t in boardTiers)
-                if (boardTier.SelectedIndex >= 0 && boardTier.SelectedIndex < boardTiers.Count && boardTiers[boardTier.SelectedIndex].Key == t.Key)
-                    foreach (var x in t.Value) { boardIds.Add(x[0]); boardScare.Items.Add(x[1] + "  (" + HauntBot.Pts(t.Key) + ")"); }
-            if (boardTier.SelectedIndex == boardTiers.Count) { boardIds.Add("random"); boardScare.Items.Add("Random scare (varies)"); }
+            int kk = k;
+            int n = k == int.MinValue ? boardTiers.Sum(t => t.Value.Count) : k == int.MaxValue ? 1 : boardTiers.First(t => t.Key == k).Value.Count;
+            bool on = q == "" && pickTier == k;
+            var b = new Button { Text = TierName(k) + (k == int.MaxValue ? "" : "  (" + n + ")"), Width = 128, Height = 28, FlatStyle = FlatStyle.Flat, Font = F(9f, FontStyle.Bold),
+                                 ForeColor = on ? Eye : CText, BackColor = Card, Cursor = Cursors.Hand, Margin = new Padding(0, 0, 0, 4), TextAlign = ContentAlignment.MiddleLeft };
+            b.FlatAppearance.BorderColor = on ? Eye : Line;
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(45, 25, 65);
+            b.Click += (s, e) => { pickTier = kk; if (pickFind.Text != "") pickFind.Text = ""; else PickFill(); };
+            pickTiersP.Controls.Add(b);
         }
+        pickTiersP.ResumeLayout();
+        // scare buttons: full names, wrapped; a header per price
+        pickGrid.SuspendLayout();
+        foreach (Control c in pickGrid.Controls.Cast<Control>().ToList()) c.Dispose();
+        pickGrid.AutoScrollPosition = new Point(0, 0);
+        int bw = (pickGrid.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 12) / 2;
+        Font bf = F(9.5f, FontStyle.Regular);
+        Action<string, string, int> add = (id, name, c) =>
+        {
+            string text = name + "  (" + HauntBot.Pts(c) + ")";
+            int h = Math.Max(34, TextRenderer.MeasureText(text, bf, new Size(bw - 16, 0), TextFormatFlags.WordBreak).Height + 14);
+            var b = new Button { Text = text, Width = bw, Height = h, FlatStyle = FlatStyle.Flat, Font = bf, ForeColor = id == boardPickId ? Eye : CText, BackColor = Card,
+                                 Cursor = Cursors.Hand, Margin = new Padding(2), TextAlign = ContentAlignment.MiddleLeft };
+            b.FlatAppearance.BorderColor = id == boardPickId ? Eye : HauntBot.Pooled.Contains(id) ? Line : Purple;
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(45, 25, 65);
+            b.Click += (s, e) => PickChoose(id, text);
+            pickGrid.Controls.Add(b);
+        };
+        Action<string> header = t =>
+        {
+            var l = new Label { Text = t, Width = bw * 2 + 4, Height = 24, ForeColor = Purple, BackColor = Bg, Font = F(10.5f, FontStyle.Bold), Margin = new Padding(2, 8, 2, 2), TextAlign = ContentAlignment.BottomLeft };
+            pickGrid.Controls.Add(l);
+            pickGrid.SetFlowBreak(l, true);
+        };
+        if (q != "")
+        {
+            var hits = boardTiers.SelectMany(t => t.Value.Select(x => new { x, c = t.Key, n = HauntBot.SearchScore(q, x[1], x[0]) }))
+                .Where(hh => hh.n > 0).OrderByDescending(hh => hh.n).ThenBy(hh => hh.c).ToList();
+            header(hits.Count == 0 ? "Nothing matches \"" + q + "\"." : hits.Count + " found in all prices");
+            foreach (var hh in hits) add(hh.x[0], hh.x[1], hh.c);
+            if (HauntBot.SearchScore(q, "Random scare", "random") > 0) add("random", "Random scare (varies)", -1);
+        }
+        else if (pickTier == int.MaxValue) { header("Random scare"); add("random", "Random scare (varies)", -1); }
         else
         {
-            // every price, best match first, then cheapest
-            var hits = boardTiers.SelectMany(t => t.Value.Select(x => new { x, c = t.Key, n = HauntBot.SearchScore(q, x[1], x[0]) }))
-                .Where(h => h.n > 0).OrderByDescending(h => h.n).ThenBy(h => h.c).ToList();
-            foreach (var h in hits) { boardIds.Add(h.x[0]); boardScare.Items.Add(h.x[1] + "  (" + HauntBot.Pts(h.c) + ")"); }
-            if (HauntBot.SearchScore(q, "Random scare", "random") > 0) { boardIds.Add("random"); boardScare.Items.Add("Random scare (varies)"); }
+            foreach (var t in boardTiers)
+            {
+                if (pickTier != int.MinValue && t.Key != pickTier) continue;
+                header(TierName(t.Key) + (t.Key >= 13 ? "  (pool spooks: friends chip in with /haunt-pot)" : ""));
+                foreach (var x in t.Value) add(x[0], x[1], t.Key);
+            }
         }
-        if (boardScare.Items.Count == 0) boardScare.Items.Add(q == "" ? "(none)" : "(nothing matches)");
-        boardScare.EndUpdate();
-        boardScare.SelectedIndex = 0;
-        if (boardFound != null)
-        {
-            boardFound.Text = q == "" ? "or pick a price, then a scare:" : boardIds.Count == 0 ? "Nothing matches." : boardIds.Count + " found in all prices (Enter shows them)";
-            boardFound.ForeColor = q != "" && boardIds.Count == 0 ? Eye : Dim;
-        }
+        pickGrid.ResumeLayout();
+    }
+    void PickChoose(string id, string text)
+    {
+        boardPickId = id; boardPickName = text;
+        boardPickBtn.Text = "Scare: " + text;
+        boardPickBtn.ForeColor = Eye;
+        pick.Visible = false;
+        if (HauntBot.Pooled.Contains(id)) BoardLog("Note: " + text + " is a pool spook: friends chip in with /haunt-pot in Discord.");
     }
 
     void BoardLog(string t) { boardLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + t + Environment.NewLine); }
