@@ -12,8 +12,10 @@ graphify-out/
 docs/HANDOFF.md
 3rdpartyassets/
 
-# Sikke working files (friend's model, audio, Mixamo downloads): private until the user decides
-sikke/
+# Sikke working files (friend's .blend, raw audio, Mixamo downloads) stay private; the game-ready files in
+# mod/assets/sikke/ are committed since 1.9.58 so GitHub's release build ships Sikke to friends
+/sikke/
+mod/assets/**/.*
 
 # test logs copied aside, one-off patch scripts
 logs/
