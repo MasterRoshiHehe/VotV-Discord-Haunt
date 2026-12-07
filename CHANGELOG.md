@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.9.58
+- **Same as the 1.9.57 you may already have, plus the HauntBot fixes that came after it.** 1.9.57 was changed after it
+  was released without a new number, so two different "1.9.57" apps were going around. 1.9.58 is the real latest one;
+  from now on every change friends can see gets a new number.
+- **HauntBot shows its version** in small text next to the title at the top, so you can see at a glance who is out of date.
+- **Pick a scare with buttons.** Long scare names were cut off in the drop-down lists. "Pick a scare" now opens a panel
+  with one button per scare (full name), prices on the left and a search box on top. Typing in the search box opens it too.
+- **13+ point spooks are listed** in the picker as well (the list used to stop at 12).
+- **The PANIC button is visible again** (the No spoilers line was drawn over it).
+- **Friends can buy the Sikke spooks** from HauntBot and Discord (they play in the game of whoever has Sikke installed).
+- Includes everything from 1.9.57: the Sikke spooks and the live debug log window.
+- Credits: Sikke model by Alexander Gjerdevik, animations from Adobe Mixamo.
+
 ## 1.9.57
 - **Sikke, ready for play testing.** Eleven Sikke spooks (97-107, see docs/SCARES.md): get a SHOCK (big), peek, don't
   do it, window, behind you, behind you at a screen, closer every time, behind you then closer, hide and seek (big),

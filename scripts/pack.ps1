@@ -14,19 +14,15 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 $pkg = Join-Path $stage 'VotV_Haunt'
 New-Item -ItemType Directory -Force (Join-Path $pkg 'mod\Scripts') | Out-Null
 Copy-Item $lua (Join-Path $pkg 'mod\Scripts\main.lua')
-Copy-Item (Join-Path $root 'mod\Scripts\interference.lua') (Join-Path $pkg 'mod\Scripts\interference.lua')
-Copy-Item (Join-Path $root 'mod\Scripts\interference_mesh.lua') (Join-Path $pkg 'mod\Scripts\interference_mesh.lua')
-Copy-Item (Join-Path $root 'mod\Scripts\more.lua') (Join-Path $pkg 'mod\Scripts\more.lua')
-Copy-Item (Join-Path $root 'mod\Scripts\reactive.lua') (Join-Path $pkg 'mod\Scripts\reactive.lua')
-Copy-Item (Join-Path $root 'mod\Scripts\tease.lua') (Join-Path $pkg 'mod\Scripts\tease.lua')
-Copy-Item (Join-Path $root 'mod\Scripts\nightfall.lua') (Join-Path $pkg 'mod\Scripts\nightfall.lua')
-Copy-Item (Join-Path $root 'mod\Scripts\where.lua') (Join-Path $pkg 'mod\Scripts\where.lua')   # 1.9.56
-Copy-Item (Join-Path $root 'mod\Scripts\heat.lua') (Join-Path $pkg 'mod\Scripts\heat.lua')
-Copy-Item (Join-Path $root 'mod\Scripts\caught.lua') (Join-Path $pkg 'mod\Scripts\caught.lua')
-Copy-Item (Join-Path $root 'mod\Scripts\stakes.lua') (Join-Path $pkg 'mod\Scripts\stakes.lua')
-Copy-Item (Join-Path $root 'mod\Scripts\fnaf.lua') (Join-Path $pkg 'mod\Scripts\fnaf.lua')
-New-Item -ItemType Directory -Force (Join-Path $pkg 'mod\assets') | Out-Null
-Copy-Item (Join-Path $root 'mod\assets\*.png') (Join-Path $pkg 'mod\assets')
+# 1.9.58: every script and every asset (Sikke's voices, model, poses, texture in assets\sikke\), so a fresh install
+# and the in-app updater get all of it; files starting with '.' and *.bak are left out
+Get-ChildItem (Join-Path $root 'mod\Scripts') -Filter *.lua -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $pkg ('mod\Scripts\' + $_.Name)) }
+$assets = Join-Path $root 'mod\assets'
+Get-ChildItem $assets -Recurse -File | Where-Object { $_.Name -notlike '.*' -and $_.Extension -ne '.bak' } | ForEach-Object {
+    $to = Join-Path (Join-Path $pkg 'mod\assets') $_.FullName.Substring($assets.Length + 1)
+    New-Item -ItemType Directory -Force (Split-Path -Parent $to) | Out-Null; Copy-Item $_.FullName $to }
+foreach ($need in 'Scripts\sikke.lua', 'assets\sikke\sikke_model.lua', 'assets\sikke\sikke_color.png', 'assets\sikke\sikke_durations.lua') {
+    if (-not (Test-Path (Join-Path $pkg ('mod\' + $need)))) { throw "pack: mod\$need missing" } }
 Copy-Item (Join-Path $root 'mod\enabled.txt') (Join-Path $pkg 'mod\enabled.txt')
 Copy-Item (Join-Path $root 'README.md') (Join-Path $pkg 'README.md')
 Copy-Item (Join-Path $root 'CHANGELOG.md') (Join-Path $pkg 'CHANGELOG.md')
