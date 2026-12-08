@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.68
+- **Choose who can scare you from each server.** HauntBot window > "Servers and blocks" lists every server the bot is
+  in: **Friends** (only people with the Haunter role, as before), **Open** (anyone in that server, no role needed;
+  handy for a big server) or **Off** (nobody there). Off also cancels that server's waiting scares. Changing your mind
+  is one click.
+- **Home servers.** Only admins of a home server have admin powers: scare without the role or the 10 s wait, post the
+  panel, PANIC and /haunt-block. Admins of other servers are normal haunters there. Servers the bot was already in
+  become home servers on the first start of this version; servers it joins later are not (click "Home" to change).
+- Each PC keeps its own server settings: when two players share one bot, each decides for their own game.
+
 ## 1.9.67
 - **Block a friend or a whole server.** HauntBot window > "Servers and blocks": friends who tried to scare you lately
   (name, server, time, never the scare) with "Block friend" and "Block server", and your blocked list with "Unblock".
