@@ -1,0 +1,96 @@
+diff -ru a/mod/Scripts/main.lua b/mod/Scripts/main.lua
+--- a/mod/Scripts/main.lua	2026-12-08 01:35:33.417980148 +0000
++++ b/mod/Scripts/main.lua	2026-12-08 01:35:33.391254288 +0000
+@@ -67,6 +67,8 @@
+     { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
+     { key = "daily_free",    label = "Daily free scare per friend", kind = "tog", def = 1 },
+     { key = "daily_free_max", label = "Daily free scare: up to (points)", kind = "num", def = 4, min = 1, max = 20, step = 1 },
++    { key = "price_big_from", label = "Scares above this price are cheaper", kind = "num", def = 4, min = 1, max = 20, step = 1 },
++    { key = "price_big_off", label = "Scares above that: off (%)",  kind = "num", def = 50, min = 0, max = 90, step = 10 },
+     { key = "streak_on",     label = "Streak bonus (3 days)",      kind = "tog", def = 1 },
+     { key = "streak_pts",    label = "Streak bonus points",        kind = "num", def = 3, min = 1, max = 10, step = 1 },
+     { key = "pair_on",       label = "Pair bonus",                 kind = "tog", def = 1 },
+@@ -2549,6 +2551,14 @@
+     if n > 0 then p.b = math.min(cap, p.b + n); p.at = p.b >= cap and now or p.at + n * per end
+     return p
+ end
++-- 1.9.61 (user 2026-12-08): every scare priced above price_big_from (4) costs price_big_off (50) % less, the friend
++-- paying the larger half (5 -> 3, 6 -> 3, 8 -> 4, 10 -> 5). First step of a friend's price: then night shift, then
++-- heat, then the mission's free part. Pool-only events (pots, 13-20) keep their price.
++function FXF.big_off(c, name)
++    if type(c) ~= "number" or c <= S.price_big_from or S.price_big_off <= 0 then return c end
++    if MORE and name and MORE.POOL[name] then return c end
++    return math.max(1, math.ceil(c * (100 - S.price_big_off) / 100))
++end
+ function FXF.wal_save()
+     local out = { "# Spook Points wallets (Haunt mod): key=points next_point_time version free_scare_day" }
+     for k, p in pairs(POOLS) do out[#out + 1] = string.format("%s=%d %d %d %s", k, p.b, p.at, p.v or 0, p.day or "-") end
+@@ -3047,7 +3057,9 @@
+     local test = source == "test"
+     -- 1.9.51 night shift (fnaf 89/91): the price charged now; e.cost stays the base for the big-scare rules and heat
+     local cost = e.cost
+-    if FXF.fnaf and FXF.fnaf.price and not test then local okp, c = pcall(FXF.fnaf.price, name, e.cost, source); if okp and type(c) == "number" then cost = c end end
++    if not test then cost = FXF.big_off(cost, name) end   -- 1.9.61 big scares half price
++    local sale = cost
++    if FXF.fnaf and FXF.fnaf.price and not test then local okp, c = pcall(FXF.fnaf.price, name, cost, source); if okp and type(c) == "number" then cost = c end end
+     local ns_cost = cost
+     -- 1.9.61 (user 2026-12-08): a friend's price follows the heat: calm player cheaper (price_calm %), very scared player
+     -- dearer (price_hot %). Not for pots (their price is collected before) or the player's own scares.
+@@ -3112,7 +3124,8 @@
+             P.b = P.b - pay
+             if pay > 0 then P.here = true; FXF.wal_touch(P) end
+             if source:find("^discord:") and pay > 0 then msg = msg .. BON.paid(key_of(source), pay) end
+-            if ns_cost < e.cost then msg = msg .. string.format(" (night shift: %d instead of %d)", ns_cost, e.cost) end
++            if sale < e.cost then msg = msg .. string.format(" (big scare half price: %d instead of %d)", sale, e.cost) end
++            if ns_cost < sale then msg = msg .. string.format(" (night shift: %d instead of %d)", ns_cost, sale) end
+             if cost ~= ns_cost then msg = msg .. string.format(" (player is %s: %d instead of %d)", cost < ns_cost and "calm" or "very scared", cost, ns_cost) end
+             if mfree > 0 then msg = msg .. (pay > 0 and string.format(" (mission scare: %d of %d points free)", mfree, cost) or " (mission scare: free)") end
+         end
+@@ -3451,17 +3464,17 @@
+     for k, P in pairs(POOLS) do if k ~= "host" then f:write("pool_" .. k .. "=" .. FXF.wal_now(P).b .. "\n") end end   -- each haunter's points
+     local now = os.time()
+     for _, n in ipairs(SCARE_ORDER) do
+-        local c = EFFECTS[n].cost
++        local c = FXF.big_off(EFFECTS[n].cost, n)
+         if FXF.heat and FXF.heat.price and not (MORE and MORE.POOL[n]) then local okh, hc = pcall(FXF.heat.price, c); if okh and hc then c = hc end end
+         f:write("cost_" .. n .. "=" .. c .. "\n")   -- HauntBot shows these prices (1.9.61: with the heat price; pots pay base)
+         local left = last_fx[n] and EFFECTS[n].cd - (now - last_fx[n]) or 0
+         if left > 0 then f:write("cd_" .. n .. "=" .. left .. "\n") end   -- and these cooldowns (/haunt-status)
+     end
+-    if FXF.tease and FXF.heat and FXF.heat.pct and S.tease_on ~= 0 and FXF.heat.pct() ~= 100 then   -- 1.9.61 tease prices with the heat
++    if FXF.tease and FXF.heat and FXF.heat.pct and S.tease_on ~= 0 then   -- 1.9.61 tease prices with big-scare sale + heat
+         for _, th in ipairs(FXF.tease.ORDER or {}) do   -- (tease.lua wrote the base prices; HauntBot keeps the later line)
+             for _, k in ipairs({ "tease_", "payoff_", "spook_" }) do
+                 local e = EFFECTS[k .. th]
+-                if e and S["tease_on_" .. th] ~= 0 then pcall(function() f:write("cost_" .. k .. th .. "=" .. FXF.heat.price(e.cost) .. "\n") end) end
++                if e and S["tease_on_" .. th] ~= 0 then pcall(function() f:write("cost_" .. k .. th .. "=" .. FXF.heat.price(FXF.big_off(e.cost, k .. th)) .. "\n") end) end
+             end
+         end
+     end
+@@ -3489,7 +3502,7 @@
+         per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, react_on = 1, tease_on = 1, update_notice = 1 }
+     local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, snd_loop_s = 1, snd_max_s = 1, remote_volume = 1, mute_discord = 1 }
+     local BUDGET = { budget_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1,
+-        price_heat = 1, price_calm = 1, price_hot = 1 }   -- 1.9.61 heat prices (heat.lua)
++        price_heat = 1, price_calm = 1, price_hot = 1, price_big_from = 1, price_big_off = 1 }   -- 1.9.61 heat prices (heat.lua)
+     local DISCORD = { allow_discord = 1, voice_seconds = 1, panic_refund = 1, where_on = 1 }
+     local FRIENDS = { streak_on = 1, streak_pts = 1, pair_on = 1, pair_s = 1, pair_pts = 1,
+         mission_on = 1, mission_min = 1, mission_pay = 1, mission_free = 1, ritual_min = 1, ritual_cd = 1, pot_discount = 1, pot_min = 1, pooled_cd = 1 }
+diff -ru a/test/t_economy.lua b/test/t_economy.lua
+--- a/test/t_economy.lua	2026-12-08 01:35:33.418572046 +0000
++++ b/test/t_economy.lua	2026-12-08 01:35:33.392969039 +0000
+@@ -69,4 +69,14 @@
+ lp = logpos(); W.inbox("reload"); W.step(1.5)
+ check("T9 migration", since(lp):find("mission_pay=1.50x"), since(lp))
+ check("T9 status mission_free", W.status():find("mission_free=4"), nil)
++-- T10 big scares half price: base 8 -> 4 (uneasy heat keeps it), calm -> 3; status shows it
++B.mission = nil; __EFFECTS.sound.cost = 8; cool(); heat(40); W.step(6)
++check("T10 status 8 -> 4 at uneasy", W.status():find("\ncost_sound=4\n"), W.status():match("cost_sound=%d+"))
++PO.u5 = nil; lp = logpos(); send("fx sound from=discord:Eve#5")
++check("T10 paid 4", bal("u5") == 6, tostring(bal("u5")) .. since(lp))
++check("T10 msg", since(lp):find("big scare half price: 4 instead of 8"), since(lp))
++cool(); heat(0); W.step(6)
++check("T10 calm 8 -> 4 -> 3", W.status():find("\ncost_sound=3\n"), W.status():match("cost_sound=%d+"))
++__EFFECTS.sound.cost = 5; W.step(6)
++check("T10 5 -> 3 -> 2 calm", W.status():find("\ncost_sound=2\n"), W.status():match("cost_sound=%d+"))
+ P(string.format("RESULT: %d passed, %d failed", passes, fails))
