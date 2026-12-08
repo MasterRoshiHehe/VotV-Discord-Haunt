@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.72
+- Discounted scares in "Pick a scare": a darker box, just a bit brighter than the normal ones, with a brighter purple
+  trim; "(X% cheaper!)" stays gold.
+
 ## 1.9.71
 - Discounted scares in "Pick a scare": the box is the same purple as the price headings, with a slightly brighter trim;
   "(X% cheaper!)" stays gold. Their text has normal word gaps again and no longer touches the left edge.
