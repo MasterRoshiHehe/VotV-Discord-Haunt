@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.69";
+    internal const string Version = "1.9.70";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -3596,7 +3596,7 @@ class HauntForm : Form
     static readonly Color Bg = Color.FromArgb(12, 8, 18), Card = Color.FromArgb(24, 16, 34), Line = Color.FromArgb(70, 40, 100);
     static readonly Color CText = Color.FromArgb(225, 215, 235), Dim = Color.FromArgb(150, 135, 170), Purple = Color.FromArgb(160, 80, 220);
     static readonly Color Eye = Color.FromArgb(235, 40, 90), Ecto = Color.FromArgb(110, 220, 170), Cyan = Color.FromArgb(90, 200, 235);
-    static readonly Color Gold = Color.FromArgb(255, 200, 60), SaleBg = Color.FromArgb(62, 46, 18);   // 1.9.69 discounted scares
+    static readonly Color Gold = Color.FromArgb(255, 200, 60), SaleBg = Color.FromArgb(72, 18, 52), SaleLine = Color.FromArgb(245, 90, 170);   // 1.9.69 discounted scares (1.9.70 pink box + trim, gold text)
 
     readonly Label title, status, game, tokenMsg, waiting;
     readonly TextBox tokenBox, logBox;
@@ -4327,8 +4327,8 @@ class HauntForm : Form
                 PickWords(e.Graphics, tt[0], tt[1], bb.Font, bb.Width - 16, bb.ForeColor);
                 e.Graphics.ResetTransform();
             };
-            b.FlatAppearance.BorderColor = id == boardPickId ? Eye : off > 0 ? Gold : HauntBot.Pooled.Contains(id) ? Line : Purple;
-            b.FlatAppearance.MouseOverBackColor = off > 0 ? Color.FromArgb(80, 60, 20) : Color.FromArgb(45, 25, 65);
+            b.FlatAppearance.BorderColor = id == boardPickId ? Eye : off > 0 ? SaleLine : HauntBot.Pooled.Contains(id) ? Line : Purple;
+            b.FlatAppearance.MouseOverBackColor = off > 0 ? Color.FromArgb(100, 28, 72) : Color.FromArgb(45, 25, 65);
             b.Click += (s, e) => PickChoose(id, text);
             pickGrid.Controls.Add(b);
         };

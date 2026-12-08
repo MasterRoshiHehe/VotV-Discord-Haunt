@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.70
+- Discounted scares in "Pick a scare" now have a pink button and pink trim that match the app; the "(X% cheaper!)" text
+  stays gold.
+
 ## 1.9.69
 - **See which scares are on sale.** HauntBot > Player board > "Pick a scare": a scare that costs less right now than its
   normal price (big scares are half price, a calm player makes scares cheaper) has a gold button and "(X% cheaper!)"
