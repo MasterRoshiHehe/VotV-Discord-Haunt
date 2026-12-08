@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.68"
+local VERSION = "haunt 1.9.69"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -3594,6 +3594,7 @@ local function write_status()
         local c = FXF.big_off(EFFECTS[n].cost, n)
         if FXF.heat and FXF.heat.price and not (MORE and MORE.POOL[n]) then local okh, hc = pcall(FXF.heat.price, c); if okh and hc then c = hc end end
         f:write("cost_" .. n .. "=" .. c .. "\n")   -- HauntBot shows these prices (1.9.61: with the heat price; pots pay base)
+        f:write("base_" .. n .. "=" .. EFFECTS[n].cost .. "\n")   -- 1.9.69 and the base price (Pick a scare: Show discounts off)
         local left = last_fx[n] and FXF.cd(EFFECTS[n]) - (now - last_fx[n]) or 0
         if left > 0 then f:write("cd_" .. n .. "=" .. left .. "\n") end   -- and these cooldowns (/haunt-status)
     end

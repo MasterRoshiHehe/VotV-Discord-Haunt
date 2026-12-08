@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.69
+- **See which scares are on sale.** HauntBot > Player board > "Pick a scare": a scare that costs less right now than its
+  normal price (big scares are half price, a calm player makes scares cheaper) has a gold button and "(X% cheaper!)"
+  after its points.
+- **Show discounts** switch at the top of "Pick a scare" (on by default, remembered). Off: every scare shows its normal
+  base price and the price buttons on the left group by base price, handy for checking prices. Friends still pay the
+  discounted price in the game.
+
 ## 1.9.68
 - **Choose who can scare you from each server.** HauntBot window > "Servers and blocks" lists every server the bot is
   in: **Friends** (only people with the Haunter role, as before), **Open** (anyone in that server, no role needed;

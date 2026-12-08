@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.68";
+    internal const string Version = "1.9.69";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -360,6 +360,7 @@ static class HauntBot
     public static event Action<string> StateChanged;
     public static event Action<string, string, bool> LiveLine;   // 1.9.57 live debug log window: source, line, spoiler
     public static bool LiveLog = false;                          // 1.9.57 "Live debug log" (live_log), off by default
+    public static bool ShowSales = true;                         // 1.9.69 Pick a scare: show discounts (show_discounts); off = base prices
     public static bool HideNames = true;              // 1.9.52 surprise / no spoilers: friends' scare activity (who, what, when, queued) stays out of the window, full detail only in hauntbot.log
     public static string BotName = null;
     public static string BotId = null;
@@ -902,6 +903,7 @@ static class HauntBot
             else if (k == "queue_per_friend") { int c; if (int.TryParse(v, out c)) perFriend = Math.Max(1, c); }
             else if (k == "hide_names") HideNames = v != "0";
             else if (k == "live_log") LiveLog = v == "1";
+            else if (k == "show_discounts") ShowSales = v != "0";
             else if (k == "update_check") CheckUpdates = v != "0";   // 1.9.20: on by default (the old check_updates key is ignored)
             else if (k == "mod_folder") ModDir = v;
             else if (k == "player") PlayerName = v;
@@ -920,6 +922,7 @@ static class HauntBot
             "token=" + token + "\r\nrole=" + roleName + "\r\ncooldown=" + cooldown + "\r\nsoundboard_cooldown=" + sbCooldown +
             "\r\nhide_names=" + (HideNames ? 1 : 0) +
             "\r\n# live_log=1: open the live debug log window with HauntBot (local files only)\r\nlive_log=" + (LiveLog ? 1 : 0) +
+            "\r\n# show_discounts=0: Pick a scare shows base prices (before big-scare and heat discounts)\r\nshow_discounts=" + (ShowSales ? 1 : 0) +
             "\r\n# update_check=1: ask github.com for the newest version at start and every 6 hours (nothing about you is sent)\r\nupdate_check=" + (CheckUpdates ? 1 : 0) +
             "\r\n# mod_folder: the Haunt mod's folder in your mod manager profile (empty = found automatically)\r\nmod_folder=" + ModDir +
             "\r\n# start_with_game=1: a Windows startup entry starts HauntBot hidden in the tray; it connects only while the game runs\r\nstart_with_game=" + (StartWithGame ? 1 : 0) +
@@ -1330,10 +1333,31 @@ static class HauntBot
         if (target == null || target == "everyone" || target.Equals(Me, StringComparison.OrdinalIgnoreCase)) return Prices();
         return RemotePrices(FindOnline(target)) ?? Prices();
     }
-    internal static string BoardPriceKey(string target) { return string.Join(",", BoardPrices(target).OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value)); }
-    internal static List<KeyValuePair<int, List<string[]>>> BoardTiers(string target = null)
+    // 1.9.69 (user 2026-12-08): base prices, before the big-scare half price and the heat price, for "Show discounts" in
+    // Pick a scare. The running game writes base_<id> (mod 1.9.69); else this version's DefaultCost. A friend's teases:
+    // this game's tease base if known, else his price (no discount shown).
+    internal static Dictionary<string, int> BoardBasePrices(string target)
     {
-        var p = BoardPrices(target);
+        var cur = BoardPrices(target);
+        var p = new Dictionary<string, int>(cur);
+        foreach (var kv in DefaultCost) p[kv.Key] = kv.Value;
+        long age;
+        var m = ReadStatus(out age);
+        bool local = target == null || target == "everyone" || target.Equals(Me, StringComparison.OrdinalIgnoreCase);
+        if (age <= PriceFreshSeconds)
+            foreach (var kv in m)
+            {
+                int c;
+                if (!kv.Key.StartsWith("base_") || !int.TryParse(kv.Value, out c)) continue;
+                string id = kv.Key.Substring(5);
+                if (local || IsTease(id)) p[id] = c;
+            }
+        return p;
+    }
+    internal static string BoardPriceKey(string target) { return string.Join(",", BoardPrices(target).OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value)); }
+    internal static List<KeyValuePair<int, List<string[]>>> BoardTiers(string target = null, bool sale = true)
+    {
+        var p = sale ? BoardPrices(target) : BoardBasePrices(target);   // 1.9.69 sale=false: base prices
         int c = 0;
         // user 2026-12-07: the list stopped at 12 points; the 13+ pool spooks (bought together with /haunt-pot) show too
         var pooled = Scares.Where(s => Pooled.Contains(s[0])).Select(s => new[] { s[0], s[1] + " [pool: /haunt-pot]" });
@@ -2780,7 +2804,12 @@ static class HauntBot
                 if (eq < 1) continue;
                 string k = line.Substring(0, eq), v = line.Substring(eq + 1).TrimEnd('\r');
                 if (k == "result" || k == "place" || k == "rpool" || k == "later") { int sp = v.IndexOf(' '); if (sp > 0) m[k + "_" + v.Substring(0, sp)] = v.Substring(sp + 1); }
-                else m[k] = v;
+                else
+                {
+                    // 1.9.69: tease.lua writes a tease's base price first, main.lua the discounted one later: keep the first as base_
+                    if (k.StartsWith("cost_") && m.ContainsKey(k) && !m.ContainsKey("base_" + k.Substring(5))) m["base_" + k.Substring(5)] = m[k];
+                    m[k] = v;
+                }
             }
             long t;
             if (m.ContainsKey("time") && long.TryParse(m["time"], out t)) age = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - t;
@@ -3567,6 +3596,7 @@ class HauntForm : Form
     static readonly Color Bg = Color.FromArgb(12, 8, 18), Card = Color.FromArgb(24, 16, 34), Line = Color.FromArgb(70, 40, 100);
     static readonly Color CText = Color.FromArgb(225, 215, 235), Dim = Color.FromArgb(150, 135, 170), Purple = Color.FromArgb(160, 80, 220);
     static readonly Color Eye = Color.FromArgb(235, 40, 90), Ecto = Color.FromArgb(110, 220, 170), Cyan = Color.FromArgb(90, 200, 235);
+    static readonly Color Gold = Color.FromArgb(255, 200, 60), SaleBg = Color.FromArgb(62, 46, 18);   // 1.9.69 discounted scares
 
     readonly Label title, status, game, tokenMsg, waiting;
     readonly TextBox tokenBox, logBox;
@@ -4016,7 +4046,9 @@ class HauntForm : Form
         if (boardWaitText.Text != t) boardWaitText.Text = t;
     }
     readonly List<string> boardIds = new List<string>();
-    List<KeyValuePair<int, List<string[]>>> boardTiers;
+    List<KeyValuePair<int, List<string[]>>> boardTiers, boardBaseTiers;
+    Dictionary<string, int> boardCur, boardBase;   // 1.9.69 prices now / base prices of the picked player
+    CheckBox pickSales;
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
     // 1.9.59 (user 2026-12-07): the player info box was too short and jumped back to the top on every 1 s refresh.
@@ -4202,6 +4234,9 @@ class HauntForm : Form
     {
         boardTiersKey = HauntBot.BoardPriceKey(BoardTargetQuiet());
         boardTiers = HauntBot.BoardTiers(BoardTargetQuiet());
+        boardBaseTiers = HauntBot.BoardTiers(BoardTargetQuiet(), false);
+        boardCur = HauntBot.BoardPrices(BoardTargetQuiet());
+        boardBase = HauntBot.BoardBasePrices(BoardTargetQuiet());
         if (pick != null && pick.Visible) PickFill();
         BoardFill();
     }
@@ -4227,6 +4262,10 @@ class HauntForm : Form
         Controls.Add(pick);
         L(pick, "Pick a scare", 16, 8, 400, 40, Eye, F(20, FontStyle.Bold));
         B(pick, "Back", 684, 14, 100, Purple, (s, e) => pick.Visible = false);
+        // 1.9.69 (user 2026-12-08): debug switch, off = every scare at its base price (tiers too); autosaves
+        pickSales = new CheckBox { Text = "Show discounts (off = base prices)", Left = 400, Top = 20, Width = 270, ForeColor = Gold, BackColor = Color.Transparent, Checked = HauntBot.ShowSales, Font = F(9.5f, FontStyle.Bold) };
+        pickSales.CheckedChanged += (s, e) => { HauntBot.ShowSales = pickSales.Checked; try { HauntBot.SaveConfig(); } catch { } PickFill(); };
+        pick.Controls.Add(pickSales);
         L(pick, "Search:", 16, 58, 70, 22, Ecto, F(11, FontStyle.Bold));
         pickFind = new TextBox { Left = 90, Top = 55, Width = 694, BackColor = Color.FromArgb(8, 5, 12), ForeColor = Cyan, BorderStyle = BorderStyle.FixedSingle, Font = F(11, FontStyle.Regular) };
         pickFind.TextChanged += (s, e) => PickFill();
@@ -4243,16 +4282,18 @@ class HauntForm : Form
     {
         if (pick == null || boardTiers == null) return;
         string q = pickFind.Text.Trim();
+        bool sales = HauntBot.ShowSales;
+        var bt = sales ? boardTiers : boardBaseTiers ?? boardTiers;   // 1.9.69 base prices: tiers by base price
         // price buttons on the left
         pickTiersP.SuspendLayout();
         foreach (Control c in pickTiersP.Controls.Cast<Control>().ToList()) c.Dispose();
         var keys = new List<int> { int.MinValue };
-        keys.AddRange(boardTiers.Select(t => t.Key));
+        keys.AddRange(bt.Select(t => t.Key));
         keys.Add(int.MaxValue);
         foreach (int k in keys)
         {
             int kk = k;
-            int n = k == int.MinValue ? boardTiers.Sum(t => t.Value.Count) : k == int.MaxValue ? 1 : boardTiers.First(t => t.Key == k).Value.Count;
+            int n = k == int.MinValue ? bt.Sum(t => t.Value.Count) : k == int.MaxValue ? 1 : bt.First(t => t.Key == k).Value.Count;
             bool on = q == "" && pickTier == k;
             var b = new Button { Text = TierName(k) + (k == int.MaxValue ? "" : "  (" + n + ")"), Width = 128, Height = 28, FlatStyle = FlatStyle.Flat, Font = F(9f, FontStyle.Bold),
                                  ForeColor = on ? Eye : CText, BackColor = Card, Cursor = Cursors.Hand, Margin = new Padding(0, 0, 0, 4), TextAlign = ContentAlignment.MiddleLeft };
@@ -4271,11 +4312,23 @@ class HauntForm : Form
         Action<string, string, int> add = (id, name, c) =>
         {
             string text = name + "  (" + HauntBot.Pts(c) + ")";
-            int h = Math.Max(34, TextRenderer.MeasureText(text, bf, new Size(bw - 16, 0), TextFormatFlags.WordBreak).Height + 14);
-            var b = new Button { Text = text, Width = bw, Height = h, FlatStyle = FlatStyle.Flat, Font = bf, ForeColor = id == boardPickId ? Eye : CText, BackColor = Card,
-                                 Cursor = Cursors.Hand, Margin = new Padding(2), TextAlign = ContentAlignment.MiddleLeft };
-            b.FlatAppearance.BorderColor = id == boardPickId ? Eye : HauntBot.Pooled.Contains(id) ? Line : Purple;
-            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(45, 25, 65);
+            // 1.9.69 (user 2026-12-08): a scare cheaper now than its base price gets a brighter button and "(X% cheaper!)"
+            int bc, off = 0;
+            if (sales && c > 0 && boardBase != null && boardBase.TryGetValue(id, out bc) && bc > c) off = (int)Math.Round((bc - c) * 100.0 / bc);
+            string tag = off > 0 ? "(" + off + "% cheaper!)" : "";
+            int h = Math.Max(34, PickWords(null, text, tag, bf, bw - 16, Color.Empty) + 14);
+            var b = new Button { Text = "", Width = bw, Height = h, FlatStyle = FlatStyle.Flat, Font = bf, ForeColor = id == boardPickId ? Eye : CText, BackColor = off > 0 ? SaleBg : Card,
+                                 Cursor = Cursors.Hand, Margin = new Padding(2), TextAlign = ContentAlignment.MiddleLeft, Tag = new[] { text, tag } };
+            b.Paint += (s, e) =>
+            {
+                var bb = (Button)s; var tt = (string[])bb.Tag;
+                int th = PickWords(null, tt[0], tt[1], bb.Font, bb.Width - 16, Color.Empty);
+                e.Graphics.TranslateTransform(8, Math.Max(0, (bb.Height - th) / 2));
+                PickWords(e.Graphics, tt[0], tt[1], bb.Font, bb.Width - 16, bb.ForeColor);
+                e.Graphics.ResetTransform();
+            };
+            b.FlatAppearance.BorderColor = id == boardPickId ? Eye : off > 0 ? Gold : HauntBot.Pooled.Contains(id) ? Line : Purple;
+            b.FlatAppearance.MouseOverBackColor = off > 0 ? Color.FromArgb(80, 60, 20) : Color.FromArgb(45, 25, 65);
             b.Click += (s, e) => PickChoose(id, text);
             pickGrid.Controls.Add(b);
         };
@@ -4287,7 +4340,7 @@ class HauntForm : Form
         };
         if (q != "")
         {
-            var hits = boardTiers.SelectMany(t => t.Value.Select(x => new { x, c = t.Key, n = HauntBot.SearchScore(q, x[1], x[0]) }))
+            var hits = bt.SelectMany(t => t.Value.Select(x => new { x, c = t.Key, n = HauntBot.SearchScore(q, x[1], x[0]) }))
                 .Where(hh => hh.n > 0).OrderByDescending(hh => hh.n).ThenBy(hh => hh.c).ToList();
             header(hits.Count == 0 ? "Nothing matches \"" + q + "\"." : hits.Count + " found in all prices");
             foreach (var hh in hits) add(hh.x[0], hh.x[1], hh.c);
@@ -4296,7 +4349,8 @@ class HauntForm : Form
         else if (pickTier == int.MaxValue) { header("Random scare"); add("random", "Random scare (varies)", -1); }
         else
         {
-            foreach (var t in boardTiers)
+            if (!sales) header("Base prices (discounts hidden; friends may pay less right now)");
+            foreach (var t in bt)
             {
                 if (pickTier != int.MinValue && t.Key != pickTier) continue;
                 header(TierName(t.Key) + (t.Key >= 13 ? "  (pool spooks: friends chip in with /haunt-pot)" : ""));
@@ -4304,6 +4358,29 @@ class HauntForm : Form
             }
         }
         pickGrid.ResumeLayout();
+    }
+    // 1.9.69: draws (g != null) or measures a scare button's text word by word, wrapped to width w; the tag
+    // ("(X% cheaper!)") follows the points in gold. Returns the height.
+    static int PickWords(Graphics g, string text, string tag, Font f, int w, Color fore)
+    {
+        var flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        int sp = TextRenderer.MeasureText("a a", f, new Size(int.MaxValue, int.MaxValue), flags).Width - TextRenderer.MeasureText("aa", f, new Size(int.MaxValue, int.MaxValue), flags).Width;
+        int lh = TextRenderer.MeasureText("Ag", f, new Size(int.MaxValue, int.MaxValue), flags).Height;
+        int x = 0, y = 0;
+        var words = new List<KeyValuePair<string, bool>>();
+        foreach (var s in text.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) words.Add(new KeyValuePair<string, bool>(s, false));
+        if (tag != "") foreach (var s in tag.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) words.Add(new KeyValuePair<string, bool>(s, true));
+        bool first = true;
+        using (var bold = new Font(f, FontStyle.Bold))
+            foreach (var wd in words)
+            {
+                Font ft = wd.Value ? bold : f;
+                int ww = TextRenderer.MeasureText(wd.Key, ft, new Size(int.MaxValue, int.MaxValue), flags).Width;
+                if (!first && x + sp + ww > w) { x = 0; y += lh; } else if (!first) x += sp;
+                if (g != null) TextRenderer.DrawText(g, wd.Key, ft, new Point(x, y), wd.Value ? Gold : fore, flags);
+                x += ww; first = false;
+            }
+        return y + lh;
     }
     void PickChoose(string id, string text)
     {
