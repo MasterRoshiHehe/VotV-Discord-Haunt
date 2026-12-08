@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.65
+- **Cooldowns are at most 10 minutes.** Every scare's cooldown is now 10 min or less (the ritual keeps its 30 min).
+  The pot-only events (long night, lurker finale, lockdown, storm...) share a 10 min cooldown instead of 20. Menu:
+  Spook Points > "Longest scare cooldown (s)".
+- **Skip the wait.** A scare on cooldown (or waiting for the big-scare gap) can still be sent: +1 Spook Point per
+  minute left, at most 5. Discord: /spook with skip:True. Player board: the new "Skip wait" button. The extra points
+  are never discounted.
+- **Clear all cooldowns: 10 Spook Points**, alone or together with friends through /haunt-pot. It clears every
+  scare's cooldown, the big-scare gap and the pot-only cooldown (not the ritual). If nothing is on cooldown it is
+  refused and costs nothing.
+- Friends should update HauntBot too, for the Skip wait button and the new /spook option.
+
 ## 1.9.64
 - **Player board shows your real Spook Points and cooldowns again.** Since 1.9.61 almost every price changes with the
   heat and the half price, and the list of prices filled the status message, so your wallet and the cooldowns were cut

@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.64"
+local VERSION = "haunt 1.9.65"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -65,6 +65,8 @@ local DEFS = {
     { key = "budget_max",    label = "Spook Points wallet size",   kind = "num", def = 10, min = 2, max = 40, step = 1 },
     { key = "budget_refill", label = "Seconds per Spook Point",    kind = "num", def = 600, min = 30, max = 3600, step = 30 },
     { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
+    { key = "cd_max",        label = "Longest scare cooldown (s)", kind = "num", def = 600, min = 60, max = 3600, step = 60 },   -- 1.9.65
+    { key = "skip_max",      label = "Skip the wait: at most (points)", kind = "num", def = 5, min = 1, max = 20, step = 1 },   -- 1.9.65
     { key = "daily_free",    label = "Daily free scare per friend", kind = "tog", def = 1 },
     { key = "daily_free_max", label = "Daily free scare: up to (points)", kind = "num", def = 4, min = 1, max = 20, step = 1 },
     { key = "pause_x",       label = "Points come faster while paused / main menu (x)", kind = "num", def = 3, min = 1, max = 5, step = 0.5 },
@@ -211,7 +213,7 @@ local function fmt(v) if v == math.floor(v) then return string.format("%d", v) e
 local function save_settings()
     local out = { "# Haunt settings (autosaved by the Haunt menu: F7 in game, or VR menu > Haunt)" }
     for _, d in ipairs(DEFS) do out[#out + 1] = d.key .. "=" .. fmt(S[d.key]) end
-    out[#out + 1] = "balance=4"
+    out[#out + 1] = "balance=5"
     local text = table.concat(out, "\n") .. "\n"
     local f = io.open(SETTINGS, "w")
     if f then f:write(text); f:close(); settings_text = text else log("could not write " .. SETTINGS) end
@@ -248,6 +250,12 @@ local function load_settings(force)
     if (tonumber(text:match("balance%s*=%s*(%d+)")) or 0) < 4 then
         if S.mission_pay == 1 then S.mission_pay = 1.5 end
         log("balance 4 (missions pay off): mission_pay=" .. fmt(S.mission_pay) .. "x, mission scare free up to " .. fmt(S.mission_free) .. " points")
+        missing = true
+    end
+    -- 1.9.65 (user 2026-12-08): cooldowns at most 10 min (ritual keeps its 30); pool-only cooldown 20 -> 10 min
+    if (tonumber(text:match("balance%s*=%s*(%d+)")) or 0) < 5 then
+        if S.pooled_cd == 20 then S.pooled_cd = 10 end
+        log("balance 5 (short cooldowns): pooled_cd=" .. fmt(S.pooled_cd or 0) .. " min, scare cooldowns at most " .. fmt(S.cd_max) .. " s")
         missing = true
     end
     local eff = {}
@@ -2579,6 +2587,8 @@ function FXF.big_off(c, name)
     if MORE and name and MORE.POOL[name] then return c end
     return math.max(1, math.ceil(c * (100 - S.price_big_off) / 100))
 end
+-- 1.9.65 (user 2026-12-08): a scare's cooldown, at most cd_max s (10 min); the ritual (nocap) keeps its own
+function FXF.cd(e) if e.nocap then return e.cd or 0 end return math.min(e.cd or 0, S.cd_max) end
 function FXF.wal_save()
     local out = { "# Spook Points wallets (Haunt mod): key=points next_point_time version free_scare_day" }
     for k, p in pairs(POOLS) do out[#out + 1] = string.format("%s=%d %d %d %s", k, p.b, p.at, p.v or 0, p.day or "-") end
@@ -2904,7 +2914,7 @@ EFFECTS.ritual = setmetatable({ cost = 0, run = function(args, fixed)
         return false, string.format("a big scare ran %d min ago (big scares at most every %d min, next one in %d:%02d)", math.floor((now - last_big) / 60), math.floor(S.big_gap / 60), math.floor((S.big_gap - (now - last_big)) / 60), (S.big_gap - (now - last_big)) % 60)
     end
     local pool_ = {}
-    local function ready(x) return S["fx_" .. x] ~= 0 and not (last_fx[x] and now - last_fx[x] < EFFECTS[x].cd) end
+    local function ready(x) return S["fx_" .. x] ~= 0 and not (last_fx[x] and now - last_fx[x] < FXF.cd(EFFECTS[x])) end
     if n >= 4 and ready("hunt") then pool_ = { "hunt" }
     else for _, x in ipairs(RITUAL_BIG) do if ready(x) then pool_[#pool_ + 1] = x end end end
     for i = #pool_, 2, -1 do local j = math.random(i); pool_[i], pool_[j] = pool_[j], pool_[i] end
@@ -2917,8 +2927,22 @@ EFFECTS.ritual = setmetatable({ cost = 0, run = function(args, fixed)
         log(string.format("ritual: %s could not run (%s)", x, tostring(ok and msg or done)))
     end
     return false, "no big scare can run right now (all off, on cooldown or not possible here)"
-end }, { __index = function(_, k) if k == "cd" then return S.ritual_cd * 60 end end })   -- cooldown from the menu
+end, nocap = true }, { __index = function(_, k) if k == "cd" then return S.ritual_cd * 60 end end })   -- cooldown from the menu
 end
+
+-- 1.9.65 (user 2026-12-08): clear all cooldowns, 10 points, alone or with a pot. plain = no price changes, bonuses,
+-- big-scare or per-minute rules (run_effect). Refused (so not charged) when nothing is on cooldown; the ritual's stays.
+EFFECTS.clear_cd = { cost = 10, cd = 0, plain = true, run = function()
+    local now, n = os.time(), 0
+    for k, t in pairs(last_fx) do local e = EFFECTS[k]; if k ~= "ritual" and e and now - t < FXF.cd(e) then n = n + 1 end end
+    local gap = last_big ~= nil and now - last_big < S.big_gap
+    local pl = MORE ~= nil and MORE.pool.ready > now
+    if n == 0 and not gap and not pl then return false, "nothing is on cooldown" end
+    for k in pairs(last_fx) do if k ~= "ritual" then last_fx[k] = nil end end
+    last_big = nil
+    if MORE then MORE.pool.ready = 0 end
+    return true, string.format("cooldowns cleared (%d scares%s%s)", n, gap and ", big-scare gap" or "", pl and ", pot-only cooldown" or "")
+end }
 
 -- (1.9.36: quiet debt and the faster refill while paused are gone: wallets are shared by all players now.)
 local last_scare = os.time()
@@ -3102,26 +3126,29 @@ end
 
 -- payers (1.9.7, HauntBot's pots): { [pool key] = points } several friends put in; they pay the price (minus the
 -- teamwork discount) together, instead of the sender's own pool.
-local function run_effect(name, args, source, payers)
+-- skip (1.9.65): pay ceil(wait/60) points (1..skip_max, never discounted) to ignore this scare's cooldown and the big gap
+local function run_effect(name, args, source, payers, skip)
     local e = EFFECTS[name]
     if not e then log("ignored unknown scare '" .. tostring(name) .. "' from " .. source); return false, "unknown scare" end
     local why = blocked()
     local test = source == "test"
+    local pl, fee = e.plain, 0   -- 1.9.65 clear_cd: fixed price, no rules or bonuses around it
+    skip = skip and not payers
     -- 1.9.51 night shift (fnaf 89/91): the price charged now; e.cost stays the base for the big-scare rules and heat
     local cost = e.cost
-    if not test then cost = FXF.big_off(cost, name) end   -- 1.9.61 big scares half price
+    if not test and not pl then cost = FXF.big_off(cost, name) end   -- 1.9.61 big scares half price
     local sale = cost
-    if FXF.fnaf and FXF.fnaf.price and not test then local okp, c = pcall(FXF.fnaf.price, name, cost, source); if okp and type(c) == "number" then cost = c end end
+    if FXF.fnaf and FXF.fnaf.price and not test and not pl then local okp, c = pcall(FXF.fnaf.price, name, cost, source); if okp and type(c) == "number" then cost = c end end
     local ns_cost = cost
     -- 1.9.61 (user 2026-12-08): a friend's price follows the heat: calm player cheaper (price_calm %), very scared player
     -- dearer (price_hot %). Not for pots (their price is collected before) or the player's own scares.
-    if FXF.heat and FXF.heat.price and not test and not payers and source:find("^discord:") then
+    if FXF.heat and FXF.heat.price and not test and not pl and not payers and source:find("^discord:") then
         local okh, c = pcall(FXF.heat.price, cost); if okh and type(c) == "number" then cost = c end
     end
     -- 1.9.61 missions: the scare that does the mission is free up to mission_free points (bigger ones get that much off)
     local mm = nil
     BON.hit = nil
-    if not test and not payers and source:find("^discord:") and source ~= "discord:ritual" then
+    if not test and not pl and not payers and source:find("^discord:") and source ~= "discord:ritual" then
         if BON.forced and BON.forced == BON.mission then mm = BON.forced else mm = BON.match(name) end
     end
     local mfree = mm and math.min(cost, math.max(0, S.mission_free)) or 0
@@ -3130,25 +3157,29 @@ local function run_effect(name, args, source, payers)
     -- 1.9.10 daily bonus: a friend's first scare of each real day (this PC's date) costs nothing; rules still apply
     -- (1.9.61: not used up by a mission scare that is free anyway)
     local today = os.date("%Y-%m-%d")
-    local free = not test and not payers and pay > 0 and S.daily_free ~= 0 and e.cost > 0 and e.cost <= S.daily_free_max and source:find("^discord:") and key_of(source) ~= "discord:pot" and P.day ~= today
+    local free = not test and not pl and not payers and pay > 0 and S.daily_free ~= 0 and e.cost > 0 and e.cost <= S.daily_free_max and source:find("^discord:") and key_of(source) ~= "discord:pot" and P.day ~= today
     if not why and not test then
         local now = os.time()
+        local cdl = last_fx[name] and FXF.cd(e) - (now - last_fx[name]) or 0
+        local gl = (e.cost >= 6 and not pl and last_big) and S.big_gap - (now - last_big) or 0
         if S.enabled == 0 then why = "Haunt mod is off"
         elseif source:find("^discord") and S.allow_discord == 0 then why = "Discord friends are not allowed right now"
         elseif S["fx_" .. name] == 0 then why = name .. " scares are turned off"
-        elseif last_fx[name] and now - last_fx[name] < e.cd then why = string.format("%s cooldown (%d s left)", name, e.cd - (now - last_fx[name]))
+        elseif cdl > 0 and not skip then why = string.format("%s cooldown (%d s left)", name, cdl)
         elseif MORE and MORE.POOL[name] then why = MORE.pool_why(name, payers) end   -- 1.9.17 pool-only spooks
         local keep = {}
         for _, t in ipairs(recent) do if now - t < 60 then keep[#keep + 1] = t end end
         recent = keep
-        if not why and #recent >= S.per_minute then why = string.format("already %d scares this minute (max %d)", #recent, S.per_minute) end
-        if not why and e.cost >= 6 and last_big and now - last_big < S.big_gap then why = string.format("a big scare ran %d min ago (big scares at most every %d min, next one in %d:%02d)", math.floor((now - last_big) / 60), math.floor(S.big_gap / 60), math.floor((S.big_gap - (now - last_big)) / 60), (S.big_gap - (now - last_big)) % 60) end
+        if not why and not pl and #recent >= S.per_minute then why = string.format("already %d scares this minute (max %d)", #recent, S.per_minute) end
+        if not why and gl > 0 and not skip then why = string.format("a big scare ran %d min ago (big scares at most every %d min, next one in %d:%02d)", math.floor((now - last_big) / 60), math.floor(S.big_gap / 60), math.floor((S.big_gap - (now - last_big)) / 60), (S.big_gap - (now - last_big)) % 60) end
         if payers then
             local have = 0
             for k, n in pairs(payers) do have = have + n; if not why and pool(k).b < n then why = "a friend in the pot no longer has the points he put in" end end
             local need = math.ceil(cost * (100 - S.pot_discount) / 100)
             if not why and have < need then why = string.format("the pot has %d points, needs %d", have, need) end
-        elseif not why and not free and P.b < pay then why = string.format("not enough Spook Points (you have %d, it needs %d)", P.b, pay) end
+        end
+        if skip and (cdl > 0 or gl > 0) then fee = math.max(1, math.min(S.skip_max, math.ceil(math.max(cdl, gl) / 60))) end
+        if not why and not payers and P.b < (free and 0 or pay) + fee then why = string.format("not enough Spook Points (you have %d, it needs %d)", P.b, (free and 0 or pay) + fee) end
     end
     if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
     local t0 = os.clock()
@@ -3170,26 +3201,29 @@ local function run_effect(name, args, source, payers)
                 if c > 0 then BON.charges[#BON.charges + 1] = { k = k, n = c, t = os.time() } end   -- PANIC refund
             end
         elseif free then
-            P.day = today; P.here = true; FXF.wal_touch(P)
-            msg = msg .. " (your free scare of the day: no Spook Points used)" .. BON.paid(key_of(source), 0)
+            P.day = today; P.b = P.b - fee; P.here = true; FXF.wal_touch(P)
+            msg = msg .. " (your free scare of the day: no Spook Points used)" .. BON.paid(key_of(source), fee)
         else
-            P.b = P.b - pay
-            if pay > 0 then P.here = true; FXF.wal_touch(P) end
-            if source:find("^discord:") and pay > 0 then msg = msg .. BON.paid(key_of(source), pay) end
+            P.b = P.b - pay - fee
+            if pay + fee > 0 then P.here = true; FXF.wal_touch(P) end
+            if source:find("^discord:") and pay + fee > 0 and not pl then msg = msg .. BON.paid(key_of(source), pay + fee) end
             if sale < e.cost then msg = msg .. string.format(" (big scare half price: %d instead of %d)", sale, e.cost) end
             if ns_cost < sale then msg = msg .. string.format(" (night shift: %d instead of %d)", ns_cost, sale) end
             if cost ~= ns_cost then msg = msg .. string.format(" (player is %s: %d instead of %d)", cost < ns_cost and "calm" or "very scared", cost, ns_cost) end
             if mfree > 0 then msg = msg .. (pay > 0 and string.format(" (mission scare: %d of %d points free)", mfree, cost) or " (mission scare: free)") end
         end
+        if fee > 0 then msg = msg .. string.format(" (skipped the wait: +%d)", fee) end
         if mm then BON.hit = mm end
-        last_fx[name] = os.time()
-        if MORE and MORE.POOL[name] then MORE.pool_started(name) end
-        if e.cost >= 6 then last_big = os.time() end
-        last_scare = os.time()
-        recent[#recent + 1] = os.time()
+        if not pl then
+            last_fx[name] = os.time()
+            if MORE and MORE.POOL[name] then MORE.pool_started(name) end
+            if e.cost >= 6 then last_big = os.time() end
+            last_scare = os.time()
+            recent[#recent + 1] = os.time()
+        end
     end
-    if FXF.heat then pcall(FXF.heat.on_scare, name, source, e.cost) end   -- 1.9.26 heat meter
-    if FXF.paused then pcall(FXF.paused.on_scare, name, e.cost) end   -- 1.9.63 glitched pause window
+    if FXF.heat and not pl then pcall(FXF.heat.on_scare, name, source, e.cost) end   -- 1.9.26 heat meter
+    if FXF.paused and not pl then pcall(FXF.paused.on_scare, name, e.cost) end   -- 1.9.63 glitched pause window
     status = msg
     log(source .. ": " .. msg .. string.format(" [Spook Points of %s %d/%d]", key_of(source), P.b, S.budget_max))
     return true, msg
@@ -3441,7 +3475,7 @@ local function command(line)
     local w = {}
     for x in line:gmatch("%S+") do w[#w + 1] = x end
     if #w == 0 or w[1]:sub(1, 1) == "#" then return end
-    local from, rid, payers = "inbox", nil, nil
+    local from, rid, payers, skip = "inbox", nil, nil, nil
     for i = #w, 1, -1 do
         local f = w[i]:match("^from=(.+)$"); if f then from = f; table.remove(w, i) end
         local pt = w[i] and w[i]:match("^pot=(.+)$")
@@ -3451,6 +3485,7 @@ local function command(line)
             table.remove(w, i)
         end
         local r = w[i] and w[i]:match("^id=(%d+)$"); if r then rid = r; table.remove(w, i) end
+        if w[i] == "skip=1" then skip = true; table.remove(w, i) end   -- 1.9.65 skip the wait
     end
     if w[1] == "test" then run_test(w[2])
     elseif w[1] == "panic" then panic()
@@ -3478,13 +3513,13 @@ local function command(line)
         -- 1.9.62: a dream always holds a friend's scare (dream guard on), even with "Scares wait" off
         local wait = (S.queue_on ~= 0 or (S.dream_guard ~= 0 and (why == "player is dreaming" or why == "player is waking from a dream"))) and from:find("^discord") and HELD.WHY[why] and name ~= "soundboard" and name ~= "voice"
         if wait and #HELD.list < S.queue_max then
-            HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, t = os.time(), payers = payers, rid = rid,   -- 1.9.55: rid = tell the friend later
+            HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, t = os.time(), payers = payers, rid = rid, skip = skip,   -- 1.9.55: rid = tell the friend later
                 mission = (not payers and name ~= "random") and BON.match(name) or nil }   -- 1.9.61: done now, paid when it plays
             ok, code = true, 2
             msg = string.format("waiting: %s, it plays when that is over (%d waiting, kept %d min, Spook Points are used then and you get a message)", why, #HELD.list, S.queue_min)
             log("queued " .. name .. " from " .. from .. ": " .. why .. " (" .. #HELD.list .. " waiting)")
         elseif wait then ok, msg = false, why .. ", and already " .. #HELD.list .. " scares are waiting (max " .. S.queue_max .. ")"
-        elseif name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from, payers) end
+        elseif name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from, payers, skip) end
         if rid and ok and last_place and (name == "soundboard" or name == "voice") then
             results[#results + 1] = string.format("place=%s %.0f %.0f %.0f", rid, last_place.X, last_place.Y, last_place.Z)
         end
@@ -3539,9 +3574,10 @@ local function write_status()
         local c = FXF.big_off(EFFECTS[n].cost, n)
         if FXF.heat and FXF.heat.price and not (MORE and MORE.POOL[n]) then local okh, hc = pcall(FXF.heat.price, c); if okh and hc then c = hc end end
         f:write("cost_" .. n .. "=" .. c .. "\n")   -- HauntBot shows these prices (1.9.61: with the heat price; pots pay base)
-        local left = last_fx[n] and EFFECTS[n].cd - (now - last_fx[n]) or 0
+        local left = last_fx[n] and FXF.cd(EFFECTS[n]) - (now - last_fx[n]) or 0
         if left > 0 then f:write("cd_" .. n .. "=" .. left .. "\n") end   -- and these cooldowns (/haunt-status)
     end
+    f:write("cost_clear_cd=" .. EFFECTS.clear_cd.cost .. "\nskip_rule=60 " .. S.skip_max .. "\n")   -- 1.9.65
     if FXF.tease and FXF.heat and FXF.heat.pct and S.tease_on ~= 0 then   -- 1.9.61 tease prices with big-scare sale + heat
         for _, th in ipairs(FXF.tease.ORDER or {}) do   -- (tease.lua wrote the base prices; HauntBot keeps the later line)
             for _, k in ipairs({ "tease_", "payoff_", "spook_" }) do
@@ -3577,7 +3613,7 @@ function FM.page_of(d)
         price_heat = 1, price_calm = 1, price_hot = 1, price_big_from = 1, price_big_off = 1, pause_x = 1, closed_x = 1 }   -- 1.9.61 heat prices (heat.lua)
     local DISCORD = { allow_discord = 1, voice_seconds = 1, panic_refund = 1, where_on = 1 }
     local FRIENDS = { streak_on = 1, streak_pts = 1, pair_on = 1, pair_s = 1, pair_pts = 1,
-        mission_on = 1, mission_min = 1, mission_pay = 1, mission_free = 1, ritual_min = 1, ritual_cd = 1, pot_discount = 1, pot_min = 1, pooled_cd = 1 }
+        mission_on = 1, mission_min = 1, mission_pay = 1, mission_free = 1, ritual_min = 1, ritual_cd = 1, cd_max = 1, skip_max = 1, pot_discount = 1, pot_min = 1, pooled_cd = 1 }
     if MAIN[k] then return "main" elseif BUDGET[k] then return "budget" elseif AUDIO[k] then return "audio"
     elseif DISCORD[k] then return "discord" elseif FRIENDS[k] then return "friends"
     elseif k == "stakes_always" then return "debug"
@@ -4086,7 +4122,7 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
                     log(string.format("dropped waiting %s from %s: it waited %d min (keep for %d min)", h.name, h.from, math.floor(age / 60), S.queue_min))
                 else
                     BON.before = last_scare; BON.forced = h.mission   -- 1.9.61: the mission it did while waiting (asleep) counts
-                    if h.name == "random" then ok, msg = random_scare(h.from) else ok, msg = run_effect(h.name, h.args, h.from, h.payers) end
+                    if h.name == "random" then ok, msg = random_scare(h.from) else ok, msg = run_effect(h.name, h.args, h.from, h.payers, h.skip) end
                     BON.forced = nil
                     if ok and h.from:find("^discord:") and not h.payers and h.from ~= "discord:ritual" then
                         local who = h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from

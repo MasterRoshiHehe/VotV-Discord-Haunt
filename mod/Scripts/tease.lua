@@ -351,7 +351,7 @@ local function fire(th, why, fixed)
     local now, reasons = os.time(), {}
     for _, x in ipairs(THEME[th].payoff) do
         local e = H.EFFECTS[x]
-        local left = (e and not fixed and H.last_fx[x]) and e.cd - (now - H.last_fx[x]) or 0
+        local left = (e and not fixed and H.last_fx[x]) and math.min(e.cd, S.cd_max) - (now - H.last_fx[x]) or 0
         if not e then reasons[#reasons + 1] = x .. " missing"
         elseif S["fx_" .. x] == 0 then reasons[#reasons + 1] = x .. " scares are turned off"
         elseif left > 0 then reasons[#reasons + 1] = string.format("%s cooldown (%d s left)", x, left)
@@ -452,7 +452,7 @@ function M.status(f)
         for _, k in ipairs({ "tease_", "payoff_", "spook_" }) do
             local name = k .. th
             local e = H.EFFECTS[name]
-            local left = H.last_fx[name] and e.cd - (now - H.last_fx[name]) or 0
+            local left = H.last_fx[name] and math.min(e.cd, S.cd_max) - (now - H.last_fx[name]) or 0
             if left > 0 then f:write("cd_" .. name .. "=" .. left .. "\n") end
         end
     end

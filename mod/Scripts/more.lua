@@ -23,7 +23,7 @@ M.DEFS = {
     { key = "dontmove_punish", label = "Scare 52 punishment", kind = "choice", def = 0, names = { "Scare", "HUNT" } },
     { key = "dontmove_sanity", label = "Scare 52 sanity loss (%)", kind = "num", def = 10, min = 0, max = 50, step = 5 },
     { key = "fakesafe_quiet",  label = "Scare 50 quiet (s)", kind = "num", def = 60, min = 20, max = 180, step = 10 },
-    { key = "pooled_cd",       label = "Pool-only spooks cooldown (min)", kind = "num", def = 20, min = 15, max = 60, step = 5 },
+    { key = "pooled_cd",       label = "Pool-only spooks cooldown (min)", kind = "num", def = 10, min = 5, max = 60, step = 5 },
     { key = "reveal_light",    label = "Scares 55-56 light", kind = "choice", def = 0, names = { "Auto", "Room lights", "Flashlight" } },
 }
 
@@ -913,7 +913,7 @@ local function fake_out_run(fixed)
     local now = os.time()
     if not fixed then
         local lf = M.last_fx and M.last_fx.hunt
-        local cd = M.ALL and M.ALL.hunt and M.ALL.hunt.cd or 1800
+        local cd = math.min(M.ALL and M.ALL.hunt and M.ALL.hunt.cd or 1800, S.cd_max)
         if lf and now - lf < cd then return false, string.format("hunt cooldown (%d s left)", cd - (now - lf)) end
         if M.fakes > math.floor(M.hunts / 2) then return false, "not now (at most one fake-out per two real HUNTs)" end
     end

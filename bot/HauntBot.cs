@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.64";
+    internal const string Version = "1.9.65";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -84,6 +84,7 @@ static class HauntBot
         new[] { "long_night", "POOL: The Long Night (about 5 min, ends with a HUNT)" }, new[] { "lurker_finale", "POOL: Lurker Finale (it comes for them)" },
         new[] { "nightfall", "POOL: Nightfall (the day turns to night for a while)" }, new[] { "nightfall_lights", "POOL: Lights out + nightfall" },
         new[] { "blackout", "POOL: Blackout (base power breaks down + nightfall)" },
+        new[] { "clear_cd", "Clear all cooldowns (alone or with /haunt-pot)" },   // 1.9.65
         new[] { "clatter", "Kitchen clatter (stops when they look)" }, new[] { "cut_off", "Cut-off message (3 emails, the last one stops)" },   // 1.9.38 FNAF batch 1
         new[] { "wake_visitor", "Wake-up visitor (buy while they sleep)" }, new[] { "back_screen", "Back from the screen (while they use a computer)" },   // 1.9.43 FNAF batch 2
         new[] { "wake_steps", "Wake-up footsteps (buy while they sleep)" }, new[] { "screen_breath", "Breath when they leave the screen (while they use a computer)" }, new[] { "echo", "Echo: copies up to 3 sounds they make, from another room" }, new[] { "runner", "Runner: fast steps sprint at them (close a door!)" }, new[] { "echo_once", "Echo (small): copies one sound they make" }, new[] { "runner_past", "Runner going past: fast steps run by and away" }, new[] { "door_breath", "Breathing behind a closed door near them (they open it: lights die)" }, new[] { "hello", "Hello? A laugh, then their flashlight won't work" }, new[] { "door_breath_short", "Breathing behind a door (small, 8 s)" }, new[] { "hello_once", "Hello? A whisper and a laugh (small, no flashlight)" }, new[] { "lying_guide", "Lying guide: a calm email leads them into a trap" }, new[] { "chimes", "Countdown chimes: a light goes out with each chime" }, new[] { "guide_small", "Lying guide (small): an email sends them somewhere, a breath" }, new[] { "chimes_short", "Chimes (small): 3 chimes, 3 lights out" }, new[] { "static_follow", "Static creeps room to room toward them (lights stop it)" }, new[] { "static_short", "Static (small): creeps closer for a bit" }, new[] { "vent_fail", "Vent failure: an alarm, then hallucinations until they reboot it" }, new[] { "ready_beep", "Keep it ready: a computer beeps; it fails if they leave it" }, new[] { "vent_short", "Vent failure (small): alarm, 10 s of hallucinations" }, new[] { "ready_short", "Keep it ready (small): 30 s, lights go if they leave" }, new[] { "toy", "Toy in the dark: it comes closer while the flashlight is off it" }, new[] { "showtime", "Showtime: power out, a tune and eyes in the doorway" }, new[] { "toy_small", "Toy in the dark (small): 30 s, no sting" }, new[] { "showtime_short", "Showtime (small): power out, a short tune, no sting" }, new[] { "night_shift", "POOL: Night shift (3 min, every scare costs 1 less)" }, new[] { "friend_turns", "The friend turns: their Kerfur stares in the dark (needs a Kerfur)" }, new[] { "night_hour", "POOL: Short night shift (90 s, every scare costs 1 less)" }, new[] { "friend_glance", "The friend glances: their Kerfur turns its head to them (needs a Kerfur)" }, new[] { "noise", "Noise meter: their noise fills it, YOU decide when it strikes (5 min)" }, new[] { "shut_in", "BIG: Shut yourself in (knocks, then it searches the base)" }, new[] { "noise_short", "Noise meter (small): 2 min, no HUNT" }, new[] { "shut_short", "Shut yourself in (short): 15-18 s search, a breath if caught" }, new[] { "noise_tap", "Noise meter: tap toward their last noise (noise running)" }, new[] { "noise_unleash", "Noise meter: UNLEASH (from 50 %, HUNT from 75 %)" }, new[] { "noise_end", "Noise meter: end it quietly" },
@@ -108,7 +109,7 @@ static class HauntBot
         { "water", 2 }, { "figure", 3 }, { "ghost", 3 }, { "power", 3 }, { "stalker", 3 }, { "doorside", 4 },
         { "lights_out", 4 }, { "cupboards", 5 }, { "false_hunt", 5 }, { "presence", 6 }, { "ceiling", 6 }, { "dont_look", 6 },
         { "mannequin", 7 }, { "storm", 13 }, { "long_night", 18 }, { "lurker_finale", 16 }, { "nightfall", 15 }, { "nightfall_lights", 18 }, { "blackout", 20 }, { "clatter", 2 }, { "cut_off", 3 }, { "wake_visitor", 6 }, { "back_screen", 7 }, { "wake_steps", 3 }, { "screen_breath", 3 }, { "echo", 8 }, { "runner", 9 }, { "echo_once", 4 }, { "runner_past", 5 }, { "door_breath", 6 }, { "hello", 5 }, { "door_breath_short", 4 }, { "hello_once", 3 }, { "lying_guide", 8 }, { "chimes", 7 }, { "guide_small", 5 }, { "chimes_short", 4 }, { "static_follow", 6 }, { "static_short", 4 }, { "vent_fail", 7 }, { "ready_beep", 9 }, { "vent_short", 4 }, { "ready_short", 5 }, { "toy", 7 }, { "showtime", 10 }, { "toy_small", 4 }, { "showtime_short", 6 }, { "night_shift", 14 }, { "friend_turns", 5 }, { "night_hour", 11 }, { "friend_glance", 2 }, { "noise", 6 }, { "shut_in", 9 }, { "noise_short", 4 }, { "shut_short", 5 }, { "noise_tap", 1 }, { "noise_unleash", 2 }, { "noise_end", 0 }, { "eyes", 8 }, { "fog_hunt", 7 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 5 }, { "rearrange", 2 }, { "quiet", 3 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 4 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 7 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
-        { "chase", 10 }, { "lockdown", 15 },
+        { "chase", 10 }, { "lockdown", 15 }, { "clear_cd", 10 },
         { "sk_shock", 12 }, { "sk_peek", 4 }, { "sk_dont", 2 }, { "sk_window", 5 }, { "sk_behind", 3 }, { "sk_closer", 7 },   // 1.9.57 Sikke
         { "sk_screen", 4 }, { "sk_creep", 8 }, { "sk_hide", 11 }, { "sk_field", 12 }, { "sk_copy", 10 } };
 
@@ -1120,7 +1121,7 @@ static class HauntBot
     static string RunBoard(string line, string from, string uid = null, string busRid = null)
     {
         // trust boundary: one line, a known scare, arguments only hex (the email words)
-        if (!System.Text.RegularExpressions.Regex.IsMatch(line, "^[a-z0-9_]+( [0-9A-F]{0,2000}){0,3}$")) return "Not a scare I know.";   // 1.9.33: email sender = 3rd
+        if (!System.Text.RegularExpressions.Regex.IsMatch(line, "^[a-z0-9_]+( [0-9A-F]{0,2000}){0,3}( skip=1)?$")) return "Not a scare I know.";   // 1.9.65 skip the wait   // 1.9.33: email sender = 3rd
         long age;
         ReadStatus(out age);
         if (age > 15) return "The game is not running (or the Haunt mod is not loaded) right now.";
@@ -1823,7 +1824,8 @@ static class HauntBot
         // 1.9.33 (user: hard to find a scare now that they are split by price): /spook searches every price at once
         spooks.Insert(0, new Dictionary<string, object> { { "name", "spook" }, { "description", "Search every scare, any price: type a word, pick from the list (price shown)" }, { "type", 1 },
             { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Type part of a name, e.g. light, door, steps" }, { "type", 3 }, { "required", true }, { "autocomplete", true } },
-                multi ? PlayerOption(false, " (empty = the player you picked last time)") : null, DelayOption()) } });
+                multi ? PlayerOption(false, " (empty = the player you picked last time)") : null, DelayOption(),
+                new Dictionary<string, object> { { "name", "skip" }, { "description", "On cooldown? Skip the wait: +1 point per minute left (max " + SkipMax() + ")" }, { "type", 5 }, { "required", false } }) } });
         spooks.Add(new Dictionary<string, object> { { "name", "spook-random" }, { "description", "A random scare that is on (needs the " + roleName + " role)" }, { "type", 1 },
             { "options", Options(multi ? PlayerOption(false, " (empty = the player you picked last time)") : null, DelayOption()) } });
         // 1.9.29 teases: one command each for tease / payoff / both, the themes as choices (static: no prices in them)
@@ -1891,6 +1893,14 @@ static class HauntBot
         return null;
     }
 
+    // 1.9.65: skip_rule=<seconds per point> <max points> from the game; HauntBot's own setting copy as fallback
+    internal static string SkipMax() { string v = null; try { v = GameSetting("skip_max"); } catch { } return string.IsNullOrEmpty(v) ? "5" : v; }
+    internal static string SkipFooter(Dictionary<string, string> m)
+    {
+        string r, mx = SkipMax();
+        if (m != null && m.TryGetValue("skip_rule", out r) && r.Split(' ').Length > 1) mx = r.Split(' ')[1];
+        return "Skip: +1 point per minute left (max " + mx + "). Clear all: 10 points.";
+    }
     static string Opt(Dictionary<string, object> data, string name)
     {
         var opts = data != null && data.ContainsKey("options") ? data["options"] as object[] : null;
@@ -2020,6 +2030,7 @@ static class HauntBot
                 delayText = Opt(data, "delay");
                 if (scare != null && Pooled.Contains(scare)) { Fail(id, tok, "That one needs friends to chip in: use /haunt-pot.", target); return; }
                 if (name == "spook" && scare != null && !Known(scare)) { Fail(id, tok, "No scare called '" + scare + "'. Type a word in /spook type: and pick one from the list that pops up.", target); return; }
+                if (name == "spook" && scare != null && string.Equals(Opt(data, "skip"), "true", StringComparison.OrdinalIgnoreCase)) scare += " skip=1";   // 1.9.65
             }
             else if (name == "haunt-email")
             {
@@ -2801,7 +2812,7 @@ static class HauntBot
         int shown = 0;
         foreach (var l in lines) { if (s.Length + list.Length + l.Length > 1850) break; list += "\n" + l; shown++; }   // Discord max 2000 chars
         if (shown < lines.Count) list += "\n...and " + (lines.Count - shown) + " more.";
-        return s + "\nOn cooldown:" + list;
+        return s + "\nOn cooldown:" + list + "\n" + SkipFooter(m);
     }
 }
 
@@ -3198,6 +3209,8 @@ static class HauntHelp
                 if (On("heat_on") && On("price_heat")) a("\u2022 Prices follow the player's heat: calm player **" + N(D("price_calm", 75)) + "%** of the price, very scared player **" + N(D("price_hot", 150)) + "%**. /haunt-status shows the heat.");
                 if (D("price_big_off", 50) > 0) a("\u2022 **Big scares are cheaper**: every scare above " + N(D("price_big_from", 4)) + " points costs " + N(D("price_big_off", 50)) + "% less (the price lists already show the lower price).");
                 a("\u2022 You only pay when the scare really happened. Refused or missed = no points used.");
+                a("\u2022 **Skip the wait**: a scare on cooldown can still be sent for **+1 point per minute left** (max " + N(D("skip_max", 5)) + "): /spook skip:True or the board's Skip wait button.");   // 1.9.65
+                a("\u2022 **Clear all cooldowns**: 10 points, alone or with a pot (/haunt-pot).");
                 if (On("sleep_refill")) a("\u2022 When the player sleeps through the night in the game, every friend who scared them that session gets half of their missing points back.");
                 a("\u2022 Check your points any time: /haunt-status.");
                 a("");
@@ -3857,7 +3870,7 @@ class HauntForm : Form
         boardDelay.SelectedIndex = 0;
         board.Controls.Add(boardDelay);
         BoardTiersLoad();
-        B(board, "Send scare", 500, 389, 140, Ecto, (s, e) =>
+        B(board, "Send scare", 500, 389, 100, Ecto, (s, e) =>
         {
             string who = BoardTarget();
             if (who == null) return;
@@ -3865,7 +3878,17 @@ class HauntForm : Form
             if (HauntBot.Pooled.Contains(boardPickId)) { BoardLog("That one needs friends to chip in: use /haunt-pot in Discord."); return; }
             BoardSend(who, boardPickId, boardPickName);
         });
-        var pb = B(board, "PANIC", 650, 389, 134, Eye, (s, e) =>
+        // 1.9.65: the same scare, ignoring its cooldown (and the big-scare gap) for +1 point per minute left
+        var skb = B(board, "Skip wait", 604, 389, 90, Ecto, (s, e) =>
+        {
+            string who = BoardTarget();
+            if (who == null) return;
+            if (boardPickId == null) { BoardLog("Pick a scare first."); return; }
+            if (HauntBot.Pooled.Contains(boardPickId)) { BoardLog("That one needs friends to chip in: use /haunt-pot in Discord."); return; }
+            BoardSend(who, boardPickId + " skip=1", boardPickName + " (skip the wait)");
+        });
+        new ToolTip().SetToolTip(skb, "Send it even while on cooldown: +1 point per minute left (max " + HauntBot.SkipMax() + ")");
+        var pb = B(board, "PANIC", 698, 389, 86, Eye, (s, e) =>
         {
             string who = BoardTarget();
             if (who == null) return;
@@ -4127,6 +4150,7 @@ class HauntForm : Form
         if (r.Kv.TryGetValue("big_left", out bls) && long.TryParse(bls, out bl) && bl - ago > 0) cds.Insert(0, new { n = "Big scares (6+ points, normal price)", left = bl - ago });
         sb.Append(cds.Count == 0 ? "\nNothing is on cooldown." : "\nOn cooldown:");
         foreach (var c in cds) sb.Append("\n- " + c.n + ": " + (c.left >= 60 ? (c.left / 60) + " min " + (c.left % 60) + " s" : c.left + " s"));
+        if (cds.Count > 0) sb.Append("\n" + HauntBot.SkipFooter(new Dictionary<string, string>(r.Kv)));   // 1.9.65
         return sb.ToString();
     }
 
