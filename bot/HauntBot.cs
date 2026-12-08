@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.72";
+    internal const string Version = "1.9.75";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -95,6 +95,8 @@ static class HauntBot
         new[] { "sk_screen", "Sikke behind you at the computer (while they use one)" }, new[] { "sk_creep", "Sikke behind you, then closer and closer (SHOCK)" },
         new[] { "sk_hide", "Sikke: hide and seek (big, in the base)" }, new[] { "sk_field", "Sikke: field trip (big, outside)" },
         new[] { "sk_copy", "Sikke: copycat (lights and doors)" },
+        new[] { "cam_watcher", "Camera: a figure stares into their security camera (waits for them to watch one)" },   // 1.9.74
+        new[] { "cam_lens", "Camera: Sikke's face at the camera lens (waits for them to watch one)" },
         new[] { "random", "Random scare" },
     };
     // Prices (Spook Points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -111,7 +113,8 @@ static class HauntBot
         { "mannequin", 7 }, { "storm", 13 }, { "long_night", 18 }, { "lurker_finale", 16 }, { "nightfall", 15 }, { "nightfall_lights", 18 }, { "blackout", 20 }, { "clatter", 2 }, { "cut_off", 3 }, { "wake_visitor", 6 }, { "back_screen", 7 }, { "wake_steps", 3 }, { "screen_breath", 3 }, { "echo", 8 }, { "runner", 9 }, { "echo_once", 4 }, { "runner_past", 5 }, { "door_breath", 6 }, { "hello", 5 }, { "door_breath_short", 4 }, { "hello_once", 3 }, { "lying_guide", 8 }, { "chimes", 7 }, { "guide_small", 5 }, { "chimes_short", 4 }, { "static_follow", 6 }, { "static_short", 4 }, { "vent_fail", 7 }, { "ready_beep", 9 }, { "vent_short", 4 }, { "ready_short", 5 }, { "toy", 7 }, { "showtime", 10 }, { "toy_small", 4 }, { "showtime_short", 6 }, { "night_shift", 14 }, { "friend_turns", 5 }, { "night_hour", 11 }, { "friend_glance", 2 }, { "noise", 6 }, { "shut_in", 9 }, { "noise_short", 4 }, { "shut_short", 5 }, { "noise_tap", 1 }, { "noise_unleash", 2 }, { "noise_end", 0 }, { "eyes", 8 }, { "fog_hunt", 7 }, { "atv_light", 1 }, { "atv_moved", 1 }, { "atv_engine", 1 }, { "interference", 9 }, { "asmongold", 5 }, { "rearrange", 2 }, { "quiet", 3 }, { "watcher", 3 }, { "vent_doll", 3 }, { "mimic_steps", 4 }, { "fake_safe", 3 }, { "lights_toward", 5 }, { "dont_move", 4 }, { "infrasound", 2 }, { "red_light", 3 }, { "shadow_corner", 4 }, { "jerky", 7 }, { "lurker", 4 }, { "lurker_now", 1 }, { "lurker_end", 1 }, { "fake_out", 4 }, { "hunt", 8 }, { "trip", 8 },
         { "chase", 10 }, { "lockdown", 15 }, { "clear_cd", 10 },
         { "sk_shock", 12 }, { "sk_peek", 4 }, { "sk_dont", 2 }, { "sk_window", 5 }, { "sk_behind", 3 }, { "sk_closer", 7 },   // 1.9.57 Sikke
-        { "sk_screen", 4 }, { "sk_creep", 8 }, { "sk_hide", 11 }, { "sk_field", 12 }, { "sk_copy", 10 } };
+        { "sk_screen", 4 }, { "sk_creep", 8 }, { "sk_hide", 11 }, { "sk_field", 12 }, { "sk_copy", 10 },
+        { "cam_watcher", 3 }, { "cam_lens", 5 } };   // 1.9.74 camera spooks
 
     static Dictionary<string, int> Prices()
     {

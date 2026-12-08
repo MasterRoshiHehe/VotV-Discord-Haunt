@@ -862,6 +862,7 @@ local function runner(id, fixed)
             local snd = H.jump and H.jump(head, 1.6) or nil
             if not snd then H.play_at(BANG, head, 1.2, true) end
             run_end(string.format("reached them (no closed door): sting %s", tostring(snd)))
+            if id == "runner" and HAUNT_HURT then HAUNT_HURT("runner", "runner", pos) end   -- 1.9.75 pain (off by default)
             return
         end
         pos = { X = pos.X + dx / d * 220, Y = pos.Y + dy / d * 220, Z = tgt.Z }
@@ -2544,6 +2545,7 @@ local function shut_in(id, fixed)
         elseif H.jump and c then H.jump(H.around(c, y + 180, 60, 10), 1.6)
         else H.sting() end
         log(string.format("%s: caught (%s): %s for 3 s, %s", id, reason, lights, small and "a breath" or "a sting behind the head"))
+        if HAUNT_HURT then HAUNT_HURT(id, small and "shut_in_small" or "shut_in", h.at) end   -- 1.9.75 pain (off by default)
         H.after(3, guard(id .. " end", function() if SI.gen == g then shut_over("caught, lights back") end end, shut_over))
     end
     local step_t = 0

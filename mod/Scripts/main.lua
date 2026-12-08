@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.72"
+local VERSION = "haunt 1.9.75"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -166,6 +166,17 @@ do
         print("[Haunt] sikke.lua not loaded: " .. tostring(m) .. "\n")
     end
 end
+-- 1.9.74 camera spooks (camera.lua, docs/CAMERA-SPOOKS.md): spooks on the player's security cameras.
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "camera.lua")
+    if ok and type(m) == "table" then
+        HAUNT_CAM = m
+        for _, d in ipairs(m.DEFS) do DEFS[#DEFS + 1] = d end
+    else
+        HAUNT_CAM = nil
+        print("[Haunt] camera.lua not loaded: " .. tostring(m) .. "\n")
+    end
+end
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
                       "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker",
@@ -201,6 +212,10 @@ end
 if HAUNT_SIKKE and HAUNT_SIKKE.ORDER then   -- Sikke spooks continue the numbering after fnaf.lua
     for _, n in ipairs(HAUNT_SIKKE.ORDER) do SCARE_ORDER[#SCARE_ORDER + 1] = n; SCARE_LABEL[n] = HAUNT_SIKKE.LABEL[n] end
     for n, v in pairs(HAUNT_SIKKE.NOT_RANDOM) do NOT_RANDOM[n] = v end
+end
+if HAUNT_CAM and HAUNT_CAM.ORDER then   -- 1.9.74 camera spooks continue the numbering after Sikke's
+    for _, n in ipairs(HAUNT_CAM.ORDER) do SCARE_ORDER[#SCARE_ORDER + 1] = n; SCARE_LABEL[n] = HAUNT_CAM.LABEL[n] end
+    for n, v in pairs(HAUNT_CAM.NOT_RANDOM) do NOT_RANDOM[n] = v end
 end
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
@@ -809,6 +824,7 @@ FXF.trip = function(fixed)
     log("trip: down" .. (cam and string.format(", camera was at %.0f %.0f %.0f", cam.X, cam.Y, cam.Z) or ""))
     after(1, function() local c2 = camera(); if c2 then log(string.format("trip: camera 1 s later at %.0f %.0f %.0f", c2.X, c2.Y, c2.Z)) end end)
     local t = fixed and 5 or rnd(4, 7)
+    after(0.8, function() if trip_busy and HAUNT_HURT then HAUNT_HURT("trip", "trip") end end)   -- 1.9.75 pain (off by default)
     after(t, function() trip_end("timer") end)
     return true, string.format("trip: fell over, up again in %.0f s", t)
 end
@@ -1714,6 +1730,7 @@ spawn_facing = function(path, at, setup)
     if setup then local ok, e = pcall(setup, a); if not ok then log("spawn setup: " .. tostring(e)) end end
     gps():FinishSpawningActor(a, tr)
     if not valid(a) then return nil, "spawn failed" end
+    if FXF.radar then pcall(FXF.radar.attach_class, a, path) end   -- 1.9.73 radar dots: the game's figures (radar.lua)
     return a
 end
 -- A floor spot r_lo..r_hi m away at an angle from ang_lo..ang_hi deg off the view, with a clear line from the eyes
@@ -2551,6 +2568,24 @@ do
         if ok2 then FXF.paused = m else print("[Haunt] paused.lua init failed: " .. tostring(e2) .. "\n") end
     else print("[Haunt] paused.lua not loaded: " .. tostring(m) .. "\n") end
 end
+-- 1.9.75 pain (pain.lua, docs/PAUSED-AND-DAMAGE.md part 2): real damage that never kills, off by default. HAUNT_HURT().
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "pain.lua")
+    if ok and type(m) == "table" then
+        local ok2, e2 = pcall(m.init, { S = S, log = log, safe = safe, valid = valid, gamemode = gamemode, player = player,
+            heat = function() return FXF.heat end }, DEFS, EFFECTS)
+        if ok2 then FXF.pain = m else print("[Haunt] pain.lua init failed: " .. tostring(e2) .. "\n") end
+    else print("[Haunt] pain.lua not loaded: " .. tostring(m) .. "\n") end
+end
+-- 1.9.73 radar dots (radar.lua, docs/RADAR-SPOOKS.md): spooks' own actors get the game's comp_radarPoint_C.
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "radar.lua")
+    if ok and type(m) == "table" then
+        local ok2, e2 = pcall(m.init, { S = S, log = log, safe = safe, valid = valid, asset = asset, camera = camera,
+            player = player, gps = gps }, DEFS, EFFECTS)
+        if ok2 then FXF.radar = m else print("[Haunt] radar.lua init failed: " .. tostring(e2) .. "\n") end
+    else print("[Haunt] radar.lua not loaded: " .. tostring(m) .. "\n") end
+end
 -- 1.9.27 stakes (stakes.lua, docs/STAKES.md Revision 2 idea 1): consequence roll after supported scares (opt-in).
 -- Wraps after reactive.lua. FXF field, no new main-chunk locals. Reads the heat meter's value when it is on.
 FXF.stakes_ok, FXF.stakes = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "stakes.lua")
@@ -2767,6 +2802,18 @@ if HAUNT_SIKKE then
             return true, string.format("base lights power cut (%d rooms saved)", #rooms), mine
         end }, EFFECTS)
     if not okz then log("sikke.lua init failed: " .. tostring(ez)); HAUNT_SIKKE = nil end
+end
+-- 1.9.74 camera spooks (camera.lua): uses Sikke's body/voice when sikke.lua is loaded.
+if HAUNT_CAM then
+    local okc, ec = pcall(HAUNT_CAM.init, { S = S, log = log, valid = valid, camera = camera, around = around, gps = gps, player = player,
+        after = after, feet_z = feet_z, dist = dist, loc = loc, trace = trace, gamemode = gamemode, play_at = play_at,
+        spawn_facing = function(...) return spawn_facing(...) end, figure_setup = function(...) return figure_setup(...) end }, EFFECTS)
+    if not okc then log("camera.lua init failed: " .. tostring(ec)); HAUNT_CAM = nil end
+end
+if not HAUNT_CAM then
+    for _, n in ipairs({ "cam_watcher", "cam_lens" }) do
+        if not EFFECTS[n] then EFFECTS[n] = { cost = 0, cd = 0, run = function() return false, "not usable now: camera.lua did not start (see haunt.log)" end } end
+    end
 end
 
 -------------------------------------------------------------------------------- scares 44-46 (1.9.6, the user's picks)
@@ -3237,6 +3284,7 @@ end
 local function restore_all(why, dream)   -- dream (1.9.62): keep the heat and waiting tease payoffs
     if INTERF then INTERF.stop(why) end
     if HAUNT_SIKKE then pcall(HAUNT_SIKKE.stop, why) end
+    if HAUNT_CAM then pcall(HAUNT_CAM.stop, why) end   -- 1.9.74
     hunt_busy = false
     stalker_busy = false
     remote_until = 0
@@ -3351,9 +3399,12 @@ local TESTS = {
 
 if FXF.tease then for _, t in ipairs(FXF.tease.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.29 tease test buttons
 if FXF.paused then for _, t in ipairs(FXF.paused.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.63 glitched pause tests
+if FXF.pain then for _, t in ipairs(FXF.pain.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.75 pain tests
+if FXF.radar then for _, t in ipairs(FXF.radar.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.73 radar dot test
 if FXF.nightfall then for _, t in ipairs(FXF.nightfall.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.34 nightfall test buttons
 if FXF.fnaf then for _, t in ipairs(FXF.fnaf.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.38 FNAF test buttons
 if HAUNT_SIKKE then for _, t in ipairs(HAUNT_SIKKE.TESTS) do TESTS[#TESTS + 1] = t end end   -- Sikke voice test
+if HAUNT_CAM then for _, t in ipairs(HAUNT_CAM.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.74 camera spooks
 
 -- Stress test (crash audit 1.9.1): test scares back to back, 1 s apart once the one before is done (big scares and
 -- hunts finish first, at most 120 s each). PANIC stops it. Results go to haunt.log as "stress k/n: ...".
@@ -3570,12 +3621,14 @@ local function write_status()
     if FXF.heat then pcall(FXF.heat.status, f) end   -- 1.9.26: friends see the heat
     if FXF.caught then pcall(FXF.caught.status, f) end   -- 1.9.31: and the last caught/safe verdict
     if FXF.paused then pcall(FXF.paused.status, f) end   -- 1.9.63
+    if FXF.pain then pcall(FXF.pain.status, f) end   -- 1.9.75
     if FXF.stakes then pcall(FXF.stakes.status, f) end   -- 1.9.27 stakes=on pct big_pct, stakes_last=time|text
     if MORE then pcall(MORE.status, f) end
     if FXF.tease then pcall(FXF.tease.status, f) end   -- 1.9.29 tease prices, armed themes
     if FXF.nightfall then pcall(FXF.nightfall.status, f) end   -- 1.9.34 nightfall=idle|fall|hold|rise
     if FXF.fnaf then pcall(FXF.fnaf.status, f) end   -- 1.9.38 FNAF scares
     if HAUNT_SIKKE then pcall(HAUNT_SIKKE.status, f) end
+    if HAUNT_CAM then pcall(HAUNT_CAM.status, f) end   -- 1.9.74 cameras=<n> <on>, feed=, armed_cam=
     if FXF.where then pcall(FXF.where.update, player, gamemode, gps); pcall(FXF.where.status, f) end   -- 1.9.56 time, place, activity
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
@@ -3646,6 +3699,8 @@ function FM.page_of(d)
     elseif k:find("^house_") then return "c_house"
     elseif k:find("^caught_") or k == "safe_heat" then return "c_caught"
     elseif k:find("^pause_") then return "c_pause"   -- 1.9.63
+    elseif k:find("^pain_") then return "c_pain"   -- 1.9.75
+    elseif k:find("^radar_") then return "t_radar"   -- 1.9.73
     elseif k:find("^tease_") then return "t_tease"
     elseif k:find("^nightfall") then return "t_night"
     elseif k:find("^fn_") then return "t_fnaf"   -- 1.9.38 FNAF scares
@@ -3745,6 +3800,7 @@ FM.BOT_NAME = {
 }
 if HAUNT_FNAF then for k, v in pairs(HAUNT_FNAF.BOT_NAME) do FM.BOT_NAME[k] = v end end   -- 1.9.38
 if HAUNT_SIKKE and HAUNT_SIKKE.BOT_NAME then for k, v in pairs(HAUNT_SIKKE.BOT_NAME) do FM.BOT_NAME[k] = v end end
+if HAUNT_CAM and HAUNT_CAM.BOT_NAME then for k, v in pairs(HAUNT_CAM.BOT_NAME) do FM.BOT_NAME[k] = v end end   -- 1.9.74
 -- Test pages by Spook Points price (user 2026-12-04). Price = the live EFFECTS[fx].cost (the same number
 -- haunt_status.txt gives HauntBot; tease prices follow tease_cost), so the pages are filled again on every F7 open.
 FM.COST_PAGES = { { 1, 1, "1 point" }, { 2, 2, "2 points" }, { 3, 3, "3 points" }, { 4, 5, "4-5 points" },
@@ -3810,6 +3866,7 @@ function FM.build()
     page("c_house", "House remembers", true)
     page("c_caught", "Caught or safe", true)
     page("c_pause", "Glitched pause menu", true)   -- 1.9.63
+    page("c_pain", "Pain (real damage, never kills)", true)   -- 1.9.75
     page("tune", "Scare tuning", true)
     page("t_lights", "Lights and power", true)
     page("t_details", "Scare details", true)
@@ -3818,6 +3875,7 @@ function FM.build()
     page("t_tease", "Teases", true)
     page("t_night", "Nightfall", true)
     page("t_fnaf", "FNAF scares", true)
+    page("t_radar", "Radar dots", true)   -- 1.9.73
     page("t_other", "Other", true)
     -- top page: PANIC first, then the three categories
     add("top", { panic = true, label = "PANIC: stop and turn everything off" })
@@ -3832,8 +3890,8 @@ function FM.build()
     link("debug", "cons", "Heat and consequences")
     link("debug", "tune", "Scare tuning")
     for _, id in ipairs({ "sc_a", "sc_b", "sc_c", "sc_e", "sc_d" }) do link("scares", id, P[id].title) end
-    for _, id in ipairs({ "c_heat", "c_stakes", "c_house", "c_caught", "c_pause" }) do link("cons", id, P[id].title) end
-    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_fnaf", "t_other" }) do link("tune", id, P[id].title) end
+    for _, id in ipairs({ "c_heat", "c_stakes", "c_house", "c_caught", "c_pause", "c_pain" }) do link("cons", id, P[id].title) end
+    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_fnaf", "t_radar", "t_other" }) do link("tune", id, P[id].title) end
     for _, d in ipairs(DEFS) do add(FM.page_of(d), { def = d }) end
     add("debug", { stress = "all", label = "Stress test: every scare once, one by one" })
     add("debug", { stress = "big", label = "Stress test: scares 29-38 twice" })
@@ -4041,6 +4099,7 @@ local function forget_world(why)
     local b = big_end(why, true)
     if INTERF then pcall(INTERF.stop, why) end
     if HAUNT_SIKKE then pcall(HAUNT_SIKKE.stop, why) end
+    if HAUNT_CAM then pcall(HAUNT_CAM.stop, why) end   -- 1.9.74
     if FXF.where then pcall(FXF.where.forget) end
     for _, e in pairs(EFFECTS) do if rawget(e, "stop") then pcall(e.stop, why, true) end end   -- 44-46
     hunt_busy, stalker_busy, remote_until = false, false, 0

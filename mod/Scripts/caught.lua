@@ -79,6 +79,7 @@ function M.verdict(name, caught, why, o)
         H.after(o.blackout and 3.2 or 0.5, function()
             if gen ~= V.gen then return end
             log(name .. ": cost: " .. cost(name))
+            if HAUNT_HURT then HAUNT_HURT(name, name, o.from or (V.hunt and V.hunt.at)) end   -- 1.9.75 pain (off by default)
         end)
         if heat and S.caught_heat > 0 then pcall(heat.add, S.caught_heat, name .. " caught") end
     else

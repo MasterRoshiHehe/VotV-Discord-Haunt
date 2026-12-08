@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.9.75
+- **New: Pain, spooks can really hurt (never kills).** Off by default. When it is on, being caught in a HUNT, Lockdown,
+  The Chase or Shut yourself in, a Sikke knock-down, the runner reaching you and the trip scare take some health
+  (5-20, a bit more when the heat is high), with the game's own red hit arrow. Haunt never takes health below the floor
+  (40 by default), so a spook can never kill you. No bleeding, at most one hit a minute, none in the first minute
+  after loading, none while asleep, dreaming or in the pause menu.
+- Haunt menu (F7) > Debug > Heat and consequences > Pain (real damage, never kills): on/off, health never below,
+  most damage per hit, damage x, time between hits, wait after loading. Two test rows under Tests (no price).
+
+## 1.9.74
+- **New: spooks on the security cameras.** Only when the player has security cameras (if they have none, the spook is refused and
+  no points are taken). They wait up to 10 minutes for the player to look at a camera on the laptop or a security TV:
+  - **Camera figure** (3 points): a shadow figure stands in the camera's view, staring into it. Usually it is only on
+    the camera: go there and nothing is there. Sometimes it really is.
+  - **Sikke at the lens** (5 points): the feed flickers, Sikke's face is right at the camera, "look at you", he screams
+    and the camera dies for a few seconds. When it comes back he is gone.
+- Haunt menu (F7) > Tests: camera rows, including "list my cameras" and an invisible-figure check.
+
+## 1.9.73
+- **Spooks show up on the base radar.** Sikke, the tall figure and the game's shadow figures, ghosts and other
+  creatures Haunt brings in now get a red dot on the control-room radar while they are there (the game's own radar
+  dot, the same one creatures and UFOs have). Gone when they are. Never sets off the radar alarm.
+- Haunt menu (F7) > Debug > Scare tuning > Radar dots: switch them off, and a safety limit for how long a dot can stay.
+- Test: a dot that circles you for a minute.
+
 ## 1.9.72
 - Discounted scares in "Pick a scare": a darker box, just a bit brighter than the normal ones, with a brighter purple
   trim; "(X% cheaper!)" stays gold.

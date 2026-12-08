@@ -277,6 +277,7 @@ function M.body_spawn(at, yaw, clips, tag, maxp)
     local comp
     local ok = pcall(function() comp = a:AddComponentByClass(pmc_cls, false, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = 0, Y = 0, Z = 0 }, Scale3D = { X = 1, Y = 1, Z = 1 } }, false) end)
     if not ok or not H.valid(comp) then pcall(function() a:K2_DestroyActor() end); return nil, "AddComponentByClass failed" end
+    if HAUNT_RADAR then pcall(HAUNT_RADAR.attach, a, "Sikke (" .. tostring(tag or "?") .. ")") end   -- 1.9.73 radar dot, gone with the body
     pcall(function() comp:SetCollisionEnabled(0) end)
     -- One mesh section; a pose change rewrites its vertices (UpdateMeshSection, same vertex count = buffer update
     -- only). sikke 3 built one hidden section per pose: every SetMeshSectionVisible rebuilt the whole 75-section
@@ -944,6 +945,7 @@ local function knock_down()
     if not ok then return false, tostring(why) end
     if why then return false, why end
     BG.knocked = true
+    if HAUNT_HURT then H.after(0.6, function() HAUNT_HURT("Sikke " .. tostring(H.big_running() or "knock-down"), "sikke") end) end   -- 1.9.75 pain (off by default)
     return true
 end
 local function get_up(why)

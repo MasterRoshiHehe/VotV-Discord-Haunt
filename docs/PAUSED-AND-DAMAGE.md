@@ -1,6 +1,6 @@
 # Haunt: glitched "Paused" text and real consequences (study, 2026-12-07)
 
-**Status 2026-12-08:** user answers: build pause A + B; consequences/damage OFF by default; a haunt can NEVER kill the player (that is the only limit); no server breaking for now. Part 1 built in **Haunt 1.9.63** (`mod/Scripts/paused.lua`, tests `test/t_paused.lua`), see "Built" below. Part 2 not built. The "Paused?" spook (part 1, last line) not built.
+**Status 2026-12-08:** user answers: build pause A + B; consequences/damage OFF by default; a haunt can NEVER kill the player (that is the only limit); no server breaking for now. Part 1 built in **Haunt 1.9.63** (`mod/Scripts/paused.lua`, tests `test/t_paused.lua`), see "Built" below. Part 2 (damage only) built in **Haunt 1.9.75** (`mod/Scripts/pain.lua`, `HAUNT_HURT()`, tests `test/t_pain.lua` 20/20): off by default; floor 40 (10-90), most 20 per hit, one hit per 60 s, none 60 s after loading; blood always false, punch() never used. Hurts: caught in HUNT 15 / Lockdown 20 / Chase 15 / Shut in 15 (small 8), runner 5, trip 6, Sikke knock-downs 12; x heat (0.75-1.25) x setting. Sanity/tired/power/server parts not built (user: damage only, no server breaking). The "Paused?" spook (part 1, last line) not built.
 
 Research (2026-12-07): Game build CL-18319896, checked in the decompiled files under `F:\Moddings\VOTV\Claude\dumps\blueprints` (files named below).
 

@@ -27,6 +27,9 @@ foreach ($r in $roots) {
         Copy-Item (Join-Path $src 'Scripts\fnaf.lua') (Join-Path $dst 'Scripts\fnaf.lua') -Force
         Copy-Item (Join-Path $src 'Scripts\where.lua') (Join-Path $dst 'Scripts\where.lua') -Force   # 1.9.56
         Copy-Item (Join-Path $src 'Scripts\paused.lua') (Join-Path $dst 'Scripts\paused.lua') -Force   # 1.9.63
+        Copy-Item (Join-Path $src 'Scripts\radar.lua') (Join-Path $dst 'Scripts\radar.lua') -Force   # 1.9.73
+        Copy-Item (Join-Path $src 'Scripts\camera.lua') (Join-Path $dst 'Scripts\camera.lua') -Force   # 1.9.74
+        Copy-Item (Join-Path $src 'Scripts\pain.lua') (Join-Path $dst 'Scripts\pain.lua') -Force   # 1.9.75
         if (Test-Path (Join-Path $src 'Scripts\sikke.lua')) { Copy-Item (Join-Path $src 'Scripts\sikke.lua') (Join-Path $dst 'Scripts\sikke.lua') -Force }
         New-Item -ItemType Directory -Force (Join-Path $dst 'assets') | Out-Null
         Copy-Item (Join-Path $src 'assets\*.png') (Join-Path $dst 'assets') -Force

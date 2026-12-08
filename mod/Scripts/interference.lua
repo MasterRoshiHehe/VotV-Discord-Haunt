@@ -538,6 +538,7 @@ function M.run(fixed)
     if not at then return false, r_m end
     local a, kind = spawn_figure(at, cam)
     if not a then return false, kind end
+    if HAUNT_RADAR then pcall(HAUNT_RADAR.attach, a, "scare 42 figure") end   -- 1.9.73 radar dot, gone with the figure
     local snd, which = start_static()
     local rr = { a = a, at = at, kind = kind, snd = snd, stage = n, limit = look_limit(n), t = 0, look = 0, level = 0,
                  away = 0, seen = false, moved = false, closest = 1e9, fixed = fixed }
