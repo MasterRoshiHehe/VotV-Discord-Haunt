@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.70";
+    internal const string Version = "1.9.71";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -3596,7 +3596,7 @@ class HauntForm : Form
     static readonly Color Bg = Color.FromArgb(12, 8, 18), Card = Color.FromArgb(24, 16, 34), Line = Color.FromArgb(70, 40, 100);
     static readonly Color CText = Color.FromArgb(225, 215, 235), Dim = Color.FromArgb(150, 135, 170), Purple = Color.FromArgb(160, 80, 220);
     static readonly Color Eye = Color.FromArgb(235, 40, 90), Ecto = Color.FromArgb(110, 220, 170), Cyan = Color.FromArgb(90, 200, 235);
-    static readonly Color Gold = Color.FromArgb(255, 200, 60), SaleBg = Color.FromArgb(72, 18, 52), SaleLine = Color.FromArgb(245, 90, 170);   // 1.9.69 discounted scares (1.9.70 pink box + trim, gold text)
+    static readonly Color Gold = Color.FromArgb(255, 200, 60), SaleBg = Color.FromArgb(160, 80, 220), SaleLine = Color.FromArgb(190, 125, 240);   // 1.9.69 discounted scares (1.9.71 user: box = price heading purple, trim a bit brighter, gold text)
 
     readonly Label title, status, game, tokenMsg, waiting;
     readonly TextBox tokenBox, logBox;
@@ -4323,12 +4323,10 @@ class HauntForm : Form
             {
                 var bb = (Button)s; var tt = (string[])bb.Tag;
                 int th = PickWords(null, tt[0], tt[1], bb.Font, bb.Width - 16, Color.Empty);
-                e.Graphics.TranslateTransform(8, Math.Max(0, (bb.Height - th) / 2));
-                PickWords(e.Graphics, tt[0], tt[1], bb.Font, bb.Width - 16, bb.ForeColor);
-                e.Graphics.ResetTransform();
+                PickWords(e.Graphics, tt[0], tt[1], bb.Font, bb.Width - 16, bb.ForeColor, 8, Math.Max(0, (bb.Height - th) / 2));   // 1.9.71: TextRenderer ignores transforms
             };
             b.FlatAppearance.BorderColor = id == boardPickId ? Eye : off > 0 ? SaleLine : HauntBot.Pooled.Contains(id) ? Line : Purple;
-            b.FlatAppearance.MouseOverBackColor = off > 0 ? Color.FromArgb(100, 28, 72) : Color.FromArgb(45, 25, 65);
+            b.FlatAppearance.MouseOverBackColor = off > 0 ? Color.FromArgb(175, 100, 230) : Color.FromArgb(45, 25, 65);
             b.Click += (s, e) => PickChoose(id, text);
             pickGrid.Controls.Add(b);
         };
@@ -4361,24 +4359,26 @@ class HauntForm : Form
     }
     // 1.9.69: draws (g != null) or measures a scare button's text word by word, wrapped to width w; the tag
     // ("(X% cheaper!)") follows the points in gold. Returns the height.
-    static int PickWords(Graphics g, string text, string tag, Font f, int w, Color fore)
+    static int PickWords(Graphics g, string text, string tag, Font f, int w, Color fore, int ox = 0, int oy = 0)
     {
         var flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-        int sp = TextRenderer.MeasureText("a a", f, new Size(int.MaxValue, int.MaxValue), flags).Width - TextRenderer.MeasureText("aa", f, new Size(int.MaxValue, int.MaxValue), flags).Width;
-        int lh = TextRenderer.MeasureText("Ag", f, new Size(int.MaxValue, int.MaxValue), flags).Height;
-        int x = 0, y = 0;
+        var big = new Size(int.MaxValue, int.MaxValue);
+        Func<string, int> mw = t => TextRenderer.MeasureText(t, f, big, flags).Width;
+        int lh = TextRenderer.MeasureText("Ag", f, big, flags).Height;
+        int y = 0;
+        string line = "";   // 1.9.71: each word's x = width of the line so far + a real space (gaps were about two spaces wide)
         var words = new List<KeyValuePair<string, bool>>();
         foreach (var s in text.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) words.Add(new KeyValuePair<string, bool>(s, false));
         if (tag != "") foreach (var s in tag.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) words.Add(new KeyValuePair<string, bool>(s, true));
-        bool first = true;
         using (var bold = new Font(f, FontStyle.Bold))
             foreach (var wd in words)
             {
                 Font ft = wd.Value ? bold : f;
-                int ww = TextRenderer.MeasureText(wd.Key, ft, new Size(int.MaxValue, int.MaxValue), flags).Width;
-                if (!first && x + sp + ww > w) { x = 0; y += lh; } else if (!first) x += sp;
-                if (g != null) TextRenderer.DrawText(g, wd.Key, ft, new Point(x, y), wd.Value ? Gold : fore, flags);
-                x += ww; first = false;
+                int ww = TextRenderer.MeasureText(wd.Key, ft, big, flags).Width;
+                int x = line == "" ? 0 : mw(line + " " + wd.Key) - mw(wd.Key);
+                if (line != "" && x + ww > w) { y += lh; line = ""; x = 0; }
+                if (g != null) TextRenderer.DrawText(g, wd.Key, ft, new Point(ox + x, oy + y), wd.Value ? Gold : fore, flags);
+                line = line == "" ? wd.Key : line + " " + wd.Key;
             }
         return y + lh;
     }

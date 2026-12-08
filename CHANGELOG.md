@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.71
+- Discounted scares in "Pick a scare": the box is the same purple as the price headings, with a slightly brighter trim;
+  "(X% cheaper!)" stays gold. Their text has normal word gaps again and no longer touches the left edge.
+
 ## 1.9.70
 - Discounted scares in "Pick a scare" now have a pink button and pink trim that match the app; the "(X% cheaper!)" text
   stays gold.
