@@ -421,7 +421,7 @@ function M.tick()
 end
 
 -- PANIC, mod off (forget = nil) and a level change (forget = true). Called once per scare-table entry: idempotent.
-local function stop(why, forget)
+local function stop(why, forget, dream)   -- dream (1.9.62): waiting payoffs stay, they wait out the dream
     local np, n = 0, 0
     for _ in pairs(V.pending) do np = np + 1 end
     V.gen = V.gen + 1
@@ -434,7 +434,7 @@ local function stop(why, forget)
         kill_comps()
     end
     n = n + nj + nc
-    V.pending, V.armed, V.disarm = {}, {}, {}
+    if dream then np = 0 else V.pending, V.armed, V.disarm = {}, {}, {} end
     if np > 0 or n > 0 then log(string.format("stopped (%s): %d pending payoff(s) dropped, %d server sound(s)/door(s)/engine(s) %s", why, np, n, forget and "forgotten" or "back to full")) end
 end
 M.stop = stop

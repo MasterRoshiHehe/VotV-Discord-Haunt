@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.58"
+local VERSION = "haunt 1.9.63"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -67,6 +67,10 @@ local DEFS = {
     { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
     { key = "daily_free",    label = "Daily free scare per friend", kind = "tog", def = 1 },
     { key = "daily_free_max", label = "Daily free scare: up to (points)", kind = "num", def = 4, min = 1, max = 20, step = 1 },
+    { key = "pause_x",       label = "Points come faster while paused / main menu (x)", kind = "num", def = 3, min = 1, max = 5, step = 0.5 },
+    { key = "closed_x",      label = "Points come faster while the game is closed (x)", kind = "num", def = 4, min = 1, max = 8, step = 0.5 },
+    { key = "price_big_from", label = "Scares above this price are cheaper", kind = "num", def = 4, min = 1, max = 20, step = 1 },
+    { key = "price_big_off", label = "Scares above that: off (%)",  kind = "num", def = 50, min = 0, max = 90, step = 10 },
     { key = "streak_on",     label = "Streak bonus (3 days)",      kind = "tog", def = 1 },
     { key = "streak_pts",    label = "Streak bonus points",        kind = "num", def = 3, min = 1, max = 10, step = 1 },
     { key = "pair_on",       label = "Pair bonus",                 kind = "tog", def = 1 },
@@ -75,7 +79,8 @@ local DEFS = {
     { key = "panic_refund",  label = "PANIC gives points back",    kind = "tog", def = 1 },
     { key = "mission_on",    label = "Missions",                   kind = "tog", def = 1 },
     { key = "mission_min",   label = "New mission after (min)",    kind = "num", def = 20, min = 5, max = 120, step = 5 },
-    { key = "mission_pay",   label = "Mission pay (x)",            kind = "num", def = 1, min = 0.5, max = 3, step = 0.5 },
+    { key = "mission_pay",   label = "Mission pay (x)",            kind = "num", def = 1.5, min = 0.5, max = 3, step = 0.5 },
+    { key = "mission_free",  label = "Mission scare free up to (points)", kind = "num", def = 4, min = 0, max = 10, step = 1 },
     { key = "sleep_refill",  label = "Sleeping through the night refills half", kind = "tog", def = 1 },
     { key = "sleep_streak",  label = "Nights in a row refill more (50/65/80%)", kind = "tog", def = 0 },
     { key = "per_minute",    label = "Max scares per minute",      kind = "num", def = 6,  min = 1, max = 20, step = 1 },
@@ -86,6 +91,8 @@ local DEFS = {
     { key = "pot_discount",  label = "Pots: teamwork discount (%)", kind = "num", def = 0, min = 0, max = 50, step = 5 },
     { key = "pot_min",       label = "Pots: open for (min)",       kind = "num", def = 3, min = 1, max = 10, step = 1 },
     { key = "queue_min",     label = "Waiting scares kept (min)",  kind = "num", def = 10, min = 1, max = 120, step = 1 },
+    { key = "dream_guard",   label = "Keep scares out of dreams",  kind = "tog", def = 1 },   -- 1.9.62
+    { key = "dream_wake_s",  label = "Quiet after a dream (s)",    kind = "num", def = 6, min = 0, max = 30, step = 1 },
     { key = "email_from",    label = "Email sender (0-9)",         kind = "num", def = 8, min = 0, max = 9, step = 1 },
     { key = "spawn_max",     label = "Max items placed at once",   kind = "num", def = 20, min = 1, max = 50, step = 1 },
     { key = "eyes_power_snd", label = "Scare 36 power-off sound", kind = "tog", def = 1 },
@@ -204,7 +211,7 @@ local function fmt(v) if v == math.floor(v) then return string.format("%d", v) e
 local function save_settings()
     local out = { "# Haunt settings (autosaved by the Haunt menu: F7 in game, or VR menu > Haunt)" }
     for _, d in ipairs(DEFS) do out[#out + 1] = d.key .. "=" .. fmt(S[d.key]) end
-    out[#out + 1] = "balance=3"
+    out[#out + 1] = "balance=4"
     local text = table.concat(out, "\n") .. "\n"
     local f = io.open(SETTINGS, "w")
     if f then f:write(text); f:close(); settings_text = text else log("could not write " .. SETTINGS) end
@@ -235,6 +242,12 @@ local function load_settings(force)
         if S.budget_refill == 260 or S.budget_refill == 20 then S.budget_refill = 600 end
         S.sleep_streak = 0
         log("balance 3 (Spook Points): budget_refill=" .. fmt(S.budget_refill) .. " s, sleep refill always half (sleep_streak=0)")
+        missing = true
+    end
+    -- 1.9.61 missions pay off (user 2026-12-08): rewards 1/2/3 -> 2/3/5 (mission_pay 1 -> 1.5); a set value stays
+    if (tonumber(text:match("balance%s*=%s*(%d+)")) or 0) < 4 then
+        if S.mission_pay == 1 then S.mission_pay = 1.5 end
+        log("balance 4 (missions pay off): mission_pay=" .. fmt(S.mission_pay) .. "x, mission scare free up to " .. fmt(S.mission_free) .. " points")
         missing = true
     end
     local eff = {}
@@ -321,16 +334,22 @@ LoopInGameThreadWithDelay(50, safe("timers", function()
     for _, t in ipairs(timers) do if t[1] <= now then due[#due + 1] = t[2] else keep[#keep + 1] = t end end
     timers = keep   -- callbacks below add to the new list
     for _, f in ipairs(due) do safe("timer", f)() end
-end))
+end))   -- 1.9.62: a dream parks the timers that were pending (FXF.dream_tick)
 
+-- 1.9.62 dream guard (user 2026-12-08: spooks never touch a dream; what comes during one waits until it is over).
+-- Global table: FXF/HELD are declared further down. on = gamemode.dreaming seen by the 0.5 s loop, quiet_till =
+-- os.clock() until which the player is still getting up (leaveDream ragdolls them), parked = timers held during it.
+HAUNT_DREAM = { on = false, t = 0, quiet_till = 0, parked = nil, n = 0 }
 -- Why a scare can't happen right now (nil = OK). Commands are dropped, not queued.
 local function blocked()
     local p, g = player(), gamemode()
     if not p or not g then return "not in a game (main menu or loading)" end
     if gps():IsGamePaused(p) then return "game is paused" end
+    if HAUNT_PAUSE_MENU and HAUNT_PAUSE_MENU() then return "game is paused" end   -- 1.9.63: pause menu open while a hunt holds the game's event (not paused)
     if p.dead then return "player is dead" end
     if g.isSleep then return "player is asleep" end
     if g.dreaming then return "player is dreaming" end
+    if S.dream_guard ~= 0 and os.clock() < HAUNT_DREAM.quiet_till then return "player is waking from a dream" end
     -- 1.9.11 (user): terminals, keypads, the computer, ATM, safe and other mini games no longer block or hold scares;
     -- only the game's own pause does (Esc menu and the server mini game call SetGamePaused(true)).
     return nil
@@ -2513,6 +2532,16 @@ do
         if FXF.caught then FXF.caught.verdict(name, v == "caught", why, { no_sting = true }) end
     end
 end
+-- 1.9.63 glitched "Paused" (paused.lua, docs/PAUSED-AND-DAMAGE.md): the game's event flag during hunts, glitched title
+-- after spooks, grace for caught/knock-down while the menu is open. FXF.paused = module or nil.
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "paused.lua")
+    if ok and type(m) == "table" then
+        local ok2, e2 = pcall(m.init, { S = S, log = log, safe = safe, valid = valid, gamemode = gamemode, player = player,
+            hunt_busy = function() return hunt_busy end, big_running = function() return big_running() end }, DEFS, EFFECTS)
+        if ok2 then FXF.paused = m else print("[Haunt] paused.lua init failed: " .. tostring(e2) .. "\n") end
+    else print("[Haunt] paused.lua not loaded: " .. tostring(m) .. "\n") end
+end
 -- 1.9.27 stakes (stakes.lua, docs/STAKES.md Revision 2 idea 1): consequence roll after supported scares (opt-in).
 -- Wraps after reactive.lua. FXF field, no new main-chunk locals. Reads the heat meter's value when it is on.
 FXF.stakes_ok, FXF.stakes = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "stakes.lua")
@@ -2542,6 +2571,14 @@ function FXF.wal_now(p)
     if n > 0 then p.b = math.min(cap, p.b + n); p.at = p.b >= cap and now or p.at + n * per end
     return p
 end
+-- 1.9.61 (user 2026-12-08): every scare priced above price_big_from (4) costs price_big_off (50) % less, the friend
+-- paying the larger half (5 -> 3, 6 -> 3, 8 -> 4, 10 -> 5). First step of a friend's price: then night shift, then
+-- heat, then the mission's free part. Pool-only events (pots, 13-20) keep their price.
+function FXF.big_off(c, name)
+    if type(c) ~= "number" or c <= S.price_big_from or S.price_big_off <= 0 then return c end
+    if MORE and name and MORE.POOL[name] then return c end
+    return math.max(1, math.ceil(c * (100 - S.price_big_off) / 100))
+end
 function FXF.wal_save()
     local out = { "# Spook Points wallets (Haunt mod): key=points next_point_time version free_scare_day" }
     for k, p in pairs(POOLS) do out[#out + 1] = string.format("%s=%d %d %d %s", k, p.b, p.at, p.v or 0, p.day or "-") end
@@ -2565,9 +2602,13 @@ pcall(function()
     if not f then return end
     for l in f:lines() do
         local k, b, at, v, day = l:match("^([^#=][^=]*)=(%-?%d+) (%d+) (%d+) (%S+)")
-        if k then POOLS[k] = { b = tonumber(b), at = tonumber(at), v = tonumber(v), day = day } end
+        if k then POOLS[k] = { b = tonumber(b), at = tonumber(at), v = tonumber(v), day = day, at0 = tonumber(at) } end
     end
     f:close()
+    -- 1.9.61: when did this game last run? BON.tick gives the closed time its closed_x speed (at0 = next-point time as loaded)
+    local g = io.open(base .. "haunt_lastrun.txt", "r")
+    if g then FXF.lastrun0 = tonumber(g:read("*l") or ""); g:close() end
+    FXF.load_t = os.time()
 end)
 local function pool(key)
     local p = POOLS[key]
@@ -2894,10 +2935,15 @@ refill = function() for _, p in pairs(POOLS) do FXF.wal_now(p) end end
 -- /haunt-notify, never to the player); a friend's scare that ARRIVES while the player is in it pays mission pay.
 -- One table, no new main-chunk locals beyond BON (Lua's 200 limit).
 local BON = { charges = {}, last = nil, mission = nil, next_at = os.time() + 120, done = nil, slept = false, woke = 0 }
-function BON.give(key, n, why)
+-- over: the bonus may go past the wallet size (1.9.61: a mission or streak reward was lost when the wallet was full);
+-- never above twice the wallet size. Regen just waits until the points are spent below the size again.
+function BON.give(key, n, why, over)
     local p = pool(key)
-    p.b = math.min(p.b + n, S.budget_max); FXF.wal_touch(p)
-    log(string.format("bonus +%d for %s (%s), now %d", n, key, why, p.b))
+    local cap = over and math.max(p.b, math.min(p.b + n, S.budget_max * 2)) or math.max(p.b, math.min(p.b + n, S.budget_max))
+    local got = cap - p.b
+    p.b = cap; FXF.wal_touch(p)
+    log(string.format("bonus +%d for %s (%s), now %d%s", got, key, why, p.b, got < n and string.format(" (%d lost, wallet full)", n - got) or ""))
+    return got
 end
 function BON.hour() local h = 12; pcall(function() h = gamemode().daynightCycle.timeZ.X end); return h end
 function BON.night() local h = BON.hour(); return h >= 20 or h < 5 end
@@ -2932,6 +2978,34 @@ BON.LIST = {
 -- every few seconds from the main loop: wake-up time, mission expiry, next mission
 function BON.tick()
     local now = os.time()
+    -- 1.9.61 (user 2026-12-08): while the game is paused or in the main menu, every wallet fills pause_x times as fast
+    -- (only while the game runs; closed game = normal speed). Done by moving each wallet's next-point time earlier.
+    -- and while the game was closed closed_x times (haunt_lastrun.txt = when this game last ran; checked once at start)
+    if not BON.pt then
+        pcall(function()
+            local last, t0 = FXF.lastrun0, FXF.load_t or now
+            if last and S.closed_x > 1 and t0 - last > 60 then
+                local n = 0
+                for _, p in pairs(POOLS) do
+                    local from = math.max(p.at0 or t0, last)   -- only time this wallet was not yet counted when the game closed
+                    if p.b < S.budget_max and t0 > from then p.at = p.at - (S.closed_x - 1) * (t0 - from); n = n + 1; FXF.wal_now(p) end
+                end
+                pcall(FXF.wal_save)
+                log(string.format("game was closed %d min: %d wallet(s) filled %sx as fast for that time", math.floor((t0 - last) / 60), n, fmt(S.closed_x)))
+            end
+        end)
+    end
+    if not BON.lr or now - BON.lr >= 30 then
+        BON.lr = now
+        pcall(function() local f = io.open(base .. "haunt_lastrun.txt", "w"); if f then f:write(now .. "\n"); f:close() end end)
+    end
+    local dt = now - (BON.pt or now); BON.pt = now
+    if S.pause_x > 1 and dt > 0 and dt <= 60 then
+        local why = blocked()
+        if why == "game is paused" or (why and why:find("^not in a game")) then
+            for _, p in pairs(POOLS) do if p.b < S.budget_max then p.at = p.at - (S.pause_x - 1) * dt end end
+        end
+    end
     local g = gamemode()
     local asleep = g and (g.isSleep or g.dreaming) or false
     if BON.slept and not asleep then BON.woke = now end
@@ -2953,16 +3027,24 @@ function BON.tick()
         log(string.format("mission %d posted: scare them while they %s (+%d, %d min)", x[1], x[2], pay, x[3]))
     end
 end
--- a friend's scare arrived (and was accepted or held): did it do the mission?
-function BON.arrived(key, who, name)
+-- 1.9.61: does this scare do the mission right now? Checked BEFORE it runs (run_effect), so the mission scare can be
+-- free (mission_free) and a scare that changes what the player does still counts.
+function BON.match(name)
     local m = BON.mission
     if not m or S.mission_on == 0 then return nil end
     local ok, yes = pcall(m.check, name)
-    if not (ok and yes) then return nil end
-    BON.give(key, m.pay, "mission " .. m.id)
+    if ok and yes then return m end
+    return nil
+end
+-- a friend's scare played: did it do the mission? run_effect leaves the matched mission in BON.hit. A scare that waits
+-- (asleep/paused) is paid when it plays, not when it is queued (1.9.61 fix: the asleep mission paid at queue time).
+function BON.arrived(key, who)
+    local m = BON.hit; BON.hit = nil
+    if not m or m ~= BON.mission or S.mission_on == 0 then return nil end
+    local got = BON.give(key, m.pay, "mission " .. m.id, true)
     BON.done = { text = m.text, who = who, pay = m.pay, t = os.time() }
     BON.mission = nil; BON.next_at = os.time() + S.mission_min * 60
-    return string.format("; mission done: +%d Spook Points", m.pay)
+    return string.format("; mission done: +%d Spook Points%s", got, got < m.pay and string.format(" (%d lost, wallet very full)", m.pay - got) or "")
 end
 -- a friend's scare happened and was paid: streak and pair bonus; remember the charge for a PANIC refund
 function BON.paid(key, cost, free)
@@ -2970,7 +3052,7 @@ function BON.paid(key, cost, free)
     if cost > 0 then BON.charges[#BON.charges + 1] = { k = key, n = cost, t = now } end
     while #BON.charges > 0 and now - BON.charges[1].t > 60 do table.remove(BON.charges, 1) end
     local extra = ""
-    if S.pair_on ~= 0 then
+    if S.pair_on ~= 0 and cost > 0 then   -- 1.9.61: only paid scares (not the free scare of the day / a free mission scare)
         local l = BON.last
         if l and l.k ~= key and now - l.t <= S.pair_s and not l.paired then
             BON.give(l.k, S.pair_pts, "pair"); BON.give(key, S.pair_pts, "pair")
@@ -2988,7 +3070,7 @@ function BON.paid(key, cost, free)
             if not e or e[1] ~= today then
                 local c = (e and e[1] == yday) and e[2] + 1 or 1
                 m[key] = { today, c }
-                if c % 3 == 0 then BON.give(key, S.streak_pts, c .. " days in a row"); extra = extra .. string.format("; %d days in a row: +%d", c, S.streak_pts) end
+                if c % 3 == 0 then BON.give(key, S.streak_pts, c .. " days in a row", true); extra = extra .. string.format("; %d days in a row: +%d", c, S.streak_pts) end
             end
             for k, v in pairs(m) do if v[1] == today or v[1] == yday then out[#out + 1] = k .. "=" .. v[1] .. " " .. v[2] end end
             f = io.open(base .. "haunt_streak.txt", "w")
@@ -2997,18 +3079,19 @@ function BON.paid(key, cost, free)
     end
     return extra
 end
-function BON.refund()
+function BON.refund(label)
     if S.panic_refund == 0 then BON.charges = {}; return end
     local now, n = os.time(), 0
     for _, c in ipairs(BON.charges) do
-        if now - c.t <= 60 then local p = pool(c.k); p.b = math.min(S.budget_max, p.b + c.n); FXF.wal_touch(p); n = n + c.n end
+        if now - c.t <= 60 then local p = pool(c.k); p.b = math.max(p.b, math.min(S.budget_max, p.b + c.n)); FXF.wal_touch(p); n = n + c.n end
     end
     BON.charges = {}
-    if n > 0 then log(string.format("PANIC refund: %d Spook Point(s) paid in the last 60 s given back", n)) end
+    if n > 0 then log(string.format("%s refund: %d Spook Point(s) paid in the last 60 s given back", label or "PANIC", n)) end
 end
 function BON.status(f)
     local m = BON.mission
     if m then f:write(string.format("mission=%d|%d|%d|%d|%s\n", m.n, m.till, m.pay, m.id, m.text)) end
+    f:write("mission_free=" .. fmt(S.mission_free) .. "\n")   -- 1.9.61 HauntBot: "that scare is free up to N"
     if BON.done then f:write(string.format("mission_last=%d|%d|%s|%s\n", BON.done.t, BON.done.pay, (BON.done.who:gsub("[|\r\n]", " ")), BON.done.text)) end
     f:write(string.format("bonus=%d %d %d %d %d %d\n", S.streak_on, S.streak_pts, S.pair_on, S.pair_s, S.pair_pts, S.panic_refund))
     pcall(function()
@@ -3026,11 +3109,28 @@ local function run_effect(name, args, source, payers)
     local test = source == "test"
     -- 1.9.51 night shift (fnaf 89/91): the price charged now; e.cost stays the base for the big-scare rules and heat
     local cost = e.cost
-    if FXF.fnaf and FXF.fnaf.price and not test then local okp, c = pcall(FXF.fnaf.price, name, e.cost, source); if okp and type(c) == "number" then cost = c end end
+    if not test then cost = FXF.big_off(cost, name) end   -- 1.9.61 big scares half price
+    local sale = cost
+    if FXF.fnaf and FXF.fnaf.price and not test then local okp, c = pcall(FXF.fnaf.price, name, cost, source); if okp and type(c) == "number" then cost = c end end
+    local ns_cost = cost
+    -- 1.9.61 (user 2026-12-08): a friend's price follows the heat: calm player cheaper (price_calm %), very scared player
+    -- dearer (price_hot %). Not for pots (their price is collected before) or the player's own scares.
+    if FXF.heat and FXF.heat.price and not test and not payers and source:find("^discord:") then
+        local okh, c = pcall(FXF.heat.price, cost); if okh and type(c) == "number" then cost = c end
+    end
+    -- 1.9.61 missions: the scare that does the mission is free up to mission_free points (bigger ones get that much off)
+    local mm = nil
+    BON.hit = nil
+    if not test and not payers and source:find("^discord:") and source ~= "discord:ritual" then
+        if BON.forced and BON.forced == BON.mission then mm = BON.forced else mm = BON.match(name) end
+    end
+    local mfree = mm and math.min(cost, math.max(0, S.mission_free)) or 0
+    local pay = cost - mfree
     local P = pool(key_of(source))
     -- 1.9.10 daily bonus: a friend's first scare of each real day (this PC's date) costs nothing; rules still apply
+    -- (1.9.61: not used up by a mission scare that is free anyway)
     local today = os.date("%Y-%m-%d")
-    local free = not test and not payers and S.daily_free ~= 0 and e.cost > 0 and e.cost <= S.daily_free_max and source:find("^discord:") and key_of(source) ~= "discord:pot" and P.day ~= today
+    local free = not test and not payers and pay > 0 and S.daily_free ~= 0 and e.cost > 0 and e.cost <= S.daily_free_max and source:find("^discord:") and key_of(source) ~= "discord:pot" and P.day ~= today
     if not why and not test then
         local now = os.time()
         if S.enabled == 0 then why = "Haunt mod is off"
@@ -3048,7 +3148,7 @@ local function run_effect(name, args, source, payers)
             for k, n in pairs(payers) do have = have + n; if not why and pool(k).b < n then why = "a friend in the pot no longer has the points he put in" end end
             local need = math.ceil(cost * (100 - S.pot_discount) / 100)
             if not why and have < need then why = string.format("the pot has %d points, needs %d", have, need) end
-        elseif not why and not free and P.b < cost then why = string.format("not enough Spook Points (you have %d, it needs %d)", P.b, cost) end
+        elseif not why and not free and P.b < pay then why = string.format("not enough Spook Points (you have %d, it needs %d)", P.b, pay) end
     end
     if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
     local t0 = os.clock()
@@ -3073,11 +3173,15 @@ local function run_effect(name, args, source, payers)
             P.day = today; P.here = true; FXF.wal_touch(P)
             msg = msg .. " (your free scare of the day: no Spook Points used)" .. BON.paid(key_of(source), 0)
         else
-            P.b = P.b - cost
-            if cost > 0 then P.here = true; FXF.wal_touch(P) end
-            if source:find("^discord:") and cost > 0 then msg = msg .. BON.paid(key_of(source), cost) end
-            if cost < e.cost then msg = msg .. string.format(" (night shift: %d instead of %d)", cost, e.cost) end
+            P.b = P.b - pay
+            if pay > 0 then P.here = true; FXF.wal_touch(P) end
+            if source:find("^discord:") and pay > 0 then msg = msg .. BON.paid(key_of(source), pay) end
+            if sale < e.cost then msg = msg .. string.format(" (big scare half price: %d instead of %d)", sale, e.cost) end
+            if ns_cost < sale then msg = msg .. string.format(" (night shift: %d instead of %d)", ns_cost, sale) end
+            if cost ~= ns_cost then msg = msg .. string.format(" (player is %s: %d instead of %d)", cost < ns_cost and "calm" or "very scared", cost, ns_cost) end
+            if mfree > 0 then msg = msg .. (pay > 0 and string.format(" (mission scare: %d of %d points free)", mfree, cost) or " (mission scare: free)") end
         end
+        if mm then BON.hit = mm end
         last_fx[name] = os.time()
         if MORE and MORE.POOL[name] then MORE.pool_started(name) end
         if e.cost >= 6 then last_big = os.time() end
@@ -3085,13 +3189,14 @@ local function run_effect(name, args, source, payers)
         recent[#recent + 1] = os.time()
     end
     if FXF.heat then pcall(FXF.heat.on_scare, name, source, e.cost) end   -- 1.9.26 heat meter
+    if FXF.paused then pcall(FXF.paused.on_scare, name, e.cost) end   -- 1.9.63 glitched pause window
     status = msg
     log(source .. ": " .. msg .. string.format(" [Spook Points of %s %d/%d]", key_of(source), P.b, S.budget_max))
     return true, msg
 end
 
 -- Everything that is running stops and the world goes back (PANIC and turning the mod off).
-local function restore_all(why)
+local function restore_all(why, dream)   -- dream (1.9.62): keep the heat and waiting tease payoffs
     if INTERF then INTERF.stop(why) end
     if HAUNT_SIKKE then pcall(HAUNT_SIKKE.stop, why) end
     hunt_busy = false
@@ -3105,10 +3210,11 @@ local function restore_all(why)
     on_restore(why)
     big_end(why)
     SND.stop(why)
-    for _, e in pairs(EFFECTS) do if rawget(e, "stop") then pcall(e.stop, why) end end   -- 44-46
-    if FXF.heat then pcall(FXF.heat.stop, why) end   -- 1.9.26
+    for _, e in pairs(EFFECTS) do if rawget(e, "stop") then pcall(e.stop, why, nil, dream) end end   -- 44-46
+    if FXF.heat and not dream then pcall(FXF.heat.stop, why) end   -- 1.9.26
     if FXF.stakes then pcall(FXF.stakes.stop, why) end   -- 1.9.27 consequence costs back
     if FXF.caught then pcall(FXF.caught.stop, why) end   -- 1.9.31
+    if FXF.paused then pcall(FXF.paused.stop, why) end   -- 1.9.63 event flag down
 end
 
 local stress_gen = 0   -- bumped by PANIC / level change: a running stress test stops
@@ -3202,9 +3308,11 @@ local TESTS = {
     { id = "heat_up", label = "heat meter +20", fx = "heat" },   -- 1.9.26
     { id = "heat_reset", label = "heat meter back to 0", fx = "heat" },
     { id = "update_notice", label = "out-of-date popup (needs game Popups on)", fx = "notice" },   -- 1.9.37
+    { id = "dream_now", label = "start a dream now (the game's own, about 2 min)", fx = "dream" },   -- 1.9.62 dream guard test
 }
 
 if FXF.tease then for _, t in ipairs(FXF.tease.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.29 tease test buttons
+if FXF.paused then for _, t in ipairs(FXF.paused.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.63 glitched pause tests
 if FXF.nightfall then for _, t in ipairs(FXF.nightfall.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.34 nightfall test buttons
 if FXF.fnaf then for _, t in ipairs(FXF.fnaf.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.38 FNAF test buttons
 if HAUNT_SIKKE then for _, t in ipairs(HAUNT_SIKKE.TESTS) do TESTS[#TESTS + 1] = t end end   -- Sikke voice test
@@ -3215,7 +3323,7 @@ function stress(what, times)
     local ids = {}
     for _, t in ipairs(TESTS) do
         local big = t.num and t.num >= 29 and t.num <= 38
-        if t.fx ~= "random" and t.fx ~= "interf_reset" and t.fx ~= "heat" and t.fx ~= "notice" and t.fx ~= "sikke" and not DISCORD_ONLY[t.fx]
+        if t.fx ~= "random" and t.fx ~= "interf_reset" and t.fx ~= "heat" and t.fx ~= "notice" and t.fx ~= "sikke" and t.fx ~= "dream" and not DISCORD_ONLY[t.fx]
             and (what == "all" or (what == "big" and big) or what == t.id) then ids[#ids + 1] = t end
     end
     local n = math.max(1, math.floor(tonumber(times) or (what == "big" and 2 or 1)))
@@ -3248,6 +3356,16 @@ local function run_test(id)
             if t.fx == "sikke" then
                 status = "Sikke test in 3 s..."
                 after(3, function() status = HAUNT_SIKKE and HAUNT_SIKKE.test(t.id) or "sikke.lua is missing" end)
+                return
+            end
+            if t.fx == "dream" then   -- 1.9.62: the cheat menu's createDream(None), 3 s after the press
+                status = "dream in 3 s (queue a friend's scare during it: it waits)"
+                after(3, function()
+                    local g = gamemode()
+                    if not g or g.dreaming then log("dream test: no game or already dreaming"); return end
+                    local ok, e = pcall(function() g:createDream(nil) end)
+                    log("dream test: createDream(None) " .. (ok and "called" or ("failed: " .. tostring(e))))
+                end)
                 return
             end
             if t.fx == "notice" then FXF.notice_add({ "notice", "update", VERSION:match("[%d%.]+") or "0" }, true); status = "out-of-date popup shows when you are back in the game"; return end   -- 1.9.37
@@ -3318,7 +3436,7 @@ end
 local results = {}   -- last 20 "result=id ok message" / "place=id X Y Z" lines for the companion (ok 2 = waiting)
 -- Friends' scares that came while the player slept, paused or used a screen (blocked() reasons); played by the loop.
 local HELD = { list = {}, next_at = 0, WHY = { ["game is paused"] = true, ["player is asleep"] = true,
-    ["player is dreaming"] = true } }
+    ["player is dreaming"] = true, ["player is waking from a dream"] = true } }
 local function command(line)
     local w = {}
     for x in line:gmatch("%S+") do w[#w + 1] = x end
@@ -3357,9 +3475,11 @@ local function command(line)
         -- Asleep, paused or on a screen: a friend's scare waits (user) and plays once that is over. Not sounds a friend
         -- plays live (soundboard, voice: HauntBot plays those right away).
         local why = blocked()
-        local wait = S.queue_on ~= 0 and from:find("^discord") and HELD.WHY[why] and name ~= "soundboard" and name ~= "voice"
+        -- 1.9.62: a dream always holds a friend's scare (dream guard on), even with "Scares wait" off
+        local wait = (S.queue_on ~= 0 or (S.dream_guard ~= 0 and (why == "player is dreaming" or why == "player is waking from a dream"))) and from:find("^discord") and HELD.WHY[why] and name ~= "soundboard" and name ~= "voice"
         if wait and #HELD.list < S.queue_max then
-            HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, t = os.time(), payers = payers, rid = rid }   -- 1.9.55: rid = tell the friend later
+            HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, t = os.time(), payers = payers, rid = rid,   -- 1.9.55: rid = tell the friend later
+                mission = (not payers and name ~= "random") and BON.match(name) or nil }   -- 1.9.61: done now, paid when it plays
             ok, code = true, 2
             msg = string.format("waiting: %s, it plays when that is over (%d waiting, kept %d min, Spook Points are used then and you get a message)", why, #HELD.list, S.queue_min)
             log("queued " .. name .. " from " .. from .. ": " .. why .. " (" .. #HELD.list .. " waiting)")
@@ -3370,7 +3490,7 @@ local function command(line)
         end
         if ok and from:find("^discord:") and not payers and from ~= "discord:ritual" then   -- 1.9.12 missions
             local who = from:match("^discord:(.-)#%d+$") or from:match("^discord:board%-(.+)$") or from
-            local x = BON.arrived(key_of(from), who, name)
+            local x = code ~= 2 and BON.arrived(key_of(from), who) or nil   -- a queued scare: paid when it plays
             if x then msg = tostring(msg or "") .. x end
         end
         if rid then
@@ -3396,6 +3516,7 @@ local function write_status()
     BON.status(f)
     if FXF.heat then pcall(FXF.heat.status, f) end   -- 1.9.26: friends see the heat
     if FXF.caught then pcall(FXF.caught.status, f) end   -- 1.9.31: and the last caught/safe verdict
+    if FXF.paused then pcall(FXF.paused.status, f) end   -- 1.9.63
     if FXF.stakes then pcall(FXF.stakes.status, f) end   -- 1.9.27 stakes=on pct big_pct, stakes_last=time|text
     if MORE then pcall(MORE.status, f) end
     if FXF.tease then pcall(FXF.tease.status, f) end   -- 1.9.29 tease prices, armed themes
@@ -3411,9 +3532,19 @@ local function write_status()
     for k, P in pairs(POOLS) do if k ~= "host" then f:write("pool_" .. k .. "=" .. FXF.wal_now(P).b .. "\n") end end   -- each haunter's points
     local now = os.time()
     for _, n in ipairs(SCARE_ORDER) do
-        f:write("cost_" .. n .. "=" .. EFFECTS[n].cost .. "\n")   -- HauntBot shows these prices
+        local c = FXF.big_off(EFFECTS[n].cost, n)
+        if FXF.heat and FXF.heat.price and not (MORE and MORE.POOL[n]) then local okh, hc = pcall(FXF.heat.price, c); if okh and hc then c = hc end end
+        f:write("cost_" .. n .. "=" .. c .. "\n")   -- HauntBot shows these prices (1.9.61: with the heat price; pots pay base)
         local left = last_fx[n] and EFFECTS[n].cd - (now - last_fx[n]) or 0
         if left > 0 then f:write("cd_" .. n .. "=" .. left .. "\n") end   -- and these cooldowns (/haunt-status)
+    end
+    if FXF.tease and FXF.heat and FXF.heat.pct and S.tease_on ~= 0 then   -- 1.9.61 tease prices with big-scare sale + heat
+        for _, th in ipairs(FXF.tease.ORDER or {}) do   -- (tease.lua wrote the base prices; HauntBot keeps the later line)
+            for _, k in ipairs({ "tease_", "payoff_", "spook_" }) do
+                local e = EFFECTS[k .. th]
+                if e and S["tease_on_" .. th] ~= 0 then pcall(function() f:write("cost_" .. k .. th .. "=" .. FXF.heat.price(FXF.big_off(e.cost, k .. th)) .. "\n") end) end
+            end
+        end
     end
     for _, r in ipairs(results) do f:write(r .. "\n") end
     f:close()
@@ -3436,12 +3567,13 @@ function FM.page_of(d)
     if d.scare then return d.scare <= 20 and "sc_a" or d.scare <= 40 and "sc_b" or d.scare <= 60 and "sc_c" or "sc_e" end
     if k:find("^fx_") then return "sc_d" end
     local MAIN = { enabled = 1, random = 1, random_min = 1, random_max = 1, surprise = 1, menu_rows = 1,
-        per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, react_on = 1, tease_on = 1, update_notice = 1 }
+        per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, dream_guard = 1, dream_wake_s = 1, react_on = 1, tease_on = 1, update_notice = 1 }
     local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, snd_loop_s = 1, snd_max_s = 1, remote_volume = 1, mute_discord = 1 }
-    local BUDGET = { budget_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1 }
+    local BUDGET = { budget_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1,
+        price_heat = 1, price_calm = 1, price_hot = 1, price_big_from = 1, price_big_off = 1, pause_x = 1, closed_x = 1 }   -- 1.9.61 heat prices (heat.lua)
     local DISCORD = { allow_discord = 1, voice_seconds = 1, panic_refund = 1, where_on = 1 }
     local FRIENDS = { streak_on = 1, streak_pts = 1, pair_on = 1, pair_s = 1, pair_pts = 1,
-        mission_on = 1, mission_min = 1, mission_pay = 1, ritual_min = 1, ritual_cd = 1, pot_discount = 1, pot_min = 1, pooled_cd = 1 }
+        mission_on = 1, mission_min = 1, mission_pay = 1, mission_free = 1, ritual_min = 1, ritual_cd = 1, pot_discount = 1, pot_min = 1, pooled_cd = 1 }
     if MAIN[k] then return "main" elseif BUDGET[k] then return "budget" elseif AUDIO[k] then return "audio"
     elseif DISCORD[k] then return "discord" elseif FRIENDS[k] then return "friends"
     elseif k == "stakes_always" then return "debug"
@@ -3452,6 +3584,7 @@ function FM.page_of(d)
     elseif k:find("^stakes_") then return "c_stakes"
     elseif k:find("^house_") then return "c_house"
     elseif k:find("^caught_") or k == "safe_heat" then return "c_caught"
+    elseif k:find("^pause_") then return "c_pause"   -- 1.9.63
     elseif k:find("^tease_") then return "t_tease"
     elseif k:find("^nightfall") then return "t_night"
     elseif k:find("^fn_") then return "t_fnaf"   -- 1.9.38 FNAF scares
@@ -3615,6 +3748,7 @@ function FM.build()
     page("c_stakes", "Consequence roll (stakes)", true)
     page("c_house", "House remembers", true)
     page("c_caught", "Caught or safe", true)
+    page("c_pause", "Glitched pause menu", true)   -- 1.9.63
     page("tune", "Scare tuning", true)
     page("t_lights", "Lights and power", true)
     page("t_details", "Scare details", true)
@@ -3637,7 +3771,7 @@ function FM.build()
     link("debug", "cons", "Heat and consequences")
     link("debug", "tune", "Scare tuning")
     for _, id in ipairs({ "sc_a", "sc_b", "sc_c", "sc_e", "sc_d" }) do link("scares", id, P[id].title) end
-    for _, id in ipairs({ "c_heat", "c_stakes", "c_house", "c_caught" }) do link("cons", id, P[id].title) end
+    for _, id in ipairs({ "c_heat", "c_stakes", "c_house", "c_caught", "c_pause" }) do link("cons", id, P[id].title) end
     for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_fnaf", "t_other" }) do link("tune", id, P[id].title) end
     for _, d in ipairs(DEFS) do add(FM.page_of(d), { def = d }) end
     add("debug", { stress = "all", label = "Stress test: every scare once, one by one" })
@@ -3856,7 +3990,41 @@ local function forget_world(why)
     if FXF.heat then pcall(FXF.heat.stop, why) end   -- 1.9.26
     if FXF.stakes then pcall(FXF.stakes.stop, why, true) end   -- 1.9.27 level change: forget
     if FXF.caught then pcall(FXF.caught.stop, why) end   -- 1.9.31
+    if FXF.paused then pcall(FXF.paused.stop, why, true) end   -- 1.9.63 old gamemode: forget
     log(string.format("level changed (%s): %d pending timer(s) dropped, big scare %s forgotten, nothing in the new level touched", why, n, tostring(b or "none")))
+end
+-- 1.9.62 dream guard. The game (mainGamemode createDream/leaveDream, dumps CL-18319896): sleep -> wakeup() + createDream
+-- in one go (isSleep false, dreaming true, player teleported to the dream far away; also the insomniac, awake);
+-- the dream ends after dreamBase.duration (120 s) or if the player is > 80 m from it or lib.getEvent() is true; then
+-- dreaming = false, teleport back, punch() ragdoll. Haunt never calls setEvent or teleports the player.
+-- Dream starts: everything running stops and cleans up (PANIC's path, minus the heat and tease payoffs), points paid
+-- in the last 60 s come back if a scare was running, pending timers are parked (none runs in the dream). blocked() =
+-- "player is dreaming": friends' scares wait in Waiting scares (paid when they play), random mode waits.
+-- Dream over: timers back, then dream_wake_s quiet ("waking from a dream"), then the waiting scares play.
+function FXF.dream_tick()
+    local D, g, d = HAUNT_DREAM, gamemode(), false
+    if g then pcall(function() d = g.dreaming == true end) end
+    if d and not D.on then
+        D.on, D.t, D.n = true, os.clock(), D.n + 1
+        if S.dream_guard == 0 then log("dream started: dream guard is off (dream_guard=0), running scares not stopped"); return end
+        local busy = hunt_busy or stalker_busy or big_running() or lights_busy or power_busy or flash_busy or trip_busy
+            or (INTERF and INTERF.busy()) or (MORE and MORE.busy()) or (FXF.fnaf and FXF.fnaf.busy()) or (HAUNT_SIKKE and HAUNT_SIKKE.busy())
+        D.parked = timers; timers = {}
+        stress_gen = stress_gen + 1
+        if busy then BON.refund("dream") end
+        restore_all("player started dreaming", true)
+        next_random = nil
+        log(string.format("dream started (dream %d this session): dream guard on, %s, %d pending timer(s) parked, %d waiting scare(s) keep waiting",
+            D.n, busy and "a running scare was stopped and cleaned up" or "nothing was running", #D.parked, #HELD.list))
+    elseif not d and D.on then
+        D.on = false
+        local held = D.parked or {}
+        D.parked = nil
+        for _, t in ipairs(held) do timers[#timers + 1] = t end
+        if S.dream_guard ~= 0 then D.quiet_till = os.clock() + math.max(0, S.dream_wake_s) end
+        log(string.format("dream over after %.0f s: %d parked timer(s) back, waiting scares (%d) play after %d s quiet (dream_guard=%d)",
+            os.clock() - D.t, #held, #HELD.list, S.dream_guard ~= 0 and math.max(0, S.dream_wake_s) or 0, S.dream_guard))
+    end
 end
 LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (see after())
     do
@@ -3877,9 +4045,10 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             ticks = ticks + 1
             if ticks % 4 == 0 then load_settings(false); write_status() end
             refill()
+            pcall(FXF.dream_tick)   -- 1.9.62 dream guard
             if FXF.heat then pcall(FXF.heat.tick, blocked) end   -- 1.9.26 heat falls
             if FXF.caught then pcall(FXF.caught.tick) end   -- 1.9.31 logs its settings when they change
-            if FXF.stakes then pcall(FXF.stakes.tick) end   -- 1.9.28 taken item: found / back / after a load
+            if FXF.stakes and not (HAUNT_DREAM.on and S.dream_guard ~= 0) then pcall(FXF.stakes.tick) end   -- 1.9.28 (1.9.62: not in a dream) taken item: found / back / after a load
             if ticks % 4 == 0 then pcall(BON.tick) end
             if FXF.tease then pcall(FXF.tease.tick) end   -- 1.9.29 pending tease payoffs
             if FXF.fnaf then pcall(FXF.fnaf.tick) end   -- 1.9.38 FNAF scares
@@ -3912,7 +4081,14 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
                     ok, msg = false, string.format("it waited %d min (kept %d min), so it was dropped", math.floor(age / 60), S.queue_min)
                     log(string.format("dropped waiting %s from %s: it waited %d min (keep for %d min)", h.name, h.from, math.floor(age / 60), S.queue_min))
                 else
+                    BON.before = last_scare; BON.forced = h.mission   -- 1.9.61: the mission it did while waiting (asleep) counts
                     if h.name == "random" then ok, msg = random_scare(h.from) else ok, msg = run_effect(h.name, h.args, h.from, h.payers) end
+                    BON.forced = nil
+                    if ok and h.from:find("^discord:") and not h.payers and h.from ~= "discord:ritual" then
+                        local who = h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from
+                        local x = BON.arrived(key_of(h.from), who)
+                        if x then msg = tostring(msg or "") .. x end
+                    end
                     log(string.format("waited %d s, then %s: %s", age, ok and "played" or "not played", tostring(msg)))
                     HELD.next_at = os.time() + math.random(5, 10)
                 end
@@ -3935,7 +4111,10 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
                     next_random = now + math.floor(gap * 60)
                     log(string.format("random mode: next scare in %.1f min (random gap %d-%d min)", gap, lo, hi))
                 end
-                if now >= next_random then next_random = nil; random_scare("random mode") end
+                local rb = blocked()
+                if now >= next_random and S.dream_guard ~= 0 and (rb == "player is dreaming" or rb == "player is waking from a dream") then
+                    -- 1.9.62: waits for the dream to end instead of being used up
+                elseif now >= next_random then next_random = nil; random_scare("random mode") end
             else next_random = nil end
             if FM.open and ticks % 2 == 0 then FM.draw() end
         end)

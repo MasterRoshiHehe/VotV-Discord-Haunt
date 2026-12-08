@@ -1,5 +1,57 @@
 # Changelog
 
+## 1.9.63
+- **You can't pause your way out of a hunt.** During a HUNT (the fake ones too), Lockdown, The Chase, Shut yourself in
+  and Sikke's SHOCK, hide and seek and field trip, Esc opens the menu but the game keeps running behind it, like during
+  the game's own events: the "Paused" title shakes, flickers red and black and its letters scramble. Saving and
+  sleeping wait until the scare is over (at most 90 s). Nobody is caught or knocked down while the menu is open or in
+  the 2 s after you close it.
+- **The pause menu remembers.** For a minute after any spook of 4+ points, opening the pause menu shows the same
+  glitched "Paused" title. The game still pauses normally.
+- Settings: F7 > Debug [SPOILERS] > Heat and consequences > Glitched pause menu. Tests: F7 > Debug > Tests > No price.
+- Also includes everything in 1.9.62, 1.9.61 and 1.9.59 below (this is the first release with them).
+
+## 1.9.62
+- **Spooks stay out of dreams.** When the player starts dreaming, any scare that is running stops and cleans up
+  (sounds, lights, power, bodies), and Spook Points paid in the last minute for it come back. Nothing from Haunt
+  happens inside a dream.
+- **Scares sent during a dream wait.** They show under Waiting scares, cost nothing until they play, and play a few
+  seconds after the player is back from the dream (this works even with "Scares wait while asleep/paused" off).
+  Random mode waits too instead of skipping its turn.
+- Settings (F7 > Haunt settings): Keep scares out of dreams (on), Quiet after a dream (6 s).
+- Test: F7 > Debug > Tests > No price > "start a dream now".
+
+## 1.9.61
+- **Missions are worth doing now.** The scare that does a mission is **free** (up to 4 points; a bigger scare gets
+  4 off), and missions pay **2, 3 or 5** points instead of 1, 2 or 3. The DM, /haunt-status and the Player board say so.
+- **Big scares are half price.** Every scare above 4 points costs half, rounded up (5 and 6 cost 3, 8 costs 4, 10
+  costs 5). Order: half price first, then the night shift discount, then the heat (calm 75 %, very scared 150 %), then a
+  mission's free part. The daily free scare still covers scares whose normal price is 4 or less. Pots for the 13-20
+  point events keep their price.
+- **Points come faster when the player isn't playing.** 3x as fast while the game is paused or in the main menu, 4x for
+  the time the game was closed (counted when it starts again). Before this, points came at the same speed all the time
+  (the old 2x while paused was removed in 1.9.36).
+- Settings (Spook Points page): Scares above this price are cheaper, Scares above that: off %, Points come faster while
+  paused / main menu (x), Points come faster while the game is closed (x).
+- **Prices follow the player's heat.** Calm player: scares cost **75 %** (a 4 costs 3). Very scared player (heat 60+):
+  **150 %** (a 4 costs 6). In between: normal. Lots of friends at once push the heat up, so the group slows down on its
+  own without anyone earning less. The board and price lists show the price right now. Pots pay the normal price.
+  Settings: Spook Points page (Prices follow the heat, Price when calm %, Price when very scared %).
+- Fixed: mission and streak points were lost when your wallet was full. They now go past the wallet size (at most
+  double), and regen waits until you spend below the size again.
+- Fixed: the "asleep" mission paid when the scare was queued, even if it never played. It now pays when the scare
+  plays (on wake-up).
+- Fixed: the teamwork bonus also fired on the free scare of the day.
+- Fixed: a mission scare no longer uses up your free scare of the day.
+
+## 1.9.59
+- **Player board: the player info box no longer jumps back to the top.** It refreshes every second; before, each
+  refresh scrolled it up so you couldn't read the lower lines. Now it keeps where you scrolled to (and any text you
+  selected).
+- **Bigger player info box.** While the Player board is open the window grows taller (up to 260 px, less on small
+  screens) and all the extra room goes to the player list and info box, so everything usually fits without
+  scrolling. Back returns the window to its normal size.
+
 ## 1.9.58
 - **Same as the 1.9.57 you may already have, plus the HauntBot fixes that came after it.** 1.9.57 was changed after it
   was released without a new number, so two different "1.9.57" apps were going around. 1.9.58 is the real latest one;

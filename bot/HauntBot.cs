@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.58";
+    internal const string Version = "1.9.63";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -271,7 +271,9 @@ static class HauntBot
                 // a mission already up at HauntBot's first look was sent before (or is old); one posted later is new
                 if (first || cur == "") continue;
                 long till; long.TryParse(f[1], out till);
-                string text = "\U0001F3AF **Mission for " + Me + "**: scare them while they " + f[4] + ". Pays **+" + f[2] + "** Spook Points to the first friend whose scare lands then. Ends <t:" + till + ":R>. Any scare counts (/spook1 to /spook10, the panel).";
+                string mfree = m.ContainsKey("mission_free") ? m["mission_free"] : "0";   // 1.9.61: the mission scare is free up to this
+                string text = "\U0001F3AF **Mission for " + Me + "**: scare them while they " + f[4] + ". The first friend whose scare lands then gets **+" + f[2] + "** Spook Points" +
+                    (mfree != "0" ? ", and that scare is **free up to " + mfree + " points** (a bigger one gets " + mfree + " off)" : "") + ". Ends <t:" + till + ":R>. Any scare counts (/spook1 to /spook10, the panel).";
                 if (!Linked()) { DmHint(); continue; }
                 foreach (var u in KvFile(NotifyFile, null, null).Keys)
                 {
@@ -942,7 +944,7 @@ static class HauntBot
         sb.Append("botv=" + Version + "\ncosts=" + CostDiff() + "\n");   // 1.9.53 this game's prices for the other players' apps
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("day_discord:board-") || kv.Key.StartsWith("streak_discord:board-") ||
                                          kv.Key.StartsWith("pool_u") || kv.Key.StartsWith("day_u") || kv.Key.StartsWith("streak_u") ||
-                                         kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "lurker" || kv.Key == "pooled" || kv.Key == "screen" || kv.Key == "armed_fnaf" || kv.Key == "nightshift" || kv.Key == "noise" ||
+                                         kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "mission_free" || kv.Key == "heat_price" || kv.Key == "lurker" || kv.Key == "pooled" || kv.Key == "screen" || kv.Key == "armed_fnaf" || kv.Key == "nightshift" || kv.Key == "noise" ||
                                          kv.Key == "bonus" || kv.Key == "today" || kv.Key == "daily_free" || kv.Key == "heat" || kv.Key == "heat_on" || kv.Key == "heat_band" || kv.Key == "caught_on" || kv.Key == "caught_last" ||
                                          kv.Key == "where_on" || kv.Key == "gtime" || kv.Key == "where" || kv.Key == "doing" || kv.Key == "weather")) sb.Append(kv.Key + "=" + kv.Value + "\n");   // 1.9.56 where/doing
         lock (queue) { int wi = 0; foreach (var w in queue) sb.Append("wait_" + (++wi) + "=" + w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name.Replace("\n", " ") + "\n"); }
@@ -2593,7 +2595,8 @@ static class HauntBot
         {
             var f = m["mission"].Split(new[] { '|' }, 5);
             long till; long.TryParse(f.Length > 1 ? f[1] : "0", out till);
-            if (f.Length == 5 && till > now) sb.Append("\nMission: scare them while they " + f[4] + " (+" + f[2] + ", " + Span((int)(till - now)) + " left).");
+            string mfree = m.ContainsKey("mission_free") ? m["mission_free"] : "0";   // 1.9.61
+            if (f.Length == 5 && till > now) sb.Append("\nMission: scare them while they " + f[4] + ". " + (mfree != "0" ? "Your scare is free (up to " + mfree + " points) and you get +" + f[2] : "You get +" + f[2]) + ". " + Span((int)(till - now)) + " left.");
         }
         if (m.ContainsKey("lurker"))
         {
@@ -2699,7 +2702,10 @@ static class HauntBot
         if (!m.ContainsKey("heat") || (m.ContainsKey("heat_on") && m["heat_on"] == "0")) return "";
         string b = m.ContainsKey("heat_band") ? m["heat_band"] : "?";
         string what = b == "hot" ? "scares hit hardest now (closer, longer, sometimes a second piece)" : b == "uneasy" ? "scares come closer and last longer" : "scares play normally";
-        return " Heat " + m["heat"] + "/100 (" + b + "): " + what + ". It cools down while nobody scares.";
+        string pr = "";   // 1.9.61: prices follow the heat
+        string hp;
+        if (m.TryGetValue("heat_price", out hp) && hp != "100") pr = " Prices now " + hp + "% (" + (b == "hot" ? "the player is very scared, scares cost more" : "the player is calm, scares are cheaper") + ").";
+        return " Heat " + m["heat"] + "/100 (" + b + "): " + what + ". It cools down while nobody scares." + pr;
     }
 
     // 1.9.29: tease themes armed now (teased in the last few minutes): their payoff is cheaper. Hidden from the player.
@@ -3158,9 +3164,11 @@ static class HauntHelp
                 a("Every scare costs **Spook Points**. You have your own wallet. It is the same for every player you haunt, and it keeps its points when the game restarts.");
                 a("");
                 a("\u2022 Wallet size: **" + N(D("budget_max", 10)) + " points**.");
-                a("\u2022 You get **1 point every " + Secs(D("budget_refill", 600)) + "**, also while nobody plays.");
+                a("\u2022 You get **1 point every " + Secs(D("budget_refill", 600)) + "**, also while nobody plays: **" + N(D("pause_x", 3)) + "x** as fast while the player's game is paused or in the main menu, **" + N(D("closed_x", 4)) + "x** while their game is closed.");
                 a("\u2022 Your wallet stops filling when it is full, so spend now and then instead of saving forever.");
                 a("\u2022 Prices: small scares cost 1-2, medium 3-5, big ones 6 or more. Every list shows the price.");
+                if (On("heat_on") && On("price_heat")) a("\u2022 Prices follow the player's heat: calm player **" + N(D("price_calm", 75)) + "%** of the price, very scared player **" + N(D("price_hot", 150)) + "%**. /haunt-status shows the heat.");
+                if (D("price_big_off", 50) > 0) a("\u2022 **Big scares are cheaper**: every scare above " + N(D("price_big_from", 4)) + " points costs " + N(D("price_big_off", 50)) + "% less (the price lists already show the lower price).");
                 a("\u2022 You only pay when the scare really happened. Refused or missed = no points used.");
                 if (On("sleep_refill")) a("\u2022 When the player sleeps through the night in the game, every friend who scared them that session gets half of their missing points back.");
                 a("\u2022 Check your points any time: /haunt-status.");
@@ -3208,7 +3216,7 @@ static class HauntHelp
                 if (On("daily_free")) { a("\u2022 **Daily free scare**: your first scare each real day costs nothing (scares up to " + N(D("daily_free_max", 4)) + " points)."); any = true; }
                 if (On("streak_on")) { a("\u2022 **Streak**: +" + N(D("streak_pts", 3)) + " points on every 3rd day in a row that you haunt."); any = true; }
                 if (On("pair_on")) { a("\u2022 **Pair bonus**: you and another friend both land a paid scare within " + Secs(D("pair_s", 30)) + ": +" + N(D("pair_pts", 1)) + " point each."); any = true; }
-                if (On("mission_on")) { a("\u2022 **Missions**: now and then HauntBot sets a mission, like \"scare them while they sit at the computer\". The first friend whose scare lands while the player is doing that gets extra points. /haunt-status shows the mission and its time left; with /haunt-notify on you also get a DM."); any = true; }
+                if (On("mission_on")) { a("\u2022 **Missions**: now and then HauntBot sets a mission, like \"scare them while they sit at the computer\". The first friend whose scare lands while the player is doing that gets extra points, and that scare is free (up to " + N(D("mission_free", 4)) + " points; a bigger one gets that much off). /haunt-status shows the mission and its time left; with /haunt-notify on you also get a DM."); any = true; }
                 if (!any) a("All bonuses are off right now.");
                 a("");
                 a("/haunt-status shows your bonuses, streak and the current mission.");
@@ -3714,6 +3722,33 @@ class HauntForm : Form
     readonly List<string> boardIds = new List<string>();
     List<KeyValuePair<int, List<string[]>>> boardTiers;
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    // 1.9.59 (user 2026-12-07): the player info box was too short and jumped back to the top on every 1 s refresh.
+    // While the board is shown the window grows by up to BoardTall px (less on small screens), all of it going to the
+    // info box, and a changed text keeps the scroll position (and any selection) instead of jumping to the top.
+    const int BoardTall = 260, BaseH = 720;
+    int boardExtra;
+    void BoardSize(bool on)
+    {
+        int h = BaseH + (on ? boardExtra : 0);
+        if (ClientSize.Height == h) return;
+        ClientSize = new Size(ClientSize.Width, h);
+        foreach (var p in new[] { board, pick, help }) if (p != null) p.Height = h;
+        var wa = Screen.FromControl(this).WorkingArea;
+        if (Bottom > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - Height);
+    }
+    static void SetTextKeepScroll(TextBox t, string text)
+    {
+        int first = (int)SendMessage(t.Handle, 0xCE, IntPtr.Zero, IntPtr.Zero);   // EM_GETFIRSTVISIBLELINE
+        int ss = t.SelectionStart, sl = t.SelectionLength;
+        SendMessage(t.Handle, 0x0B, IntPtr.Zero, IntPtr.Zero);                     // WM_SETREDRAW off: no flicker
+        t.Text = text;
+        if (sl > 0 && ss + sl <= text.Length) t.Select(ss, sl);
+        int now = (int)SendMessage(t.Handle, 0xCE, IntPtr.Zero, IntPtr.Zero);
+        if (first != now) SendMessage(t.Handle, 0xB6, IntPtr.Zero, (IntPtr)(first - now));   // EM_LINESCROLL
+        SendMessage(t.Handle, 0x0B, (IntPtr)1, IntPtr.Zero);
+        t.Invalidate();
+    }
     CheckBox boardMe;
     System.Windows.Forms.Timer boardTimer;
     readonly List<string> boardNames = new List<string>();
@@ -3757,6 +3792,7 @@ class HauntForm : Form
         if (board == null) BuildBoard();
         board.Visible = on;
         if (!on && pick != null) pick.Visible = false;
+        BoardSize(on);
         if (on) { board.BringToFront(); BoardTiersLoad(); BoardRefresh(); boardTimer.Start(); } else if (boardWaits.Count == 0) boardTimer.Stop();   // waiting scares keep ticking
     }
 
@@ -3843,6 +3879,11 @@ class HauntForm : Form
         boardLog = new TextBox { Left = 16, Top = 556, Width = 768, Height = 154, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Color.FromArgb(6, 4, 10), ForeColor = Ecto, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 9) };
         board.Controls.Add(boardLog);
         HauntBot.BoardResult += t => Ui(() => BoardLog(t));
+        // 1.9.59: the extra height goes to the player list and info box; everything below them moves down
+        boardExtra = Math.Max(0, Math.Min(BoardTall, Screen.FromControl(this).WorkingArea.Height - (Height - ClientSize.Height) - BaseH));
+        foreach (Control c in board.Controls) if (c.Top > boardInfo.Bottom) c.Top += boardExtra;
+        boardInfo.Height += boardExtra; boardList.Height += boardExtra;
+        HauntBot.Log("Player board: info box " + boardInfo.Height + " px high (window +" + boardExtra + " px, screen allows up to +" + BoardTall + ").");
         boardTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         boardTimer.Tick += (s, e) => { BoardRefresh(); BoardWaitsTick(); if (!board.Visible && boardWaits.Count == 0) boardTimer.Stop(); };
     }
@@ -4025,7 +4066,7 @@ class HauntForm : Form
             text = r == null || r.Name.Equals(HauntBot.Me, StringComparison.OrdinalIgnoreCase) || r.Name.Equals(HauntBot.PlayerName, StringComparison.OrdinalIgnoreCase) ? HauntBot.StatusText() : RemoteText(r);
         }
         text = text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
-        if (boardInfo.Text != text) boardInfo.Text = text;
+        if (boardInfo.Text != text) SetTextKeepScroll(boardInfo, text);
     }
 
     static string RemoteText(HauntBot.Remote r)

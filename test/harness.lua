@@ -117,7 +117,7 @@ function W.status() local f = io.open(W.base .. "haunt_status.txt", "r"); local 
 -- load main
 os.remove(W.base .. "haunt.log"); os.remove(W.base .. "haunt_settings.txt"); os.remove(W.base .. "haunt_inbox.txt")
 local src = assert(io.open(SCRIPTS .. "/main.lua")):read("a")
-src = src:gsub('\nmath%.randomseed%(os%.time%(%)%)\n', '\n_G.__FM = FM; _G.__EFFECTS = EFFECTS; _G.__TESTS = TESTS; _G.__SND = SND; _G.__FXF = FXF\nmath.randomseed(os.time())\n', 1)
+src = src:gsub('\nmath%.randomseed%(os%.time%(%)%)\n', '\n_G.__FM = FM; _G.__EFFECTS = EFFECTS; _G.__TESTS = TESTS; _G.__SND = SND; _G.__FXF = FXF; _G.__BON = BON; _G.__POOLS = POOLS\nmath.randomseed(os.time())\n', 1)
 local chunk = assert(load(src, "@" .. SCRIPTS .. "/main.lua"))
 local ok, e = pcall(chunk)
 if not ok then real_print("MAIN LOAD ERROR: " .. tostring(e)); os.exit(2) end

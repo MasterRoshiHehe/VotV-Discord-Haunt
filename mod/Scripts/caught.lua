@@ -38,6 +38,8 @@ local function rnd(a, b) return a + math.random() * (b - a) end
 local function hd(a, b) local dx, dy = a.X - b.X, a.Y - b.Y; return math.sqrt(dx * dx + dy * dy) end
 local function on() return S.caught_on ~= 0 end
 function M.enabled() return on() end
+-- 1.9.63: nobody is caught while the pause menu is open or just closed (paused.lua; during hunts Esc doesn't pause)
+local function grace() return HAUNT_PAUSE_GRACE ~= nil and HAUNT_PAUSE_GRACE() end
 
 -- clear line from the hunter's eyes to the player's eyes?
 local function sees(eye, cam) return not H.trace(eye, cam) end
@@ -161,7 +163,7 @@ function M.hunt_start(T, fixed, done)
             done("safe", string.format("the player hid behind a wall or closed door for %.0f s", h.hidden))
             return
         end
-        if h.seen and (d <= S.caught_dist * 100 or h.run >= 3) then
+        if h.seen and (d <= S.caught_dist * 100 or h.run >= 3) and not grace() then
             h.over = true
             done("caught", h.run >= 3 and string.format("the player ran in its sight %.1f m away", d / 100)
                 or string.format("it reached the player in the open (%.1f m, clear line)", d / 100))
@@ -181,6 +183,7 @@ function M.hunt_end()
     h.over = true
     local cam = H.camera()
     if not cam then return nil end
+    if grace() then return "safe", "the pause menu was open at the reveal (nobody is caught in the menu)" end
     local eye = { X = h.at.X, Y = h.at.Y, Z = h.at.Z + EYE }
     local d = hd(eye, cam)
     if sees(eye, cam) then return "caught", string.format("when the HUNT ended it had a clear line to the player (%.1f m)", d / 100) end
@@ -196,6 +199,7 @@ function M.chase_tick(a, d)
     CH.acc = CH.acc + 0.1
     if CH.acc < 0.5 then return nil end
     CH.acc = 0
+    if grace() then CH.run = 0; return nil end   -- 1.9.63
     local cam = H.camera()
     if not cam then return nil end
     local l = H.loc(a)
@@ -209,6 +213,7 @@ function M.chase_tick(a, d)
 end
 -- the chase's own catch distance (2.3 m) only counts with a clear line; through a wall it keeps looking
 function M.chase_can_catch(a)
+    if grace() then return false end   -- 1.9.63: it waits while the menu is open
     if not on() then return true end
     local cam = H.camera()
     if not cam then return true end

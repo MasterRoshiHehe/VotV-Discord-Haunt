@@ -12,11 +12,14 @@ M.DEFS = {
     { key = "sk_vol",    label = "Sikke voice volume",           kind = "num", def = 1,  min = 0.1, max = 4,  step = 0.1 },
     { key = "sk_max_s",  label = "Sikke voice longest line (s)", kind = "num", def = 15, min = 3,   max = 60, step = 1 },
     { key = "sk_shock_vol", label = "Sikke SHOCK volume",        kind = "num", def = 4, min = 0.5, max = 4, step = 0.1 },
+    { key = "sk_shock_gap", label = "Sikke: silence between 'Get a' and SHOCK (s)", kind = "num", def = 0.05, min = 0, max = 1, step = 0.05 },
     { key = "sk_dont_s", label = "Sikke 'don't' waits for a pickup (s)", kind = "num", def = 90, min = 10, max = 300, step = 10 },
     { key = "sk_pk_back", label = "Sikke peek: body behind the door wall (cm)", kind = "num", def = 25, min = 0, max = 100, step = 5 },
     { key = "sk_pk_edge", label = "Sikke peek: body past the door edge (cm)", kind = "num", def = 30, min = -60, max = 120, step = 5 },
     { key = "sk_pk_yaw", label = "Sikke peek: turn (deg, 0 = back to the wall)", kind = "num", def = 0, min = -180, max = 180, step = 15 },
-    { key = "sk_window_s", label = "Sikke window: stays up to (s)", kind = "num", def = 60, min = 10, max = 300, step = 10 },
+    { key = "sk_window_s", label = "Sikke window: stays up to (s) while not looked at", kind = "num", def = 120, min = 10, max = 300, step = 10 },
+    { key = "sk_window_look", label = "Sikke window: gone after being looked at for (s)", kind = "num", def = 0.4, min = 0.1, max = 3, step = 0.1 },
+    { key = "sk_poof", label = "Sikke vanishes in the shadow man's smoke", kind = "tog", def = 1 },
     { key = "sk_layers", label = "Sikke: game scare sounds under his (0 = off)", kind = "num", def = 1, min = 0, max = 1, step = 1 },
     { key = "sk_win_gap", label = "Sikke window: face out from the glass (cm)", kind = "num", def = 20, min = 5, max = 150, step = 5 },
     { key = "sk_win_arm", label = "Sikke window: arms/body clear of the wall (cm)", kind = "num", def = 45, min = 0, max = 120, step = 5 },
@@ -36,7 +39,7 @@ M.DEFS = {
     { key = "sk_cr_end", label = "Sikke closer: SHOCK when looked at within (m)", kind = "num", def = 1.2, min = 0.6, max = 3, step = 0.1 },
     { key = "sk_cr_max_s", label = "Sikke closer: gives up after (s)", kind = "num", def = 120, min = 30, max = 300, step = 10 },
     { key = "sk_scr_m", label = "Sikke at a screen: behind the player (m)", kind = "num", def = 1.0, min = 0.5, max = 3, step = 0.1 },
-    { key = "sk_scr_blink", label = "Sikke at a screen: seen for (s) after leaving", kind = "num", def = 0.25, min = 0.05, max = 2, step = 0.05 },
+    { key = "sk_scr_blink", label = "Sikke at a screen: stays (s) after the player sees him", kind = "num", def = 0.6, min = 0.3, max = 3, step = 0.1 },
     { key = "sk_hs_s", label = "Sikke hide and seek: time to find him (s)", kind = "num", def = 90, min = 30, max = 240, step = 10 },
     { key = "sk_hs_gap", label = "Sikke hide and seek: 'Heeere' every (s)", kind = "num", def = 20, min = 5, max = 60, step = 5 },
     { key = "sk_hs_no_m", label = "Sikke hide and seek: one 'No' when the player is within (m)", kind = "num", def = 10, min = 3, max = 20, step = 1 },
@@ -186,6 +189,27 @@ function M.say(name, at, vol, far)
     if not opened then finish(rec, "OpenFile refused " .. path); return false, "the game's media player refused " .. path end
     log(string.format("'%s' opened %s, volume %.2f, %s attenuation, synth start %s", name, path:match("[^\\/]+$"), v, far and "far" or "near", tostring(okst)))
     return true, string.format("Sikke says '%s'", name)
+end
+-- 1.9.60 (friend's log 2026-12-08: SHOCK talked over "Get a"): "Get a" took 0.67 s to start there (the charge body
+-- was built in the same frame), but SHOCK was timed from the moment "Get a" was ASKED for. Now SHOCK waits for the
+-- real start of "Get a": its words end at start + length - 0.8 s tail; a line needs ~0.3 s to open + 0.15 s lead.
+local SAY_LAG = 0.45
+local function find_vo(tag) for i = #VO, 1, -1 do local v = VO[i]; if v.tag == tag and not v.done then return v end end end
+local function words_end(rec)
+    if not (rec and rec.started and rec.t_play) then return nil end
+    return rec.t_play + math.max(0.3, ((rec.dur and rec.dur > 0) and rec.dur or 1.8) - 0.8)
+end
+-- fn(why) so the next line's first word comes S.sk_shock_gap s after rec's last word
+local function after_words(rec, fn)
+    local t0 = os.clock()
+    local function chk()
+        local we = words_end(rec)
+        if we then
+            if os.clock() >= we - SAY_LAG + S.sk_shock_gap then fn("after 'Get a' was heard"); return end
+        elseif not rec or rec.done or os.clock() - t0 > 2.5 then fn("'Get a' never started"); return end
+        H.after(0.02, chk)
+    end
+    chk()
 end
 
 
@@ -487,6 +511,40 @@ local function light_at(p, on, inten, radius, col)
     return a
 end
 local function light_set(a, on) if H.valid(a) then pcall(function() a.PointLightComponent:SetVisibility(on, false) end) end end
+-- user 2026-12-08: every non-attack vanish = the game's shadow-man poof. npc_insanity_genericFigure.dissolve():
+-- eff_dissolveDustSmoke particles on 11 body parts (arms, forearms, thighs, calves...) + TL_dissolve fading its
+-- material (CustomPrimitiveData 0) + gamemode.obj_tickerInsanity.scare() when seen. Sikke's body uses the printer
+-- material (no dissolve parameter), so the fade can't be copied: same smoke on the same body parts, the game's scare
+-- pulse if the player sees it, body gone 0.15 s into the smoke. at = burst centre for a face-only spot (window).
+local DUST = "/Game/particles/eff_dissolveDustSmoke.eff_dissolveDustSmoke"
+local function body_poof(b, why, at, was_seen)
+    if not b or b.dead then return end
+    if S.sk_poof == 0 then body_kill(b, why); return end
+    local okl, l = pcall(function() return H.loc(b.a) end)
+    if okl and l then
+        local yaw = 0
+        pcall(function() yaw = b.a:K2_GetActorRotation().Yaw end)
+        local rx, ry = -math.sin(math.rad(yaw)), math.cos(math.rad(yaw))
+        local pts = at and { { 0, 0 }, { -18, 10 }, { 18, 10 }, { -12, -15 }, { 12, -15 }, { 0, 25 } }
+            or { { 0, 160 }, { 0, 130 }, { -25, 125 }, { 25, 125 }, { -32, 100 }, { 32, 100 }, { 0, 100 }, { -12, 70 }, { 12, 70 }, { -12, 30 }, { 12, 30 } }
+        local base = at or l
+        local fx = H.asset(DUST)
+        for _, q in ipairs(pts) do
+            local p = at and { X = base.X + rx * q[1], Y = base.Y + ry * q[1], Z = base.Z + q[2] }
+                or { X = base.X + rx * q[1], Y = base.Y + ry * q[1], Z = base.Z + q[2] }
+            pcall(function() H.gps():SpawnEmitterAtLocation(H.player(), fx, p, { Pitch = 0, Yaw = 0, Roll = 0 }, { X = 1, Y = 1, Z = 1 }, true, 0, true) end)
+        end
+        local head = at or { X = l.X, Y = l.Y, Z = l.Z + 150 }
+        -- the scare sound only when seen, and not twice: skipped if a pulse just played (spotted -> gone)
+        if (was_seen or seen(head, 60)) and os.clock() - hallu_t > 1.5 then
+            hallu_t = os.clock()
+            local ls = FindFirstOf("ticker_lightsanity_C")
+            local ok = S.sk_hallu ~= 0 and H.valid(ls) and pcall(function() ls:scare(0) end)
+            if not ok then sting_at(head, 0.8) end
+        end
+    end
+    H.after(0.15, function() body_kill(b, tostring(why) .. ", shadow poof") end)
+end
 local function light_kill(a)
     if H.valid(a) then pcall(function() a:K2_DestroyActor() end) end
     for i, x in ipairs(OUR_LIGHTS) do if x == a then table.remove(OUR_LIGHTS, i); break end end
@@ -575,27 +633,42 @@ local function peek_run(fixed, hold)
     if not c then return false, "no camera" end
     local feet = H.feet_z()
     local best, bscore, bdoor = nil, 1e9, nil
+    -- 1.9.62 (friend's game: "no plain door 3-20 m away that the player can see"): looser. Any working door 3-25 m
+    -- away in the front half of the view with a line to it (a hit within 2 m of it counts); open doors first, then
+    -- the nearest; a closed door is opened only when it is a plain one (no keycard/trigger). The refusal says why.
     local cands = {}
+    local n_all, n_rng, n_front, n_seen, n_lock = 0, 0, 0, 0, 0
     for _, d in ipairs(FindAllOf("door_C") or {}) do
-        local okp, plain = pcall(function() return d.active and not d.isMoving and not d.jammed and not d.superClosed
-            and not H.valid(d.trigger_opened) and not H.valid(d.trigger_closed) and d.passlocks:GetArrayNum() == 0 end)
-        if H.valid(d) and okp and plain then
+        local okw, works = pcall(function() return d.active and not d.jammed and not d.superClosed end)
+        if H.valid(d) and okw and works then
             local ok, l = pcall(function() return H.loc(d) end)
             if ok then
+                n_all = n_all + 1
                 local dd = H.dist(c, l)
-                local off = aim_off({ X = l.X, Y = l.Y, Z = c.Z })
-                -- sikke 4 test: 6-15 m + a clean line to the door centre found no door 4 times (the trace stops on the
-                -- door or its frame); now 3-20 m and a hit within 1.5 m of the door counts
-                if dd >= 300 and dd <= 2000 and math.abs((floor_at(l) or l.Z) - feet) < 200 and off <= 75 and clear_to(c, { X = l.X, Y = l.Y, Z = feet + 150 }, 150) then
-                    -- user 2026-12-07: open doors first, nearest first
-                    local okO, opened = pcall(function() return d.isOpened end)
-                    local score = ((okO and opened) and 0 or 100000) + dd
-                    cands[#cands + 1] = { l = l, d = d, s = score, open = okO and opened }
+                local fz = floor_at(l) or l.Z
+                if dd >= 300 and dd <= 2500 and math.abs(fz - feet) < 200 then
+                    n_rng = n_rng + 1
+                    if aim_off({ X = l.X, Y = l.Y, Z = c.Z }) <= 100 then
+                        n_front = n_front + 1
+                        if clear_to(c, { X = l.X, Y = l.Y, Z = feet + 150 }, 200) or clear_to(c, { X = l.X, Y = l.Y, Z = feet + 100 }, 200) then
+                            n_seen = n_seen + 1
+                            local okO, opened = pcall(function() return d.isOpened end)
+                            opened = okO and opened
+                            local okp, plain = pcall(function() return not d.isMoving and not H.valid(d.trigger_opened) and not H.valid(d.trigger_closed) and d.passlocks:GetArrayNum() == 0 end)
+                            if opened or (okp and plain) then
+                                cands[#cands + 1] = { l = l, d = d, s = (opened and 0 or 100000) + dd, open = opened }
+                            else n_lock = n_lock + 1 end
+                        end
+                    end
                 end
             end
         end
     end
-    if #cands == 0 then return false, "no plain door 3-20 m away that the player can see" end
+    local where = H.indoors() and "in the base" or "outside"
+    if #cands == 0 then
+        return false, string.format("no door Sikke can peek from (player %s; %d working doors in the world, %d at 3-25 m on this floor, %d of those in front of the player, %d with a clear view, %d of those closed and locked)",
+            where, n_all, n_rng, n_front, n_seen, n_lock)
+    end
     table.sort(cands, function(x, y) return x.s < y.s end)
     -- user 2026-12-07 (screenshots): he stood in the opening, then on the PLAYER's side of a closed door facing it.
     -- Mixamo "Stand Back To Wall Peek To Left": on the far side, back flat against the door's wall, beside the
@@ -634,14 +707,14 @@ local function peek_run(fixed, hold)
         return sp, away, half, d2 - d1
     end
     local spot, away, half, thick, why0
-    for k = 1, math.min(#cands, 6) do
+    for k = 1, math.min(#cands, 10) do
         local cd = cands[k]
         spot, away, half, thick = wall_spot(cd.l, cd.d)
         if spot then best, bdoor = cd.l, cd.d; break end
         why0 = away
         log(string.format("peek: door %.1f m away skipped: %s", H.dist(c, cd.l) / 100, tostring(away)))
     end
-    if not spot then return false, "no door with a wall he can stand behind (" .. tostring(why0) .. ")" end
+    if not spot then return false, string.format("player %s: %d door(s) in view, none with a wall he can stand behind (%s)", where, #cands, tostring(why0)) end
     local okO, opened = pcall(function() return bdoor.isOpened end)
     if not (okO and opened) then pcall(function() bdoor:doorOpen(false) end) end
     local b, why = M.body_spawn(spot, away + S.sk_pk_yaw, { "peek" }, "peek")
@@ -652,7 +725,7 @@ local function peek_run(fixed, hold)
     log(string.format("peek: door at %.0f %.0f, %.1f m away (%s), opening half width %.0f cm, wall %.0f cm thick; back %.0f cm off its far face, %.0f cm past the edge, facing away %+.0f deg%s",
         best.X, best.Y, H.dist(c, best) / 100, (okO and opened) and "was open" or "opened it", half, thick, S.sk_pk_back, S.sk_pk_edge, S.sk_pk_yaw, hold and " (HOLD test: loops 60 s)" or ""))
     if hold then M.body_play(b, "peek", true)
-    else M.body_play(b, "peek", false, function() H.after(1, function() if PK.gen == gen then body_kill(b, "peek over") end end) end) end
+    else M.body_play(b, "peek", false, function() H.after(1, function() if PK.gen == gen then body_poof(b, "peek over") end end) end) end
     H.after(0.8, function() if not b.dead then M.say("what", { X = spot.X, Y = spot.Y, Z = spot.Z + 160 }, 1, false) end end)
     -- his head leans out past the door edge (on his left)
     local head = H.around({ X = spot.X, Y = spot.Y, Z = spot.Z + 150 }, away - 90, math.max(0, S.sk_pk_edge) + 15, 0)
@@ -664,8 +737,8 @@ local function peek_run(fixed, hold)
             local cc = cam_rot(); if cc and H.dist(cc, { X = spot.X, Y = spot.Y, Z = cc.Z }) < 150 then body_kill(b, "hold test: player walked up"); return end
             H.after(0.1, watch); return
         end
-        if looked >= 0.3 then sting_at(head, 0.7); hallu("peek spotted"); body_kill(b, "looked at: pulled back"); return end
-        if os.clock() - t0 > 8 then body_kill(b, "time"); return end
+        if looked >= 0.3 then body_poof(b, "looked at"); return end
+        if os.clock() - t0 > 8 then body_poof(b, "time"); return end
         H.after(0.1, watch)
     end
     watch()
@@ -822,10 +895,18 @@ local function window_run(fixed)
     -- a faint cold light above his face, just enough to make him out at night
     local lt = light_at({ X = fc.X + x.nx * 60, Y = fc.Y + x.ny * 60, Z = fc.Z + (upside and -60 or 60) }, true, S.sk_window_light, 350, { R = 0.7, G = 0.8, B = 1, A = 1 })
     local noticed = false
-    local function gone(why) light_kill(lt); body_kill(b, why) end
+    local function gone(why, saw) light_kill(lt); body_poof(b, why, head, saw) end
+    -- the window glass can stop the trace a few cm in front of his face: a hit within 90 cm of it counts as seen
+    local function seen_win() local cc = cam_rot(); return cc ~= nil and aim_off(head) <= 25 and clear_to(cc, head, 90) end
+    local looked = 0
     local function watch()
         if WN.gen ~= gen or b.dead then light_kill(lt); return end
-        if not noticed and seen(head, 25) then noticed = true; sting_at(head, 0.8); hallu("window spotted"); log("window: the player has him in view") end
+        -- user 2026-12-08: unseen he stays (up to sk_window_s); looked at for sk_window_look s = spooky sound + poof
+        if seen_win() then
+            looked = looked + 0.1
+            if not noticed then noticed = true; log("window: the player has him in view") end
+            if looked >= S.sk_window_look then gone("looked at", true); return end
+        else looked = 0 end
         local cc = cam_rot()
         if cc and flashlight_on() and seen(head, 12) and H.dist(cc, head) < 2000 then
             say_any(pool(NO), head, 1.2, false)
@@ -851,6 +932,7 @@ local function knock_down()
     local p = H.player()
     if not p then return false, "no player" end
     local ok, why = pcall(function()
+        if HAUNT_PAUSE_GRACE and HAUNT_PAUSE_GRACE() then return "the pause menu is open" end   -- 1.9.63
         if p.isRagdoll then return "already lying down" end
         if not p.canRagdoll then return "the game does not allow falling over now" end
         if H.valid(p.sittingOn) or H.valid(p.atv) then return "sitting or in a vehicle" end
@@ -984,13 +1066,13 @@ local function shock_run(fixed)
             if flashlight_on() and d < 2000 and seen(head, 12) then
                 say_any(pool(NO_DONT), head, 1.2, false)
                 flash_kill(rnd(10, 20))
-                if BG.b then body_kill(BG.b, "flashlight found him") ; BG.b = nil end
+                if BG.b then body_poof(BG.b, "flashlight found him") ; BG.b = nil end
                 log("SHOCK: flashlight on him -> 'no don't do it', flashlight dies")
                 H.after(2 * k(), function() M._stage_lamp(gen) end)
                 return
             end
             if os.clock() - t0 > 40 * k() then
-                if BG.b then body_kill(BG.b, "moved on"); BG.b = nil end
+                if BG.b then body_poof(BG.b, "moved on"); BG.b = nil end
                 M._stage_lamp(gen)
                 return
             end
@@ -1126,7 +1208,7 @@ local function shock_run(fixed)
                     local f = floor_at(l2) or feet
                     local spot = H.around({ X = l2.X, Y = l2.Y, Z = f }, face(l2, cc), 60, 0)
                     local b = M.body_spawn(spot, face(spot, cc), { "idle" }, "flicker reveal", 1)
-                    if b then M.body_play(b, "idle", false); H.after(on, function() body_kill(b, "flicker over") end) end
+                    if b then M.body_play(b, "idle", false); H.after(on, function() body_poof(b, "flicker over") end) end
                     sting_at({ X = spot.X, Y = spot.Y, Z = spot.Z + 150 }, 1.3)
                     hallu("flicker reveal")
                     log("SHOCK: Sikke stands in the flicker")
@@ -1190,8 +1272,8 @@ local function shock_run(fixed)
             log(string.format("SHOCK: no lamp 3-10 m in view, he appears %.1f m ahead in the dark", H.dist(c, spot) / 100))
         end
         M.say("get_a", { X = spot.X, Y = spot.Y, Z = spot.Z + 150 }, 1.2, false)
-        -- user 2026-12-07: SHOCK right after "Get a". Both files have 0.15 s lead + 0.8 s tail and the same open
-        -- delay, so opening SHOCK len(get_a) - 0.95 s after "Get a" makes its first word follow the last one.
+        local ga = find_vo("get_a")
+        -- user 2026-12-07: SHOCK right after "Get a" (1.9.60: timed from the real start of "Get a", see after_words)
         BG.shock_rec = nil
         local function fire_shock(why)
             if BG.shock_rec or not big_alive(gen) then return end
@@ -1203,7 +1285,7 @@ local function shock_run(fixed)
             layer(JUMP, c1, 1.6)
             log("SHOCK: 'SHOCK' (" .. why .. ")")
         end
-        H.after(math.max(0.3, (M.len("get_a") or 1.8) - 0.95), function() fire_shock("right after 'Get a'") end)
+        after_words(ga, fire_shock)
         -- user 2026-12-07: he stands while "Get a" plays, then sprints in fast, and his face stays glued in front
         -- of the player's view (screaming) until SHOCK has played out; no vanishing on arrival
         local b = M.body_spawn(spot, face(spot, c), { "idle", "run", "scream" }, "charge")
@@ -1226,7 +1308,6 @@ local function shock_run(fixed)
             -- face ~40 cm in front of the camera at eye height (model eyes ~165 cm above his feet)
             local t0 = os.clock()
             M.body_play(b, "scream", false)
-            fire_shock("face arrived first")
             log("SHOCK: he is in the player's face")
             local function step()
                 if b.dead or not big_alive(gen) then return end
@@ -1246,7 +1327,7 @@ local function shock_run(fixed)
                 local rec = BG.shock_rec
                 local now = os.clock()
                 local heard = rec and rec.started and rec.t_play and now >= rec.t_play + math.max(0.3, (M.len("shock") or 1.5) - 0.8) + 0.15
-                if heard or (rec and rec.done) or now - t0 > 4 then
+                if heard or (rec and rec.done) or now - t0 > 6 then
                     big_cleanup("done")
                     H.big_end("done (power stays off until the player switches it back on)")
                     return
@@ -1255,7 +1336,7 @@ local function shock_run(fixed)
             end
             step()
         end
-        H.after(wait, function()
+        local function sprint()
             if not big_alive(gen) or b.dead then return end
             BG.charging = true
             M.body_play(b, "run", true, nil, S.sk_run_x)   -- user 2026-12-07: he must SPRINT (zombie run sped up)
@@ -1295,7 +1376,16 @@ local function shock_run(fixed)
                 H.after(0.02, run)
             end
             run()
-        end)
+        end
+        -- 1.9.60: he stands while "Get a" plays and starts the sprint so he arrives as SHOCK's first word comes
+        local tg = os.clock()
+        local function gate()
+            if not big_alive(gen) or b.dead then return end
+            local we = words_end(ga)
+            if (we and os.clock() >= we + S.sk_shock_gap - S.sk_charge_s) or not ga or ga.done or os.clock() - tg > 3 then sprint(); return end
+            H.after(0.02, gate)
+        end
+        H.after(wait, gate)
     end
     H.after(rnd(2, 10) * k(), stage_what)
     return true, "Sikke's SHOCK: power cut, the rest follows (" .. tostring(msg) .. ")"
@@ -1357,11 +1447,11 @@ local function behind_run(fixed)
             hallu("behind you: turned around")
             M.say("heeere", bh_head(p), 1.3, false)
             log("behind: player turned around and saw him")
-            H.after(1.0, function() if BH.gen == gen then body_kill(b, "seen: Heeere, gone") end end)
+            H.after(1.0, function() if BH.gen == gen then body_poof(b, "seen: Heeere, gone") end end)
             return
         end
-        if c and H.dist(c, bh_head(p)) < 100 then body_kill(b, "player within 1 m"); return end
-        if os.clock() - t0 > (fixed and 30 or 45) then body_kill(b, "never turned around"); return end
+        if c and H.dist(c, bh_head(p)) < 100 then body_poof(b, "player within 1 m"); return end
+        if os.clock() - t0 > (fixed and 30 or 45) then body_poof(b, "never turned around"); return end
         H.after(0.1, watch)
     end
     watch()
@@ -1413,7 +1503,7 @@ local function creep_run(fixed, start_m, first_line, tag)
             -- at sk_cr_end he stops and waits for the next look
         end
         if d < 60 then bh_shock(b, gen, "player walked into him"); return end
-        if os.clock() - t0 > (fixed and 90 or S.sk_cr_max_s) then body_kill(b, "time"); return end
+        if os.clock() - t0 > (fixed and 90 or S.sk_cr_max_s) then body_poof(b, "time"); return end
         H.after(0.1, watch)
     end
     watch()
@@ -1433,19 +1523,34 @@ local function screen_run(fixed)
     local gen, t0 = BH.gen, os.clock()
     M.body_play(b, "idle", true)
     log(string.format("screen: he stands %.1f m behind the player at the screen", S.sk_scr_m))
+    local said_hello, hello_at = false, rnd(4, 9)
     local function watch()
         if BH.gen ~= gen or b.dead then return end
         if not at_screen() then
-            -- one blink: visible for a moment as the player turns, then gone
-            H.after(0.15, function()
+            -- 1.9.62 (user: "he just didn't appear"): the old 0.25 s blink was gone before the player had turned
+            -- round. Now he stays until the player actually sees him (or 6 s): sting + blur pulse, gone 0.6 s later.
+            local tl = os.clock()
+            local function reveal()
                 if BH.gen ~= gen or b.dead then return end
-                if seen(bh_head(p), 45) then hallu("screen: left the screen") end
-                sting_at(bh_head(p), 0.8)
-                H.after(S.sk_scr_blink, function() if BH.gen == gen then body_kill(b, "player left the screen: one blink") end end)
-            end)
+                if seen(bh_head(p), 35) then
+                    sting_at(bh_head(p), 0.8); hallu("screen: turned round")
+                    log(string.format("screen: player saw him %.1f s after leaving the screen", os.clock() - tl))
+                    H.after(math.max(0.3, S.sk_scr_blink), function() if BH.gen == gen then body_poof(b, "seen after leaving the screen") end end)
+                    return
+                end
+                if os.clock() - tl > 6 then body_poof(b, "player left the screen but never turned round"); return end
+                H.after(0.05, reveal)
+            end
+            reveal()
             return
         end
-        if os.clock() - t0 > (fixed and 120 or 300) then body_kill(b, "time"); return end
+        -- a quiet "hello" right behind them once, so they know to turn round
+        if not said_hello and os.clock() - t0 > hello_at then
+            said_hello = true
+            M.say(M.file("hello") and "hello" or "heeere", bh_head(p), 0.9, false)
+            log("screen: 'hello' behind the player at the screen")
+        end
+        if os.clock() - t0 > (fixed and 120 or 300) then body_poof(b, "time"); return end
         H.after(0.1, watch)
     end
     watch()
@@ -1469,7 +1574,7 @@ local function get_a_shock(b, alive, tag, done)
     local c0 = cam_rot()
     M.say("get_a", b and H.loc(b.a) and { X = H.loc(b.a).X, Y = H.loc(b.a).Y, Z = H.loc(b.a).Z + 150 } or c0, 1.3, false)
     local rec, t0 = nil, os.clock()
-    H.after(math.max(0.3, (M.len("get_a") or 1.8) - 0.95), function()
+    after_words(find_vo("get_a"), function()
         if not alive() then return end
         local c1, y1 = cam_rot()
         if not c1 then return end
@@ -1736,7 +1841,7 @@ local function field_run(fixed)
             if n % 2 == 1 then H.play_at(STEP_IN, p, 1.8, true) end
             if seen({ X = p.X, Y = p.Y, Z = p.Z + 150 }, 30) then hallu("field: crossed the view") end
             if f >= 1 then
-                body_kill(b, "crossed"); FT.b = nil
+                body_poof(b, "crossed"); FT.b = nil
                 -- 4 darkness, then he stands ahead: "Get a", sprint, knock down, SHOCK
                 H.after(rnd(3, 6), function()
                     if not alive() then return end
@@ -1915,7 +2020,7 @@ function M.tick()
     end
     if #VO == 0 then return end
     local now = os.clock()
-    if now - last < 0.25 then return end
+    if now - last < 0.05 then return end
     last = now
     for i = #VO, 1, -1 do
         local v = VO[i]

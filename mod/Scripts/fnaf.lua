@@ -2575,7 +2575,7 @@ local function shut_in(id, fixed)
         if seen then h.hidden = 0 elseif h.door then h.hidden = h.hidden + 0.5 end
         step_t = step_t + 0.5
         if step_t >= 0.6 then step_t = 0; H.play_at(STEP, { X = h.at.X, Y = h.at.Y, Z = fz + 10 }, 0.6 + 0.5 * math.max(0, 1 - d / 2500), false) end
-        if h.t >= 2 and seen and d <= 200 then caught_end(string.format("found them in the open, %.1f m", d / 100)); return end
+        if h.t >= 2 and seen and d <= 200 and not (HAUNT_PAUSE_GRACE and HAUNT_PAUSE_GRACE()) then caught_end(string.format("found them in the open, %.1f m", d / 100)); return end
         if h.t >= T then
             if h.hidden >= 4 and h.door and H.valid(h.door) then
                 local dd = h.door
@@ -2591,6 +2591,9 @@ local function shut_in(id, fixed)
                     local cc = H.camera(); if cc then H.play_at(STEP, { X = dl.X + (dl.X - cc.X) * 0.25 * i, Y = dl.Y + (dl.Y - cc.Y) * 0.25 * i, Z = fz + 10 }, 0.5 - 0.1 * i, false) end end)) end
                 log(string.format("%s: they hid behind a closed door (%.1f s): it %s, three steps walk away", id, h.hidden, rattled and "rattles the door once" or "stops at the door"))
                 H.after(4.8, guard(id .. " end", function() if SI.gen == g then shut_over("they hid: it left") end end, shut_over))
+            elseif HAUNT_PAUSE_GRACE and HAUNT_PAUSE_GRACE() then   -- 1.9.63: never caught in the pause menu
+                log(id .. ": the pause menu was open when the search ended: it leaves (nobody is caught in the menu)")
+                shut_over("pause menu open: it left")
             else
                 caught_end("not hidden behind a closed door when the search ended")
             end

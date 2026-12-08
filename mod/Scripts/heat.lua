@@ -21,6 +21,10 @@ M.DEFS = {
     { key = "heat_len_uneasy", label = "Heat: length when uneasy (%)",      kind = "num", def = 130, min = 100, max = 300, step = 10 },
     { key = "heat_len_hot",    label = "Heat: length when hot (%)",         kind = "num", def = 170, min = 100, max = 300, step = 10 },
     { key = "heat_extra",      label = "Heat: second piece when hot (%)",   kind = "num", def = 60, min = 0, max = 100, step = 10 },
+    -- 1.9.61 (user 2026-12-08): friends' prices follow the heat, so a big group slows down on its own (Spook Points page)
+    { key = "price_heat",      label = "Prices follow the heat (calm cheaper, scared dearer)", kind = "tog", def = 1 },
+    { key = "price_calm",      label = "Price when the player is calm (%)", kind = "num", def = 75, min = 25, max = 100, step = 5 },
+    { key = "price_hot",       label = "Price when the player is very scared (%)", kind = "num", def = 150, min = 100, max = 300, step = 10 },
 }
 
 -- Points per scare (docs/STAKES.md). Scares not listed: 2 + 2 x their Spook Points price, at most 25.
@@ -51,6 +55,20 @@ function M.k(what)
     if what == "dist" then return (b == 3 and S.heat_dist_hot or S.heat_dist_uneasy) / 100 end
     if what == "len" then return (b == 3 and S.heat_len_hot or S.heat_len_uneasy) / 100 end
     return 1
+end
+
+-- 1.9.61 price factor in % for a friend's scare now: calm (quiet band) price_calm, uneasy 100, hot price_hot.
+-- Heat meter or heat prices off: 100.
+function M.pct()
+    if S.heat_on == 0 or S.price_heat == 0 then return 100 end
+    local b = M.band()
+    if b == 1 then return S.price_calm elseif b == 3 then return S.price_hot end
+    return 100
+end
+-- base price -> price now (rounded, at least 1; a free scare stays free)
+function M.price(base)
+    if type(base) ~= "number" or base <= 0 then return base end
+    return math.max(1, math.floor(base * M.pct() / 100 + 0.5))
 end
 
 local function band_text(b)
@@ -143,7 +161,7 @@ end
 
 -- haunt_status.txt: friends' view (HauntBot). heat_on=0 -> HauntBot shows nothing.
 function M.status(f)
-    f:write(string.format("heat_on=%d\nheat=%d\nheat_band=%s\n", S.heat_on, M.value(), BAND[M.band()]))
+    f:write(string.format("heat_on=%d\nheat=%d\nheat_band=%s\nheat_price=%d\n", S.heat_on, M.value(), BAND[M.band()], M.pct()))
 end
 
 function M.init(helpers, defs)

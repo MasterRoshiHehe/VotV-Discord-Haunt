@@ -1,5 +1,7 @@
 # Haunt: price map (all scares by price)
 
+Update 2026-12-08 (1.9.61): scares above 4 points cost half (rounded up) and the player's heat changes every price (calm 75 %, very scared 150 %). The numbers below are the normal prices; HauntBot shows the price right now.
+
 Made 2026-12-05 from the live code of **Haunt 1.9.41** (the `EFFECTS` table in `main.lua`, `more.lua`, `fnaf.lua`, `nightfall.lua`, `tease.lua`). The mod writes these same prices into `haunt_status.txt` (`cost_<id>=n`) and HauntBot shows them, so this is what friends pay today. Read-only study: no price or code was changed.
 
 ## Update 2026-12-05: price changes applied (user's picks)

@@ -34,7 +34,7 @@ Surprise mode still hides scare names as "Scare N". Links to empty pages (module
 | Page | Settings (keys) |
 |---|---|
 | Top | PANIC |
-| Haunt settings | enabled, random, random_min, surprise, per_minute, queue_on, queue_max, queue_min, react_on, tease_on |
+| Haunt settings | enabled, random, random_min, surprise, per_minute, queue_on, queue_max, queue_min, dream_guard, dream_wake_s (1.9.62), react_on, tease_on |
 | Spook Points | budget_max, budget_refill, big_gap, sleep_refill, sleep_streak, daily_free, daily_free_max |
 | Discord bot | allow_discord, panic_refund, voice_seconds |
 | Discord bot > Friend bonuses | streak_on/pts, pair_on/s/pts, mission_on/min/pay, ritual_min/cd, pot_discount, pot_min, pooled_cd |
