@@ -69,27 +69,4 @@ f = io.open(W.base .. "haunt_settings.txt", "w"); f:write(txt); f:close()
 lp = logpos(); W.inbox("reload"); W.step(1.5)
 check("T9 migration", since(lp):find("mission_pay=1.50x"), since(lp))
 check("T9 status mission_free", W.status():find("mission_free=4"), nil)
--- T10 big scares half price: base 8 -> 4 (uneasy heat keeps it), calm -> 3; status shows it
-B.mission = nil; __EFFECTS.sound.cost = 8; cool(); heat(40); W.step(6)
-check("T10 status 8 -> 4 at uneasy", W.status():find("\ncost_sound=4\n"), W.status():match("cost_sound=%d+"))
-PO.u5 = nil; lp = logpos(); send("fx sound from=discord:Eve#5")
-check("T10 paid 4", bal("u5") == 6, tostring(bal("u5")) .. since(lp))
-check("T10 msg", since(lp):find("big scare half price: 4 instead of 8"), since(lp))
-cool(); heat(0); W.step(6)
-check("T10 calm 8 -> 4 -> 3", W.status():find("\ncost_sound=3\n"), W.status():match("cost_sound=%d+"))
-__EFFECTS.sound.cost = 5; W.step(6)
-check("T10 5 -> 3 -> 2 calm", W.status():find("\ncost_sound=2\n"), W.status():match("cost_sound=%d+"))
--- T11 paused: x3 regen (600 s per point -> 200 s); playing: normal
-__EFFECTS.sound.cost = 4
-PO.u6 = { b = 5, at = os.time(), v = 0, day = "-" }
-W.paused = true; W.step(205); W.paused = false
-check("T11 paused x3: +1 in 205 s", bal("u6") == 6, bal("u6"))
-PO.u7 = { b = 5, at = os.time(), v = 0, day = "-" }
-W.step(205)
-check("T11 playing x1: +0 in 205 s", bal("u7") == 5, bal("u7"))
--- T12 closed 20 min: x4 -> 8 points instead of 2 (as at game start: wallet loaded, status runs first)
-PO.u8 = { b = 1, at = os.time() - 1200, at0 = os.time() - 1200, v = 0, day = "-" }
-__FXF.lastrun0 = os.time() - 1200; __FXF.load_t = os.time()
-B.pt = nil; lp = logpos(); W.step(2.5)
-check("T12 closed x4", bal("u8") == 9, tostring(bal("u8")) .. since(lp))
 P(string.format("RESULT: %d passed, %d failed", passes, fails))

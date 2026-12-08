@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.63"
+local VERSION = "haunt 1.9.64"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -3531,6 +3531,10 @@ local function write_status()
     end
     for k, P in pairs(POOLS) do if k ~= "host" then f:write("pool_" .. k .. "=" .. FXF.wal_now(P).b .. "\n") end end   -- each haunter's points
     local now = os.time()
+    -- 1.9.64: the big-scare gap (6+ points) for the board's cooldown list, and the price rule so HauntBot can send
+    -- other players only the prices that differ from it (all prices changed with 1.9.61 and overflowed the status message)
+    if last_big and S.big_gap - (now - last_big) > 0 then f:write("big_left=" .. (S.big_gap - (now - last_big)) .. "\n") end
+    f:write(string.format("price_rule=%s %s %s\n", fmt(S.price_big_from), fmt(S.price_big_off), fmt(FXF.heat and FXF.heat.pct and FXF.heat.pct() or 100)))
     for _, n in ipairs(SCARE_ORDER) do
         local c = FXF.big_off(EFFECTS[n].cost, n)
         if FXF.heat and FXF.heat.price and not (MORE and MORE.POOL[n]) then local okh, hc = pcall(FXF.heat.price, c); if okh and hc then c = hc end end

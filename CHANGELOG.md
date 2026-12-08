@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.64
+- **Player board shows your real Spook Points and cooldowns again.** Since 1.9.61 almost every price changes with the
+  heat and the half price, and the list of prices filled the status message, so your wallet and the cooldowns were cut
+  off: the board then showed a full wallet (10/10) and "Nothing is on cooldown". Now only prices that differ from the
+  rules are sent, and the price list goes last.
+- **The 10-minute gap between big scares shows as a cooldown** on the board and in /haunt-status ("Big scares (6+
+  points, normal price)").
+- Friends should update HauntBot too, so their board shows the right prices for your game.
+
 ## 1.9.63
 - **You can't pause your way out of a hunt.** During a HUNT (the fake ones too), Lockdown, The Chase, Shut yourself in
   and Sikke's SHOCK, hide and seek and field trip, Esc opens the menu but the game keeps running behind it, like during

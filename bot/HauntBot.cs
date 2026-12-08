@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.63";
+    internal const string Version = "1.9.64";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -132,10 +132,28 @@ static class HauntBot
 
     // 1.9.53: prices sent to the other players' apps: "id:n,..." for every price that differs from DefaultCost (normally
     // only the teases), with this copy's version (botv) so the receiver knows which DefaultCost they are relative to.
+    // 1.9.64: only prices that differ from DefaultCost after the game's price rule (big scares cheaper, heat); before,
+    // the 1.9.61 rules changed ~100 prices and the list pushed the wallets and cooldowns out of the 1900-char status message.
     static string CostDiff()
     {
+        long age;
+        var m = ReadStatus(out age);
+        string rule = m.ContainsKey("price_rule") ? m["price_rule"] : null;
         int d;
-        return string.Join(",", Prices().Where(kv => !DefaultCost.TryGetValue(kv.Key, out d) || d != kv.Value).OrderBy(kv => kv.Key).Select(kv => kv.Key + ":" + kv.Value));
+        return string.Join(",", Prices().Where(kv => !DefaultCost.TryGetValue(kv.Key, out d) || RuleCost(d, rule) != kv.Value).OrderBy(kv => kv.Key).Select(kv => kv.Key + ":" + kv.Value));
+    }
+    // price_rule=<above> <off %> <heat %> (mod 1.9.64): price above <above> gets <off %> off (rounded up), then x heat %
+    internal static int RuleCost(int c, string rule)
+    {
+        if (string.IsNullOrEmpty(rule) || c <= 0) return c;
+        var f = rule.Split(' ');
+        double from, off, pct;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (f.Length < 3 || !double.TryParse(f[0], System.Globalization.NumberStyles.Float, inv, out from) ||
+            !double.TryParse(f[1], System.Globalization.NumberStyles.Float, inv, out off) ||
+            !double.TryParse(f[2], System.Globalization.NumberStyles.Float, inv, out pct)) return c;
+        if (c > from && off > 0) c = Math.Max(1, (int)Math.Ceiling(c * (100 - off) / 100 - 1e-9));
+        return Math.Max(1, (int)Math.Floor(c * pct / 100 + 0.5));
     }
     // A remote player's prices, as his game charges them (his game is the one that takes the points). Null = his
     // HauntBot is older than 1.9.53 (sends no prices).
@@ -144,6 +162,8 @@ static class HauntBot
         string diff;
         if (r == null || !r.Kv.TryGetValue("costs", out diff)) return null;
         var p = new Dictionary<string, int>(DefaultCost);   // a different botv: prices it didn't send are this version's (best guess)
+        string rule;   // 1.9.64: prices it didn't send follow its price rule
+        if (r.Kv.TryGetValue("price_rule", out rule)) foreach (var k in p.Keys.ToList()) p[k] = RuleCost(p[k], rule);
         foreach (var e in diff.Split(','))
         {
             int i = e.LastIndexOf(':'), c;
@@ -941,15 +961,15 @@ static class HauntBot
         var sb = new StringBuilder("HB1 st " + Me + "\npid=" + PlayerId + "\ngame=" + (age <= 15 ? "1" : "0") + "\n");
         foreach (var k in new[] { "enabled", "allow_discord", "budget", "budget_max", "state", "held", "version", "last" })
             if (m.ContainsKey(k)) { string v = m[k].Replace("\n", " "); sb.Append(k + "=" + (v.Length > 160 ? v.Substring(0, 160) : v) + "\n"); }
-        sb.Append("botv=" + Version + "\ncosts=" + CostDiff() + "\n");   // 1.9.53 this game's prices for the other players' apps
+        sb.Append("botv=" + Version + "\n");   // costs= goes last (1.9.64), it can be long
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("pool_discord:board-") || kv.Key.StartsWith("day_discord:board-") || kv.Key.StartsWith("streak_discord:board-") ||
                                          kv.Key.StartsWith("pool_u") || kv.Key.StartsWith("day_u") || kv.Key.StartsWith("streak_u") ||
-                                         kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "mission_free" || kv.Key == "heat_price" || kv.Key == "lurker" || kv.Key == "pooled" || kv.Key == "screen" || kv.Key == "armed_fnaf" || kv.Key == "nightshift" || kv.Key == "noise" ||
+                                         kv.Key.StartsWith("held_") || kv.Key == "queue_min" || kv.Key == "mission" || kv.Key == "mission_last" || kv.Key == "mission_free" || kv.Key == "heat_price" || kv.Key == "price_rule" || kv.Key == "lurker" || kv.Key == "pooled" || kv.Key == "screen" || kv.Key == "armed_fnaf" || kv.Key == "nightshift" || kv.Key == "noise" ||
                                          kv.Key == "bonus" || kv.Key == "today" || kv.Key == "daily_free" || kv.Key == "heat" || kv.Key == "heat_on" || kv.Key == "heat_band" || kv.Key == "caught_on" || kv.Key == "caught_last" ||
                                          kv.Key == "where_on" || kv.Key == "gtime" || kv.Key == "where" || kv.Key == "doing" || kv.Key == "weather")) sb.Append(kv.Key + "=" + kv.Value + "\n");   // 1.9.56 where/doing
         lock (queue) { int wi = 0; foreach (var w in queue) sb.Append("wait_" + (++wi) + "=" + w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name.Replace("\n", " ") + "\n"); }
         foreach (var l in PotBus()) sb.Append(l + "\n");
-        foreach (var kv in m.Where(kv => kv.Key.StartsWith("cd_")))
+        foreach (var kv in m.Where(kv => kv.Key.StartsWith("cd_") || kv.Key == "big_left"))   // 1.9.64 big_left: big-scare gap
         {
             long left;
             if (long.TryParse(kv.Value, out left) && left - age > 0) sb.Append(kv.Key + "=" + (left - age) + "\n");
@@ -962,6 +982,12 @@ static class HauntBot
             if (f.Length >= 2 && long.TryParse(f[1], out left) && left - age > 0) sb.Append(kv.Key + "=" + f[0] + " " + (left - age) + "\n");
         }
         foreach (var kv in m.Where(kv => kv.Key.StartsWith("cost_payoff_"))) sb.Append(kv.Key + "=" + kv.Value + "\n");
+        // 1.9.64: this game's prices last, cut at a whole entry so wallets and cooldowns above always fit (prices not sent
+        // follow price_rule on the other side)
+        string costs = "costs=" + CostDiff();   // 1.9.53 this game's prices for the other players' apps
+        int room = 1900 - sb.Length - 1;
+        if (costs.Length > room) { int cut = room > 6 ? costs.LastIndexOf(',', Math.Min(room, costs.Length - 1)) : -1; costs = cut > 6 ? costs.Substring(0, cut) : "costs="; }
+        if (room > 6) sb.Append(costs + "\n");
         string body = sb.Length > 1900 ? sb.ToString(0, 1900) : sb.ToString();
         if (statusMsgId != null) Http("PATCH", BusUrl("/" + statusMsgId), BusText(body, false), true);
         else statusMsgId = Str(Json.DeserializeObject(Http("POST", BusUrl(""), BusText(body), true)) as Dictionary<string, object>, "id");
@@ -2767,6 +2793,8 @@ static class HauntBot
             var sc = Scares.FirstOrDefault(x => x[0] == key) ?? Teases.FirstOrDefault(x => x[0] == key);
             return new { name = sc != null ? sc[1] : key, left = left - age };
         }).Where(c => c.left > 0).OrderBy(c => c.left).ToList();
+        string bls; long bl;   // 1.9.64: the big-scare gap counts as a cooldown too
+        if (m.TryGetValue("big_left", out bls) && long.TryParse(bls, out bl) && bl - age > 0) cds.Insert(0, new { name = "Big scares (6+ points, normal price)", left = bl - age });
         if (cds.Count == 0) return s + "\nNothing is on cooldown.";
         var lines = cds.Select(c => "- " + c.name + ": " + (c.left >= 60 ? (c.left / 60) + " min " + (c.left % 60) + " s" : c.left + " s")).ToList();
         string list = "";
@@ -4095,6 +4123,8 @@ class HauntForm : Form
         sb.Append("Last: " + v("last") + "\n");
         var cds = r.Kv.Where(kv => kv.Key.StartsWith("cd_")).Select(kv => { long left; long.TryParse(kv.Value, out left); return new { n = HauntBot.Label(kv.Key.Substring(3)), left = left - ago }; })
             .Where(c => c.left > 0).OrderBy(c => c.left).ToList();
+        string bls; long bl;   // 1.9.64: the big-scare gap counts as a cooldown too
+        if (r.Kv.TryGetValue("big_left", out bls) && long.TryParse(bls, out bl) && bl - ago > 0) cds.Insert(0, new { n = "Big scares (6+ points, normal price)", left = bl - ago });
         sb.Append(cds.Count == 0 ? "\nNothing is on cooldown." : "\nOn cooldown:");
         foreach (var c in cds) sb.Append("\n- " + c.n + ": " + (c.left >= 60 ? (c.left / 60) + " min " + (c.left % 60) + " s" : c.left + " s"));
         return sb.ToString();
