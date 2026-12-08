@@ -10,6 +10,11 @@
 - **Clear all cooldowns: 10 Spook Points**, alone or together with friends through /haunt-pot. It clears every
   scare's cooldown, the big-scare gap and the pot-only cooldown (not the ritual). If nothing is on cooldown it is
   refused and costs nothing.
+- **Bonus points can overflow the wallet.** Missions, streaks, the pair bonus and PANIC refunds now fill the wallet past
+  its size, up to 20 Spook Points (menu: Spook Points > "Bonus points can fill the wallet up to"). The normal refill
+  still stops at the wallet size (10).
+- **HauntBot no longer starts with Windows by default.** New installs have "Start with the game" off. If you already
+  chose it (on or off), nothing changes.
 - Friends should update HauntBot too, for the Skip wait button and the new /spook option.
 
 ## 1.9.64

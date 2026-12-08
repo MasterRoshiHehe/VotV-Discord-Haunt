@@ -63,6 +63,7 @@ local DEFS = {
     { key = "asm_huge_m",    label = "Asmongold: huge roach length (m)", kind = "num", def = 2, min = 0.5, max = 3, step = 0.1 },
     { key = "asm_force_huge", label = "Asmongold: always one huge roach (test)", kind = "tog", def = 0 },
     { key = "budget_max",    label = "Spook Points wallet size",   kind = "num", def = 10, min = 2, max = 40, step = 1 },
+    { key = "overflow_max",  label = "Bonus points can fill the wallet up to", kind = "num", def = 20, min = 10, max = 40, step = 1 },   -- 1.9.65
     { key = "budget_refill", label = "Seconds per Spook Point",    kind = "num", def = 600, min = 30, max = 3600, step = 30 },
     { key = "big_gap",       label = "Gap between big scares (s)", kind = "num", def = 600, min = 0, max = 3600, step = 60 },
     { key = "cd_max",        label = "Longest scare cooldown (s)", kind = "num", def = 600, min = 60, max = 3600, step = 60 },   -- 1.9.65
@@ -2960,10 +2961,10 @@ refill = function() for _, p in pairs(POOLS) do FXF.wal_now(p) end end
 -- One table, no new main-chunk locals beyond BON (Lua's 200 limit).
 local BON = { charges = {}, last = nil, mission = nil, next_at = os.time() + 120, done = nil, slept = false, woke = 0 }
 -- over: the bonus may go past the wallet size (1.9.61: a mission or streak reward was lost when the wallet was full);
--- never above twice the wallet size. Regen just waits until the points are spent below the size again.
+-- never above overflow_max (1.9.65, default 20). Regen just waits until the points are spent below the size again.
 function BON.give(key, n, why, over)
     local p = pool(key)
-    local cap = over and math.max(p.b, math.min(p.b + n, S.budget_max * 2)) or math.max(p.b, math.min(p.b + n, S.budget_max))
+    local cap = over and math.max(p.b, math.min(p.b + n, math.max(S.budget_max, S.overflow_max))) or math.max(p.b, math.min(p.b + n, S.budget_max))
     local got = cap - p.b
     p.b = cap; FXF.wal_touch(p)
     log(string.format("bonus +%d for %s (%s), now %d%s", got, key, why, p.b, got < n and string.format(" (%d lost, wallet full)", n - got) or ""))
@@ -3079,7 +3080,7 @@ function BON.paid(key, cost, free)
     if S.pair_on ~= 0 and cost > 0 then   -- 1.9.61: only paid scares (not the free scare of the day / a free mission scare)
         local l = BON.last
         if l and l.k ~= key and now - l.t <= S.pair_s and not l.paired then
-            BON.give(l.k, S.pair_pts, "pair"); BON.give(key, S.pair_pts, "pair")
+            BON.give(l.k, S.pair_pts, "pair", true); BON.give(key, S.pair_pts, "pair", true)
             extra = string.format("; teamwork with another friend: +%d each", S.pair_pts)
             BON.last = { k = key, t = now, paired = true }
         else BON.last = { k = key, t = now } end
@@ -3107,7 +3108,7 @@ function BON.refund(label)
     if S.panic_refund == 0 then BON.charges = {}; return end
     local now, n = os.time(), 0
     for _, c in ipairs(BON.charges) do
-        if now - c.t <= 60 then local p = pool(c.k); p.b = math.max(p.b, math.min(S.budget_max, p.b + c.n)); FXF.wal_touch(p); n = n + c.n end
+        if now - c.t <= 60 then local p = pool(c.k); p.b = math.max(p.b, math.min(math.max(S.budget_max, S.overflow_max), p.b + c.n)); FXF.wal_touch(p); n = n + c.n end
     end
     BON.charges = {}
     if n > 0 then log(string.format("%s refund: %d Spook Point(s) paid in the last 60 s given back", label or "PANIC", n)) end
@@ -3609,7 +3610,7 @@ function FM.page_of(d)
     local MAIN = { enabled = 1, random = 1, random_min = 1, random_max = 1, surprise = 1, menu_rows = 1,
         per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, dream_guard = 1, dream_wake_s = 1, react_on = 1, tease_on = 1, update_notice = 1 }
     local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, snd_loop_s = 1, snd_max_s = 1, remote_volume = 1, mute_discord = 1 }
-    local BUDGET = { budget_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1,
+    local BUDGET = { budget_max = 1, overflow_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1,
         price_heat = 1, price_calm = 1, price_hot = 1, price_big_from = 1, price_big_off = 1, pause_x = 1, closed_x = 1 }   -- 1.9.61 heat prices (heat.lua)
     local DISCORD = { allow_discord = 1, voice_seconds = 1, panic_refund = 1, where_on = 1 }
     local FRIENDS = { streak_on = 1, streak_pts = 1, pair_on = 1, pair_s = 1, pair_pts = 1,

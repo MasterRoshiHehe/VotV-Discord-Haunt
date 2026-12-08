@@ -388,7 +388,7 @@ static class HauntBot
 
     // 1.9.13 "Start with the game": a visible Windows startup entry (HKCU Run, shown in Task Manager > Startup apps)
     // runs "HauntBot.exe --tray". Tray mode waits hidden, connects to Discord only while the game runs.
-    public static bool StartWithGame = true, Tray = false, StartupNew = false;
+    public static bool StartWithGame = false, Tray = false, StartupNew = false;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     internal static void ApplyStartup()
     {
@@ -752,6 +752,8 @@ static class HauntBot
             else if (k == "player_id") pid = v;
             else if (k == "start_with_game") { StartWithGame = v != "0"; StartupNew = false; }
         }
+        // 1.9.65: off by default for new installs; with no saved choice, an existing Windows startup entry is kept
+        if (StartupNew) try { using (var rk = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey)) StartWithGame = rk != null && rk.GetValue("HauntBot") != null; } catch { }
         Log("Settings from " + ConfigFile + ": role=" + roleName + ", cooldown=" + cooldown + " s per friend, longest delay " + maxDelay + " s, " + perFriend + " waiting scares per friend, token " + (token == "" ? "missing" : "set"));
     }
 
@@ -3205,6 +3207,7 @@ static class HauntHelp
                 a("\u2022 Wallet size: **" + N(D("budget_max", 10)) + " points**.");
                 a("\u2022 You get **1 point every " + Secs(D("budget_refill", 600)) + "**, also while nobody plays: **" + N(D("pause_x", 3)) + "x** as fast while the player's game is paused or in the main menu, **" + N(D("closed_x", 4)) + "x** while their game is closed.");
                 a("\u2022 Your wallet stops filling when it is full, so spend now and then instead of saving forever.");
+                a("\u2022 Bonuses (missions, streak, teamwork) and PANIC refunds can fill your wallet past its size, up to **" + N(D("overflow_max", 20)) + " points**; the normal refill stops at the size.");   // 1.9.65
                 a("\u2022 Prices: small scares cost 1-2, medium 3-5, big ones 6 or more. Every list shows the price.");
                 if (On("heat_on") && On("price_heat")) a("\u2022 Prices follow the player's heat: calm player **" + N(D("price_calm", 75)) + "%** of the price, very scared player **" + N(D("price_hot", 150)) + "%**. /haunt-status shows the heat.");
                 if (D("price_big_off", 50) > 0) a("\u2022 **Big scares are cheaper**: every scare above " + N(D("price_big_from", 4)) + " points costs " + N(D("price_big_off", 50)) + "% less (the price lists already show the lower price).");
@@ -3581,7 +3584,7 @@ class HauntForm : Form
             HauntBot.Log("HauntBot started with Windows: it waits in the tray and connects only while Voices of the Void runs.");
         }
         if (HauntBot.StartupNew && HauntBot.StartWithGame)
-            HauntBot.Log("New: 'Start with the game' is on. HauntBot added itself to Windows startup (Task Manager > Startup apps > HauntBot); it waits hidden in the tray and only connects to Discord while the game runs. Untick 'Start with the game' to remove it.");
+            HauntBot.Log("'Start with the game' is on: HauntBot was already in Windows startup and keeps that (Task Manager > Startup apps > HauntBot); it waits hidden in the tray and only connects to Discord while the game runs. Untick 'Start with the game' to remove it.");
         FormClosing += (s, e) => { if (e.Cancel) return; mainClosing = true; if (live != null && !live.IsDisposed) live.Close(); HauntBot.LogLine -= AddLog; HauntBot.Stop(); if (tray != null) tray.Visible = false; };
         Shown += (s, e) =>
         {
