@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.66
+- **See which Discord server a scare came from.** The HauntBot window now shows "Bob (Big Server) scared you." for
+  every friend's scare, even with Surprise on. It never says which scare. Waiting scares show "sent a scare that waits".
+  PANIC from Discord shows the server too.
+- /haunt-status lists the server next to each waiting scare ("from Bob (Big Server)"), also for scares held while the
+  player sleeps or pauses.
+- The game's haunt.log says "via <server>" on every friend's scare line. hauntbot.log has the server on every line.
+- Friends should update HauntBot and the mod together (the mod reads the new server part of HauntBot's message).
+
 ## 1.9.65
 - **Cooldowns are at most 10 minutes.** Every scare's cooldown is now 10 min or less (the ritual keeps its 30 min).
   The pot-only events (long night, lurker finale, lockdown, storm...) share a 10 min cooldown instead of 20. Menu:

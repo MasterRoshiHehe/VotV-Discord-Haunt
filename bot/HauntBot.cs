@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.65";
+    internal const string Version = "1.9.66";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -385,6 +385,25 @@ static class HauntBot
         var lv = LiveLine; if (lv != null) try { lv("bot", line, true); } catch { }
         try { lock (fileLock) File.AppendAllText(LogFile, line + Environment.NewLine); } catch { }
     }
+
+    // 1.9.66: who and from which Discord server, never which scare. Window only, and only with Surprise on (with Surprise
+    // off the full LogSpoiler line, server included, is already there; hauntbot.log always has the full line).
+    internal static void LogWho(string s)
+    {
+        if (!HideNames) return;
+        string line = DateTime.Now.ToString("HH:mm:ss ") + s;
+        var h = LogLine; if (h != null) try { h(line); } catch { }
+    }
+    // the server's name as HauntBot saw it when it joined (GUILD_CREATE); "a server" when unknown
+    internal static string GName(string gid)
+    {
+        string n;
+        if (gid != null) lock (guildNames) if (guildNames.TryGetValue(gid, out n) && !string.IsNullOrEmpty(n)) return n;
+        return "a server";
+    }
+    // the inbox part that tells the game mod the server: srv=<server id>:<name, spaces as _>
+    static string Srv(string gid) { return gid == null ? "" : " srv=" + gid + ":" + Safe(GName(gid)); }
+    static string WhoAt(string uname, string gid) { return uname + " (" + GName(gid) + ")"; }
 
     // 1.9.13 "Start with the game": a visible Windows startup entry (HKCU Run, shown in Task Manager > Startup apps)
     // runs "HauntBot.exe --tray". Tray mode waits hidden, connects to Discord only while the game runs.
@@ -2072,10 +2091,10 @@ static class HauntBot
             else if (name == "haunt-panic")
             {
                 if (!admin) { Fail(id, tok, "Only server admins can use panic.", target ?? "everyone"); return; }
-                WriteInbox("panic from=discord:" + Safe(uname));
+                WriteInbox("panic from=discord:" + Safe(uname) + Srv(gid));
                 ClearQueue("PANIC");
                 Reply(id, tok, "PANIC sent: everything stopped and the Haunt mod is off. The player turns it back on in their Haunt menu.", true);
-                Log(uname + " pressed PANIC.");
+                Log(WhoAt(uname, gid) + " pressed PANIC.");
                 return;
             }
         }
@@ -2109,9 +2128,10 @@ static class HauntBot
         }
         if (delay > 0)
         {
-            Enqueue(new Waiting { Uid = uid, Name = uname, Scare = scare, Tok = tok, Due = DateTime.UtcNow.AddSeconds(delay) });
+            Enqueue(new Waiting { Uid = uid, Name = uname, Scare = scare, Tok = tok, Gid = gid, Due = DateTime.UtcNow.AddSeconds(delay) });
             Reply(id, tok, "Waiting: it happens in " + Span(delay) + ". Spook Points are checked when it happens. /haunt-cancel cancels it.", true);
-            LogSpoiler(uname + " -> " + scare.Split(' ')[0] + " in " + Span(delay) + ".");
+            LogSpoiler(WhoAt(uname, gid) + " -> " + scare.Split(' ')[0] + " in " + Span(delay) + ".");
+            LogWho(WhoAt(uname, gid) + " sent a scare that waits " + Span(delay) + ".");
             return;
         }
         long age;
@@ -2126,11 +2146,11 @@ static class HauntBot
             Log(HideNames ? "Another HauntBot for this player already took a friend's request; this copy skips it. Is HauntBot running twice?" : "Another HauntBot for this player already took " + uname + "'s scare; this copy skips it. Is HauntBot running twice?");
             return;
         }
-        FireScare(scare, uname, tok, false, !acked, uid);
+        FireScare(scare, uname, tok, false, !acked, uid, gid);
     }
 
     // Sends one scare to the game and tells the friend what happened (followup = a new message, after a delay).
-    static void FireScare(string scare, string uname, string tok, bool waited, bool followup, string uid)
+    static void FireScare(string scare, string uname, string tok, bool waited, bool followup, string uid, string gid)
     {
         long age;
         ReadStatus(out age);
@@ -2139,7 +2159,7 @@ static class HauntBot
         else
         {
             int rid = Interlocked.Increment(ref requestId);
-            WriteInbox("fx " + scare + " from=discord:" + Safe(uname) + "#" + uid + " id=" + rid);
+            WriteInbox("fx " + scare + " from=discord:" + Safe(uname) + "#" + uid + Srv(gid) + " id=" + rid);
             string answer = null;
             for (int i = 0; i < 16 && answer == null; i++) { Thread.Sleep(250); answer = FindResult(rid); }
             text = answer ?? "Sent, but the game did not answer yet (loading or a long pause?).";
@@ -2155,7 +2175,16 @@ static class HauntBot
                 new Dictionary<string, object> { { "type", 2 }, { "style", 4 }, { "label", "UNLEASH (2)" }, { "custom_id", "fx:noise_unleash" + me } },
                 new Dictionary<string, object> { { "type", 2 }, { "style", 2 }, { "label", "End (0)" }, { "custom_id", "fx:noise_end" + me } } } } } };
         Answer(tok, (waited ? "Your waiting scare: " : "") + text, followup, comps);
-        LogSpoiler(uname + " -> " + scare.Split(' ')[0] + ": " + text);
+        LogSpoiler(WhoAt(uname, gid) + " -> " + scare.Split(' ')[0] + ": " + text);
+        LogWho(WhoAt(uname, gid) + Outcome(text));
+    }
+
+    // 1.9.66: the window's spoiler-free line: did it happen, wait, or not
+    static string Outcome(string text)
+    {
+        if (text.StartsWith("Done")) return " scared you.";
+        if (text.StartsWith("Waiting")) return " sent a scare; it waits until you're back.";
+        return " tried to scare you (not sent).";
     }
 
     static void Answer(string tok, string text, bool followup, object[] comps = null)
@@ -2173,7 +2202,7 @@ static class HauntBot
     // ---------------------------------------------------------------- delayed scares
     // A friend may add delay:30s to /scare or /voice. HauntBot keeps the scare and sends it to the game when the time
     // is up; the game then checks the Spook Points and cooldowns as usual. PANIC empties the list.
-    internal class Waiting { public string Uid, Name, Scare, Tok, File; public DateTime Due; }
+    internal class Waiting { public string Uid, Name, Scare, Tok, File, Gid; public DateTime Due; }
     static readonly List<Waiting> queue = new List<Waiting>();
     static Thread queueThread;
     public static event Action QueueChanged;
@@ -2223,7 +2252,7 @@ static class HauntBot
                 var item = w;
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    try { if (item.File != null) FireVoice(item.File, item.Name, item.Tok, true, true, item.Uid); else FireScare(item.Scare, item.Name, item.Tok, true, true, item.Uid); }
+                    try { if (item.File != null) FireVoice(item.File, item.Name, item.Tok, true, true, item.Uid, item.Gid); else FireScare(item.Scare, item.Name, item.Tok, true, true, item.Uid, item.Gid); }
                     catch (Exception e) { Log("A waiting scare failed: " + e.Message); }
                 });
             }
@@ -2256,7 +2285,7 @@ static class HauntBot
             if (queue.Count == 0) return "No scares waiting.";
             if (HideNames) return queue.Count + " scare" + (queue.Count == 1 ? "" : "s") + " waiting (Surprise on: details hidden).";
             return string.Join("\r\n", queue.OrderBy(w => w.Due).Select(w =>
-                w.Name + ": " + (w.File != null ? "voice clip" : w.Scare.Split(' ')[0]) + " in " + Span(Math.Max(0, (int)Math.Ceiling((w.Due - DateTime.UtcNow).TotalSeconds)))));
+                WhoAt(w.Name, w.Gid) + ": " + (w.File != null ? "voice clip" : w.Scare.Split(' ')[0]) + " in " + Span(Math.Max(0, (int)Math.Ceiling((w.Due - DateTime.UtcNow).TotalSeconds)))));
         }
     }
 
@@ -2346,8 +2375,9 @@ static class HauntBot
         if (file == null) return false;
         string who = "discord:" + Safe(UserName(gid, uid)) + "#" + uid;
         double[] at;
-        string text = RequestScare("soundboard", who, out at);
-        LogSpoiler(who + " soundboard " + sid + " -> " + text);
+        string text = RequestScare("soundboard", who, out at, gid);
+        LogSpoiler(who + " (" + GName(gid) + ") soundboard " + sid + " -> " + text);
+        if (at != null) LogWho(UserName(gid, uid) + " (" + GName(gid) + ") played a sound in your game.");
         if (at == null) return false;
         Player.Play(file, at, vol, 30, mute ? new Action(DiscordMute.Release) : null);
         return true;
@@ -2390,22 +2420,23 @@ static class HauntBot
         if (file == null) { Answer(tok, "Could not download the clip.", !acked); LogSpoiler(uname + " -> voice clip: could not download it."); return; }
         if (delay > 0)
         {
-            Enqueue(new Waiting { Uid = uid, Name = uname, Scare = "voice", File = file, Tok = tok, Due = DateTime.UtcNow.AddSeconds(delay) });
+            Enqueue(new Waiting { Uid = uid, Name = uname, Scare = "voice", File = file, Tok = tok, Gid = gid, Due = DateTime.UtcNow.AddSeconds(delay) });
             Answer(tok, "Waiting: your clip plays in " + Span(delay) + ". Spook Points are checked when it plays. /haunt-cancel cancels it.", !acked);
-            LogSpoiler(uname + " -> voice clip in " + Span(delay) + ".");
+            LogSpoiler(WhoAt(uname, gid) + " -> voice clip in " + Span(delay) + ".");
+            LogWho(WhoAt(uname, gid) + " sent a scare that waits " + Span(delay) + ".");
             return;
         }
-        FireVoice(file, uname, tok, false, !acked, uid);
+        FireVoice(file, uname, tok, false, !acked, uid, gid);
     }
 
-    static void FireVoice(string file, string uname, string tok, bool waited, bool followup, string uid)
+    static void FireVoice(string file, string uname, string tok, bool waited, bool followup, string uid, string gid)
     {
         long age;
         ReadStatus(out age);
         string text;
         double[] at = null;
         if (age > 15) text = "The player's game is not running (or the Haunt mod is not loaded) right now.";
-        else text = RequestScare("voice", "discord:" + Safe(uname) + "#" + uid, out at);
+        else text = RequestScare("voice", "discord:" + Safe(uname) + "#" + uid, out at, gid);
         if (at != null)
         {
             long a2; var st = ReadStatus(out a2);
@@ -2413,15 +2444,16 @@ static class HauntBot
             Player.Play(file, at, 1, secs, null);
         }
         Answer(tok, (waited ? "Your waiting clip: " : "") + text, followup);
-        LogSpoiler(uname + " -> voice clip: " + text);
+        LogSpoiler(WhoAt(uname, gid) + " -> voice clip: " + text);
+        LogWho(WhoAt(uname, gid) + Outcome(text));
     }
 
     // Asks the game mod (budget, cooldowns, switches); returns the reply text, and the spot when it said yes.
-    static string RequestScare(string scare, string who, out double[] at)
+    static string RequestScare(string scare, string who, out double[] at, string gid = null)
     {
         at = null;
         int rid = Interlocked.Increment(ref requestId);
-        WriteInbox("fx " + scare + " from=" + who + " id=" + rid);
+        WriteInbox("fx " + scare + " from=" + who + Srv(gid) + " id=" + rid);
         for (int i = 0; i < 16; i++)
         {
             Thread.Sleep(250);
@@ -2794,7 +2826,7 @@ static class HauntBot
         if (poolKey == null) s += " Spook Points (random scares, menu) " + (m.ContainsKey("budget") ? m["budget"] : "?") + "/" + mx + ".";
         // 1.9.7: who sent the scares that wait; the player himself (window, /haunt-iam) only gets how many
         var wl = new List<string>();
-        lock (queue) foreach (var w in queue) wl.Add(w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + w.Name);
+        lock (queue) foreach (var w in queue) wl.Add(w.Scare.Split(' ')[0] + " " + (long)Math.Max(0, (w.Due - DateTime.UtcNow).TotalSeconds) + " " + WhoAt(w.Name, w.Gid));
         bool hideAll = poolKey == null || IsMe(poolKey.Substring(1));
         s += WaitingText(m, age, wl, hideAll);
         if (!hideAll) s += BonusText(m, poolKey) + HeatText(m) + CaughtText(m) + TeaseText(m, age);

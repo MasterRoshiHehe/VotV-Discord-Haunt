@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.65"
+local VERSION = "haunt 1.9.66"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -2626,6 +2626,9 @@ local function pool(key)
     if not p then p = { b = S.budget_max, at = os.time(), v = 0, day = "-" }; POOLS[key] = p end   -- a new haunter starts full
     return FXF.wal_now(p)
 end
+-- 1.9.66: the Discord server a friend's scare came from (HauntBot's srv=<id>:<name>), only for haunt.log lines
+local VIA = ""
+local function via_of(srv) local n = srv and srv:match("^%d+:(.+)$"); return n and (" via " .. n) or "" end
 local function key_of(source)
     if not tostring(source):find("^discord") then return "host" end
     local u = source:match("#(%d+)$")
@@ -3182,7 +3185,7 @@ local function run_effect(name, args, source, payers, skip)
         if skip and (cdl > 0 or gl > 0) then fee = math.max(1, math.min(S.skip_max, math.ceil(math.max(cdl, gl) / 60))) end
         if not why and not payers and P.b < (free and 0 or pay) + fee then why = string.format("not enough Spook Points (you have %d, it needs %d)", P.b, (free and 0 or pay) + fee) end
     end
-    if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. ": " .. why); return false, why end
+    if why then status = name .. " skipped: " .. why; log("skipped " .. name .. " from " .. source .. VIA .. ": " .. why); return false, why end
     local t0 = os.clock()
     local ok, done, msg = pcall(e.run, args or {}, test)
     local ms = (os.clock() - t0) * 1000
@@ -3193,7 +3196,7 @@ local function run_effect(name, args, source, payers, skip)
         -- the friend sees the reason (without the file path), the player's haunt.log has all of it
         return false, "a bug in the Haunt mod (" .. tostring(done):gsub("^.-:%d+: ", ""):sub(1, 120) .. "), please send haunt.log to the player"
     end
-    if not done then status = name .. ": " .. msg; log("could not do " .. name .. " (" .. source .. "): " .. msg); return false, msg end
+    if not done then status = name .. ": " .. msg; log("could not do " .. name .. " (" .. source .. VIA .. "): " .. msg); return false, msg end
     if not test then
         if payers then
             local left = math.ceil(cost * (100 - S.pot_discount) / 100)
@@ -3226,7 +3229,7 @@ local function run_effect(name, args, source, payers, skip)
     if FXF.heat and not pl then pcall(FXF.heat.on_scare, name, source, e.cost) end   -- 1.9.26 heat meter
     if FXF.paused and not pl then pcall(FXF.paused.on_scare, name, e.cost) end   -- 1.9.63 glitched pause window
     status = msg
-    log(source .. ": " .. msg .. string.format(" [Spook Points of %s %d/%d]", key_of(source), P.b, S.budget_max))
+    log(source .. VIA .. ": " .. msg .. string.format(" [Spook Points of %s %d/%d]", key_of(source), P.b, S.budget_max))
     return true, msg
 end
 
@@ -3476,9 +3479,10 @@ local function command(line)
     local w = {}
     for x in line:gmatch("%S+") do w[#w + 1] = x end
     if #w == 0 or w[1]:sub(1, 1) == "#" then return end
-    local from, rid, payers, skip = "inbox", nil, nil, nil
+    local from, rid, payers, skip, srv = "inbox", nil, nil, nil, nil
     for i = #w, 1, -1 do
         local f = w[i]:match("^from=(.+)$"); if f then from = f; table.remove(w, i) end
+        local sv = w[i] and w[i]:match("^srv=(.+)$"); if sv then srv = sv; table.remove(w, i) end   -- 1.9.66 Discord server
         local pt = w[i] and w[i]:match("^pot=(.+)$")
         if pt then
             payers = {}
@@ -3489,7 +3493,7 @@ local function command(line)
         if w[i] == "skip=1" then skip = true; table.remove(w, i) end   -- 1.9.65 skip the wait
     end
     if w[1] == "test" then run_test(w[2])
-    elseif w[1] == "panic" then panic()
+    elseif w[1] == "panic" then if from ~= "inbox" then log("PANIC from " .. from .. via_of(srv)) end; panic()
     elseif w[1] == "stress" then stress(w[2] or "all", w[3])
     elseif w[1] == "reload" then settings_text = nil; load_settings(true)
     elseif w[1] == "notice" then FXF.notice_add(w)   -- HauntBot update alerts as a game popup
@@ -3514,13 +3518,17 @@ local function command(line)
         -- 1.9.62: a dream always holds a friend's scare (dream guard on), even with "Scares wait" off
         local wait = (S.queue_on ~= 0 or (S.dream_guard ~= 0 and (why == "player is dreaming" or why == "player is waking from a dream"))) and from:find("^discord") and HELD.WHY[why] and name ~= "soundboard" and name ~= "voice"
         if wait and #HELD.list < S.queue_max then
-            HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, t = os.time(), payers = payers, rid = rid, skip = skip,   -- 1.9.55: rid = tell the friend later
+            HELD.list[#HELD.list + 1] = { name = name, args = args, from = from, srv = srv, t = os.time(), payers = payers, rid = rid, skip = skip,   -- 1.9.55: rid = tell the friend later
                 mission = (not payers and name ~= "random") and BON.match(name) or nil }   -- 1.9.61: done now, paid when it plays
             ok, code = true, 2
             msg = string.format("waiting: %s, it plays when that is over (%d waiting, kept %d min, Spook Points are used then and you get a message)", why, #HELD.list, S.queue_min)
-            log("queued " .. name .. " from " .. from .. ": " .. why .. " (" .. #HELD.list .. " waiting)")
+            log("queued " .. name .. " from " .. from .. via_of(srv) .. ": " .. why .. " (" .. #HELD.list .. " waiting)")
         elseif wait then ok, msg = false, why .. ", and already " .. #HELD.list .. " scares are waiting (max " .. S.queue_max .. ")"
-        elseif name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from, payers, skip) end
+        else
+            VIA = via_of(srv)
+            if name == "random" then ok, msg = random_scare(from) else ok, msg = run_effect(name, args, from, payers, skip) end
+            VIA = ""
+        end
         if rid and ok and last_place and (name == "soundboard" or name == "voice") then
             results[#results + 1] = string.format("place=%s %.0f %.0f %.0f", rid, last_place.X, last_place.Y, last_place.Z)
         end
@@ -3563,6 +3571,8 @@ local function write_status()
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
         local who = h.payers and "a pot" or h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from:gsub("^discord:", "")
+        local sn = h.srv and h.srv:match("^%d+:(.+)$")   -- 1.9.66: and from which Discord server
+        if sn and not h.payers then who = who .. " (" .. sn:gsub("_", " ") .. ")" end
         f:write(string.format("held_%d=%s %d %s\n", i, h.name, os.time() - h.t, (who:gsub("[\r\n]", " "))))
     end
     for k, P in pairs(POOLS) do if k ~= "host" then f:write("pool_" .. k .. "=" .. FXF.wal_now(P).b .. "\n") end end   -- each haunter's points
@@ -4120,10 +4130,12 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
                 local ok, msg
                 if age > S.queue_min * 60 then
                     ok, msg = false, string.format("it waited %d min (kept %d min), so it was dropped", math.floor(age / 60), S.queue_min)
-                    log(string.format("dropped waiting %s from %s: it waited %d min (keep for %d min)", h.name, h.from, math.floor(age / 60), S.queue_min))
+                    log(string.format("dropped waiting %s from %s%s: it waited %d min (keep for %d min)", h.name, h.from, via_of(h.srv), math.floor(age / 60), S.queue_min))
                 else
                     BON.before = last_scare; BON.forced = h.mission   -- 1.9.61: the mission it did while waiting (asleep) counts
+                    VIA = via_of(h.srv)
                     if h.name == "random" then ok, msg = random_scare(h.from) else ok, msg = run_effect(h.name, h.args, h.from, h.payers, h.skip) end
+                    VIA = ""
                     BON.forced = nil
                     if ok and h.from:find("^discord:") and not h.payers and h.from ~= "discord:ritual" then
                         local who = h.from:match("^discord:(.-)#%d+$") or h.from:match("^discord:board%-(.+)$") or h.from
