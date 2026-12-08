@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.66";
+    internal const string Version = "1.9.67";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -404,6 +404,67 @@ static class HauntBot
     // the inbox part that tells the game mod the server: srv=<server id>:<name, spaces as _>
     static string Srv(string gid) { return gid == null ? "" : " srv=" + gid + ":" + Safe(GName(gid)); }
     static string WhoAt(string uname, string gid) { return uname + " (" + GName(gid) + ")"; }
+
+    // ---------------------------------------------------------------- 1.9.67 blocks (per PC: each player decides for their own game)
+    // haunt_blocked.txt: u<user id>=name|date (one friend, every server) and g<server id>=name|date (everyone in that server)
+    static readonly string BlockFile = Path.Combine(Dir, "haunt_blocked.txt");
+    internal const string BlockedText = "You can't haunt this player.";
+    internal static bool IsBlocked(string uid, string gid)
+    {
+        var b = KvFile(BlockFile, null, null);
+        return (uid != null && b.ContainsKey("u" + uid)) || (gid != null && b.ContainsKey("g" + gid));
+    }
+    internal static List<string[]> BlockList()   // { key, name, date }
+    {
+        return KvFile(BlockFile, null, null).Select(kv => { var v = kv.Value.Split('|'); return new[] { kv.Key, v[0], v.Length > 1 ? v[1] : "" }; })
+            .OrderBy(x => x[0]).ToList();
+    }
+    // key = u<user id> or g<server id>. Takes effect at once: waiting scares of that friend/server are cancelled here, and
+    // the game drops the ones it holds (asleep/paused).
+    internal static void Block(string key, string name)
+    {
+        if (key == null || key.Length < 2) return;
+        name = (name ?? "?").Replace("|", " ").Replace("=", " ").Replace("\r", " ").Replace("\n", " ");
+        KvFile(BlockFile, key, name + "|" + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
+        string id = key.Substring(1);
+        bool user = key[0] == 'u';
+        List<Waiting> gone;
+        lock (queue) { gone = queue.Where(w => user ? w.Uid == id : w.Gid == id).ToList(); foreach (var w in gone) queue.Remove(w); }
+        if (gone.Count > 0) QueueEvent();
+        foreach (var w in gone) { var t = w.Tok; ThreadPool.QueueUserWorkItem(_ => Answer(t, "Your waiting scare was cancelled.", true)); }
+        WriteInbox("drop " + key);
+        lock (roleCache) roleCache.Clear();
+        Log((user ? "Blocked " + name + ": they can't scare you from any server" : "Blocked the server '" + name + "': nobody there can scare you") +
+            (gone.Count > 0 ? " (" + gone.Count + " waiting scare" + (gone.Count == 1 ? "" : "s") + " cancelled)" : "") + ". Unblock: Servers and blocks.");
+    }
+    internal static void Unblock(string key)
+    {
+        string v;
+        if (!KvFile(BlockFile, null, null).TryGetValue(key, out v)) return;
+        KvFile(BlockFile, key, null);
+        Log("Unblocked " + (key[0] == 'u' ? "" : "the server ") + "'" + v.Split('|')[0] + "'.");
+    }
+    // friends who tried to scare this player lately (name, server, time; never the scare), for Block buttons
+    internal class Seen { public string Uid, Name, Gid; public DateTime At; }
+    static readonly List<Seen> recent = new List<Seen>();
+    static void NoteHaunter(string uid, string uname, string gid)
+    {
+        if (uid == null) return;
+        lock (recent)
+        {
+            recent.RemoveAll(x => x.Uid == uid && x.Gid == gid);
+            recent.Insert(0, new Seen { Uid = uid, Name = uname ?? "friend", Gid = gid, At = DateTime.Now });
+            if (recent.Count > 40) recent.RemoveAt(recent.Count - 1);
+        }
+    }
+    internal static List<Seen> RecentHaunters() { lock (recent) return recent.ToList(); }
+    // the server-side answer for a refused friend; true = refused
+    static bool BlockedFail(string id, string tok, string uid, string gid, string target)
+    {
+        if (!IsBlocked(uid, gid)) return false;
+        Fail(id, tok, BlockedText, target);
+        return true;
+    }
 
     // 1.9.13 "Start with the game": a visible Windows startup entry (HKCU Run, shown in Task Manager > Startup apps)
     // runs "HauntBot.exe --tray". Tray mode waits hidden, connects to Discord only while the game runs.
@@ -1299,6 +1360,8 @@ static class HauntBot
         Func<string, bool> say = t => TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "content", t }, { "flags", 64 } } } }));
         if (r == null) { say("This ritual is over."); return; }
         if (!admin && !HasRole(member, gid)) { say("You need the '" + roleName + "' role to join."); return; }
+        if (IsBlocked(uid, gid)) { say(BlockedText); return; }
+        NoteHaunter(uid, uname, gid);
         lock (r)
         {
             if (r.Uids.Contains(uid)) { say("You already joined."); return; }
@@ -1496,6 +1559,8 @@ static class HauntBot
         if (IsMe(uid)) { say("That's your own game."); return; }
         bool allowed = member != null ? IsAdmin(member) || HasRole(member, gid) : KvFile(NotifyFile, null, null).ContainsKey(uid);   // in a DM: checked at /haunt-notify
         if (!allowed) { say("You need the '" + roleName + "' role."); return; }
+        if (IsBlocked(uid, gid)) { say(BlockedText); return; }
+        NoteHaunter(uid, uname, gid);
         string key = "u" + uid;
         long a;
         var st = ReadStatus(out a);
@@ -1798,6 +1863,24 @@ static class HauntBot
                 Log("Found the '" + roleName + "' role.");
             }
         }
+        else if (t == "GUILD_DELETE")
+        {
+            // 1.9.67: kicked (or the server is down: "unavailable"). Forget it, so price and player-list updates stop trying.
+            string gid = Str(d, "id");
+            if (Str(d, "unavailable") == "True" || Str(d, "unavailable") == "true") return;
+            string gname = GName(gid);
+            lock (guildNames) guildNames.Remove(gid);
+            haunterRole.Remove(gid);
+            List<Waiting> gone;
+            lock (queue) { gone = queue.Where(w => w.Gid == gid).ToList(); foreach (var w in gone) queue.Remove(w); }
+            if (gone.Count > 0) QueueEvent();
+            Log("The bot left the server '" + gname + "' (kicked or removed). Nobody there can scare you any more" + (gone.Count > 0 ? "; " + gone.Count + " waiting scare(s) from there cancelled" : "") + ".");
+        }
+        else if (t == "GUILD_ROLE_DELETE")
+        {
+            string gid = Str(d, "guild_id"), rid, del = Str(d, "role_id");
+            if (gid != null && haunterRole.TryGetValue(gid, out rid) && rid == del) { haunterRole.Remove(gid); Log("The '" + roleName + "' role was deleted in '" + GName(gid) + "': only admins there can scare you now."); }
+        }
         else if (t == "INTERACTION_CREATE") OnInteraction(d);
         else if (t == "MESSAGE_CREATE" || t == "MESSAGE_UPDATE") OnBus(t, d);
         else if (t == "VOICE_CHANNEL_EFFECT_SEND") OnSoundboard(d);
@@ -1884,9 +1967,15 @@ static class HauntBot
                 { "options", Options(new Dictionary<string, object> { { "name", "page" }, { "description", "Which page (empty = Start here)" }, { "type", 3 }, { "required", false }, { "choices", HauntHelp.Choices() } }) } },
             new Dictionary<string, object> { { "name", "haunt-panel" }, { "description", "Post a button panel for scares in this channel (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-panic" }, { "description", "Stop everything and turn the Haunt mod off (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(false) : null) } },
+            new Dictionary<string, object> { { "name", "haunt-block" }, { "description", "Player only: stop someone (or this whole server) from scaring your game" }, { "type", 1 },
+                { "options", Options(new Dictionary<string, object> { { "name", "user" }, { "description", "Who may no longer scare you" }, { "type", 6 }, { "required", false } },
+                    new Dictionary<string, object> { { "name", "server" }, { "description", "True = block everyone in this server" }, { "type", 5 }, { "required", false } }) } },
+            new Dictionary<string, object> { { "name", "haunt-unblock" }, { "description", "Player only: let someone (or this server) scare your game again" }, { "type", 1 },
+                { "options", Options(new Dictionary<string, object> { { "name", "user" }, { "description", "Who may scare you again" }, { "type", 6 }, { "required", false } },
+                    new Dictionary<string, object> { { "name", "server" }, { "description", "True = unblock this server" }, { "type", 5 }, { "required", false } }) } },
         }).ToArray();
         Http("PUT", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", Json.Serialize(cmds), true);
-        Log("Server '" + gname + "': commands /spook (search) /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /spook-tease /spook-payoff /spook-bundle /voice /haunt-email /haunt-cancel /haunt-status /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic /haunt-help ready" + (multi ? " for players " + (regPlayers.Count > 0 ? string.Join(", ", regPlayers) + " and " : "") + "everyone" : "") + ". " +
+        Log("Server '" + gname + "': commands /spook (search) /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /spook-tease /spook-payoff /spook-bundle /voice /haunt-email /haunt-cancel /haunt-status /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic /haunt-help /haunt-block /haunt-unblock ready" + (multi ? " for players " + (regPlayers.Count > 0 ? string.Join(", ", regPlayers) + " and " : "") + "everyone" : "") + ". " +
             (haunterRole.ContainsKey(gid) ? "'" + roleName + "' role found." : "No role named '" + roleName + "' yet: create it and give it to the friends who may scare you (admins always can)."));
     }
 
@@ -2017,6 +2106,7 @@ static class HauntBot
                     if (target == null) { TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "flags", 64 }, { "content", "Pick a player with player: this first time. After that I remember who you picked." } } } })); return; }
                 }
             }
+            if (name == "haunt-block" || name == "haunt-unblock") { OnBlockCommand(id, tok, name, data, uid, uname, gid, member); return; }
             if (name == "haunt-notify")
             {
                 if (!admin && !HasRole(member, gid)) { TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "flags", 64 }, { "content", "You need the '" + roleName + "' role." } } } })); return; }
@@ -2045,6 +2135,8 @@ static class HauntBot
                 return;
             }
             if (name != "haunt-panel" && name != "haunt-cancel" && !ForMe(target)) return;   // another player's command
+            // 1.9.67: blocked friend or server (also blocks their PANIC and panel); status and cancel still work
+            if (name != "haunt-status" && name != "haunt-cancel" && name != "haunt-help" && BlockedFail(id, tok, uid, gid, target)) return;
             if (IsSpook(name))
             {
                 scare = name == "spook-random" ? "random" : Opt(data, "type");
@@ -2108,10 +2200,12 @@ static class HauntBot
                 scare = parts[0];
                 target = parts.Length > 1 ? parts[1] : null;
                 if (!ForMe(target)) return;
+                if (BlockedFail(id, tok, uid, gid, target)) return;
             }
         }
         if (scare == null || !Known(scare.Split(' ')[0])) { Fail(id, tok, "Unknown scare.", target); return; }
         if (!admin && !HasRole(member, gid)) { Fail(id, tok, "You need the '" + roleName + "' role to scare the player.", target); return; }
+        NoteHaunter(uid, uname, gid);
         string why;
         int delay = CheckDelay(delayText, uid, out why);
         if (why != null) { Fail(id, tok, why, target); return; }
@@ -2185,6 +2279,45 @@ static class HauntBot
         if (text.StartsWith("Done")) return " scared you.";
         if (text.StartsWith("Waiting")) return " sent a scare; it waits until you're back.";
         return " tried to scare you (not sent).";
+    }
+
+    // 1.9.67 /haunt-block user: [server:True], /haunt-unblock user: [server:True]. Each player's HauntBot keeps its own list, so
+    // only the copy of the player who typed it (/haunt-iam) acts; the others answer "not allowed" a moment later, and
+    // Discord keeps the first answer.
+    static void OnBlockCommand(string id, string tok, string name, Dictionary<string, object> data, string uid, string uname, string gid, Dictionary<string, object> member)
+    {
+        if (!MayBlock(uid, gid, member))
+        {
+            new Thread(() => { Thread.Sleep(1500); TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "flags", 64 }, { "content",
+                "Only the player can block someone for their own game (type /haunt-iam once first)" + BlockAdminsText() + "." } } } })); }) { IsBackground = true }.Start();
+            return;
+        }
+        string who = Opt(data, "user");
+        bool server = string.Equals(Opt(data, "server"), "true", StringComparison.OrdinalIgnoreCase);
+        string key = server ? (gid == null ? null : "g" + gid) : (who == null ? null : "u" + who);
+        string text;
+        if (key == null) text = "Pick a user: (or server:True to " + (name == "haunt-block" ? "block" : "unblock") + " this whole server).";
+        else if (!server && IsMe(who)) text = "That's you.";
+        else
+        {
+            string nm = server ? GName(gid) : ResolvedName(data, who);
+            if (name == "haunt-block") { Block(key, nm); text = "Blocked " + (server ? "this server (" + nm + ")" : nm) + " for " + Me + "'s game. Their waiting scares are cancelled. /haunt-unblock undoes it."; }
+            else { bool had = KvFile(BlockFile, null, null).ContainsKey(key); Unblock(key); text = had ? "Unblocked " + nm + " for " + Me + "'s game." : nm + " was not blocked."; }
+        }
+        TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "flags", 64 }, { "content", Tag(text) } } } }));
+    }
+    static bool MayBlock(string uid, string gid, Dictionary<string, object> member) { return IsMe(uid); }
+    static string BlockAdminsText() { return ""; }
+    static string ResolvedName(Dictionary<string, object> data, string uid)
+    {
+        try
+        {
+            var r = data["resolved"] as Dictionary<string, object>;
+            var m = r.ContainsKey("members") ? (r["members"] as Dictionary<string, object>)[uid] as Dictionary<string, object> : null;
+            var u = (r["users"] as Dictionary<string, object>)[uid] as Dictionary<string, object>;
+            return Str(m, "nick") ?? Str(u, "global_name") ?? Str(u, "username") ?? "friend";
+        }
+        catch { return "friend"; }
     }
 
     static void Answer(string tok, string text, bool followup, object[] comps = null)
@@ -2359,7 +2492,7 @@ static class HauntBot
     // Returns true when the player took over the mute (it releases it when the sound ends).
     static bool Soundboard(string sid, string gid, string uid, Dictionary<string, object> d, bool mute)
     {
-        if (!MemberMayScare(gid, uid)) return false;
+        if (IsBlocked(uid, gid) || !MemberMayScare(gid, uid)) return false;
         lock (lastSound)
         {
             DateTime last;
@@ -2377,7 +2510,7 @@ static class HauntBot
         double[] at;
         string text = RequestScare("soundboard", who, out at, gid);
         LogSpoiler(who + " (" + GName(gid) + ") soundboard " + sid + " -> " + text);
-        if (at != null) LogWho(UserName(gid, uid) + " (" + GName(gid) + ") played a sound in your game.");
+        if (at != null) { string un = UserName(gid, uid); NoteHaunter(uid, un, gid); LogWho(un + " (" + GName(gid) + ") played a sound in your game."); }
         if (at == null) return false;
         Player.Play(file, at, vol, 30, mute ? new Action(DiscordMute.Release) : null);
         return true;
@@ -2397,6 +2530,8 @@ static class HauntBot
     static void OnVoiceClip(string id, string tok, string gid, string uid, string uname, bool admin, Dictionary<string, object> member, Dictionary<string, object> data)
     {
         if (!admin && !HasRole(member, gid)) { Reply(id, tok, "You need the '" + roleName + "' role to scare the player.", true); return; }
+        if (IsBlocked(uid, gid)) { Reply(id, tok, BlockedText, true); return; }
+        NoteHaunter(uid, uname, gid);
         long age;
         ReadStatus(out age);
         if (age > 15) { Reply(id, tok, "The player's game is not running (or the Haunt mod is not loaded) right now.", true); return; }
@@ -3374,6 +3509,12 @@ class HauntForm : Form
         }
         else if (live != null && !live.IsDisposed) live.Close();
     }
+    ServersForm servers;
+    void ShowServers()
+    {
+        if (servers == null || servers.IsDisposed) { servers = new ServersForm(Icon, 0); servers.FormClosed += (s, e) => servers = null; }
+        servers.Show(this); servers.Activate();
+    }
     Label banner;
     string warned;
     NotifyIcon tray;
@@ -3543,7 +3684,8 @@ class HauntForm : Form
         };
         Controls.Add(chkLive);
         L(this, "Waiting scares", 572, 236, 212, 20, Purple, F(10, FontStyle.Bold));
-        waiting = L(this, "", 572, 258, 212, 148, Dim, F(8.5f, FontStyle.Regular));
+        waiting = L(this, "", 572, 258, 212, 116, Dim, F(8.5f, FontStyle.Regular));
+        B(this, "Servers and blocks", 572, 376, 212, Purple, (s, e) => ShowServers());   // 1.9.67
         chkGame = new CheckBox { Text = "Start with the game", Left = 572, Top = 410, Width = 212, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.StartWithGame };
         chkGame.CheckedChanged += (s, e) =>
         {
@@ -4265,6 +4407,70 @@ class HauntForm : Form
 // when they match a list of plain housekeeping lines (loads, settings, level changes, sleep, menus, your own tests,
 // errors); status keys only from a list about the player and the mod (on/off, state, Spook Points, place, activity);
 // bridge lines only for update notices and HauntBot's own panic. Turning No spoilers off shows the hidden lines.
+// 1.9.67: "Servers and blocks" window: friends who tried to scare you lately (name, server, time; never the scare), with
+// Block friend / Block server, and the blocked list with Unblock. Blocks are this PC's own (haunt_blocked.txt).
+class ServersForm : Form
+{
+    static readonly Color Bg = Color.FromArgb(12, 8, 18), Card = Color.FromArgb(24, 16, 34), CText = Color.FromArgb(225, 215, 235),
+        Dim = Color.FromArgb(150, 135, 170), Purple = Color.FromArgb(160, 80, 220), Eye = Color.FromArgb(235, 40, 90);
+    protected readonly ListView recentList, blockList;
+    protected readonly System.Windows.Forms.Timer tick;
+    protected int y0 = 8;
+
+    protected ListView List(string title, int top, int h, params object[] cols)
+    {
+        Controls.Add(new Label { Text = title, Left = 10, Top = top, Width = 600, Height = 18, ForeColor = Purple, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) });
+        var l = new ListView { Left = 10, Top = top + 20, Width = 560, Height = h, View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false,
+                               BackColor = Card, ForeColor = CText, BorderStyle = BorderStyle.FixedSingle, HeaderStyle = ColumnHeaderStyle.Nonclickable };
+        for (int i = 0; i < cols.Length; i += 2) l.Columns.Add((string)cols[i], (int)cols[i + 1]);
+        Controls.Add(l);
+        return l;
+    }
+    protected Button Btn(string text, int x, int y, int w, Color border, EventHandler click)
+    {
+        var b = new Button { Text = text, Left = x, Top = y, Width = w, Height = 28, FlatStyle = FlatStyle.Flat, ForeColor = CText, BackColor = Card, Cursor = Cursors.Hand };
+        b.FlatAppearance.BorderColor = border; b.Click += click; Controls.Add(b); return b;
+    }
+
+    public ServersForm(Icon icon, int extraTop)
+    {
+        Text = "HauntBot - servers and blocks";
+        if (icon != null) Icon = icon;
+        BackColor = Bg; ForeColor = CText; Font = new Font("Segoe UI", 9f);
+        FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false;
+        StartPosition = FormStartPosition.CenterParent;
+        int top = 8 + extraTop;
+        recentList = List("Tried to scare you lately (only on this PC, since HauntBot started)", top, 150, "Friend", 200, "Server", 230, "When", 110);
+        Btn("Block friend", 580, top + 20, 120, Eye, (s, e) => { var x = Pick(recentList) as HauntBot.Seen; if (x != null && Ask("Block " + x.Name + "? They can't scare your game from any server.")) { HauntBot.Block("u" + x.Uid, x.Name); Fill(); } });
+        Btn("Block server", 580, top + 52, 120, Eye, (s, e) => { var x = Pick(recentList) as HauntBot.Seen; if (x != null && x.Gid != null && Ask("Block the whole server '" + HauntBot.GName(x.Gid) + "'? Nobody there can scare your game.")) { HauntBot.Block("g" + x.Gid, HauntBot.GName(x.Gid)); Fill(); } });
+        top += 184;
+        blockList = List("Blocked (friends: in every server; servers: everyone in it)", top, 120, "Who", 260, "Kind", 90, "Since", 190);
+        Btn("Unblock", 580, top + 20, 120, Purple, (s, e) => { var k = Pick(blockList) as string; if (k != null) { HauntBot.Unblock(k); Fill(); } });
+        Controls.Add(new Label { Text = "In Discord the player can also type /haunt-block user:@name (or server:True) and /haunt-unblock.", Left = 10, Top = top + 146, Width = 690, Height = 18, ForeColor = Dim });
+        ClientSize = new Size(712, top + 172);
+        tick = new System.Windows.Forms.Timer { Interval = 3000 };
+        tick.Tick += (s, e) => Fill();
+        Load += (s, e) => { Fill(); tick.Start(); };
+        FormClosed += (s, e) => tick.Stop();
+    }
+    protected static object Pick(ListView l) { return l.SelectedItems.Count > 0 ? l.SelectedItems[0].Tag : null; }
+    protected bool Ask(string q) { return MessageBox.Show(this, q, "HauntBot", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes; }
+    protected static void Keep(ListView l, List<ListViewItem> items)
+    {
+        // refill without losing the selection (same Tag key)
+        string sel = l.SelectedItems.Count > 0 ? l.SelectedItems[0].Name : null;
+        l.BeginUpdate(); l.Items.Clear(); foreach (var i in items) l.Items.Add(i);
+        if (sel != null) { var f = l.Items.Find(sel, false); if (f.Length > 0) f[0].Selected = true; }
+        l.EndUpdate();
+    }
+    protected virtual void Fill()
+    {
+        Keep(recentList, HauntBot.RecentHaunters().Select(x => new ListViewItem(new[] { x.Name, HauntBot.GName(x.Gid), x.At.ToString("HH:mm:ss") }) { Tag = x, Name = x.Uid + "/" + x.Gid,
+            ForeColor = HauntBot.IsBlocked(x.Uid, x.Gid) ? Dim : CText }).ToList());
+        Keep(blockList, HauntBot.BlockList().Select(b => new ListViewItem(new[] { b[1], b[0][0] == 'u' ? "friend" : "server", b[2] }) { Tag = b[0], Name = b[0] }).ToList());
+    }
+}
+
 class LiveLogForm : Form
 {
     class Entry { public string Time, Src, Text; public bool Spoiler; }

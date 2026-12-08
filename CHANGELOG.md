@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.67
+- **Block a friend or a whole server.** HauntBot window > "Servers and blocks": friends who tried to scare you lately
+  (name, server, time, never the scare) with "Block friend" and "Block server", and your blocked list with "Unblock".
+  In Discord the player can type /haunt-block user:@name (or server:True for the server you type it in) and
+  /haunt-unblock. Only the player whose game it is can block (after /haunt-iam).
+- A block works at once: new scares, voice clips, soundboard sounds, pots, rituals, the panel and PANIC from them are
+  refused ("You can't haunt this player."), their waiting scares are cancelled, and the game drops the ones it was
+  holding while you slept or paused.
+- Blocks are per PC: when two players share one bot, each player's blocks only protect their own game.
+- When the bot is kicked from a server, HauntBot forgets it (no more errors from updating its commands there) and
+  cancels scares from there that were still waiting. A deleted Haunter role is forgotten too.
+
 ## 1.9.66
 - **See which Discord server a scare came from.** The HauntBot window now shows "Bob (Big Server) scared you." for
   every friend's scare, even with Surprise on. It never says which scare. Waiting scares show "sent a scare that waits".

@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.66"
+local VERSION = "haunt 1.9.67"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -3496,6 +3496,15 @@ local function command(line)
     elseif w[1] == "panic" then if from ~= "inbox" then log("PANIC from " .. from .. via_of(srv)) end; panic()
     elseif w[1] == "stress" then stress(w[2] or "all", w[3])
     elseif w[1] == "reload" then settings_text = nil; load_settings(true)
+    elseif w[1] == "drop" and w[2] then   -- 1.9.67 HauntBot blocked a friend (u<id>) or a server (g<id>): drop their held scares
+        local kind, id, n = w[2]:sub(1, 1), w[2]:sub(2), 0
+        for i = #HELD.list, 1, -1 do
+            local h = HELD.list[i]
+            if (kind == "u" and not h.payers and key_of(h.from) == w[2]) or (kind == "g" and h.srv and h.srv:match("^(%d+):") == id) then
+                table.remove(HELD.list, i); n = n + 1
+            end
+        end
+        log(string.format("blocked %s %s: dropped %d waiting scare(s)", kind == "u" and "friend" or "server", id, n))
     elseif w[1] == "notice" then FXF.notice_add(w)   -- HauntBot update alerts as a game popup
     elseif w[1] == "wallet" then FXF.wal_merge(w[2], w[3], w[4], w[5], w[6])   -- 1.9.36: HauntBot, another player's copy
     elseif w[1] == "fx" then
