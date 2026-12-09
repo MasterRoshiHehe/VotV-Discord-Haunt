@@ -264,6 +264,7 @@ M.DEFS[#M.DEFS + 1] = { key = "vd_drop",  label = "Vent doll: head below the ven
 M.DEFS[#M.DEFS + 1] = { key = "vd_out",   label = "Vent doll: head past vent centre (cm)", kind = "num", def = 10, min = -40, max = 60, step = 2 }
 M.DEFS[#M.DEFS + 1] = { key = "vd_len",   label = "Vent doll: doll height (cm)", kind = "num", def = 180, min = 120, max = 220, step = 5 }
 M.DEFS[#M.DEFS + 1] = { key = "vd_ceiling", label = "Vent doll: bare ceiling if no vent", kind = "tog", def = 0 }
+M.DEFS[#M.DEFS + 1] = { key = "vd_grille", label = "Vent doll: mounted Multipack grille blocks a vent within (cm)", kind = "num", def = 150, min = 0, max = 500, step = 10 }
 local VENTS = { list = nil, busy = false, n = 0, ms = 0 }
 local function vent_scan(sync)
     if VENTS.busy then return end
@@ -327,6 +328,13 @@ local function doll_spot(cam, yaw, fixed)
             end
         end
     end
+    -- 1.9.77 (user 2026-12-09): People Multipack restores 4 vent grilles (prop_vent_C with a valid PM_VentAnchor; its
+    -- `static` stays true until the crowbar or a hook knocks the grille off). A doll can't come out through one.
+    local grilles = {}
+    for _, v in ipairs(FindAllOf("prop_vent_C") or {}) do
+        local ok, on = pcall(function() return H.valid(v) and v.PM_VentAnchor and v.PM_VentAnchor:IsValid() and v.static == true end)
+        if ok and on then grilles[#grilles + 1] = H.loc(v) end
+    end
     for _, cls in ipairs({ "prop_vent_C", "prop_ventStatic_C" }) do
         for _, v in ipairs(FindAllOf(cls) or {}) do
             if H.valid(v) then
@@ -338,7 +346,15 @@ local function doll_spot(cam, yaw, fixed)
             end
         end
     end
-    if best then return best.at, best.kind end
+    if best then
+        for _, g in ipairs(grilles) do
+            if H.dist(g, best.at) < S.vd_grille then
+                return nil, string.format("a People Multipack vent grille is in place over the nearest vent (%.1f m from it, %d grille(s) mounted, block radius %d cm)",
+                    H.dist(g, best.at) / 100, #grilles, S.vd_grille)
+            end
+        end
+        return best.at, best.kind
+    end
     if S.vd_ceiling == 0 then
         return nil, string.format("no ceiling vent in view 1.5-8 m away (%d vent mesh(es) in this level)", #(VENTS.list or {}))
     end

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.77
+- **Vent doll (scare 48) respects People Multipack's vent grilles.** People Multipack puts four grilles back on the
+  base's ceiling vents. While the grille is on the vent the doll would use, the scare is cancelled and no Spook Points
+  are used (the friend is told why). Knock the grille off (crowbar, or a hook pulled tight) and the doll can come out
+  of that vent again. Without People Multipack nothing changes.
+- F7 > Debug [SPOILERS] > Scare tuning > Scare details > "Vent doll: mounted Multipack grille blocks a vent within (cm)": default 150, 0 = off.
+
 ## 1.9.76
 - **Fix: the blurry dark screen edges could stay on after a spook** (until you saved and reloaded). It is the game's own
   "you saw something" pulse that Haunt uses for the jump sting, figures fading away when seen, and Sikke's
