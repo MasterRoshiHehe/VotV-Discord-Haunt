@@ -1983,12 +1983,13 @@ local SHOW_NOTES = { 0, 4, 7, 12, 11, 7, 4, 5, 2, 7, 4, 0 }
 local TY = { gen = 0, run = nil }   -- 85 / 87
 local ST = { gen = 0, run = nil }   -- 86 / 88
 
-local function toy_end(why, forget)
+local function toy_end(why, forget, poof)
     local r = TY.run
     if not r then return end
     TY.gen = TY.gen + 1
     TY.run = nil
-    if not forget and r.a then kill_actor(r.a, false) end
+    -- 1.9.78: the toy that times out unseen leaves in the shadow figure's smoke (main's FXF.poof), like placed items
+    if not forget and r.a then if poof and H.poof then H.poof(r.a, r.id .. ": toy's time is up") else kill_actor(r.a, false) end end
     log(string.format("%s: %s (%d move(s), lit %.1f s)", r.id, why, r.moves, r.lit))
 end
 -- is the flashlight beam on this point (within fn_toy_beam deg, 15 m, nothing in between but the toy itself)?
@@ -2042,7 +2043,7 @@ local function toy(id, fixed)
             toy_end("picked up: dropped, gone, " .. (small and "a breath" or "a quiet sting"))
             return
         end
-        if now - r.t0 >= cap then toy_end(string.format("%.0f s cap: gone unseen", cap)); return end
+        if now - r.t0 >= cap then toy_end(string.format("%.0f s cap: gone unseen", cap), nil, true); return end
         local hd = math.sqrt((c.X - r.at.X) ^ 2 + (c.Y - r.at.Y) ^ 2)
         if hd <= 100 then
             local s

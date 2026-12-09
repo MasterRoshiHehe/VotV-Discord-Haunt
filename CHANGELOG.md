@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.9.78
+- **Items left by spooks now vanish in shadow smoke.** When an item placed by a spook (the creepy item behind you,
+  the one by the door, a dropped item, the toy that was never found) reaches its time, it no longer just blinks out:
+  it fades away in the same dark smoke the shadow figure leaves behind, with the shadow figure's whisper. If you are
+  carrying it, you drop it first. At most 4 vanish at the same time (more are removed plainly).
+- Haunt menu (F7) > Haunt settings > "Items vanish in shadow smoke": on/off (default on).
+- Haunt menu (F7) > Audio > "Item vanish whisper volume": default 0.8, 0 = silent.
+- F7 > Debug [SPOILERS] > Scare tuning > Scare details: fade time (1.5 s), most at once (4), most smoke puffs per item (8).
+- **HauntBot: new /haunt-search** (user: /spook was slow and hard to navigate). Type a word, pick a theme (lights,
+  sounds, doors, creatures, hunts, screens, things that move) or a max price, or ask for discounted ones only. The
+  answer comes at once (only you see it): every match with its price, discount and cooldown, and a pick list that
+  sends the scare right away. Buttons on it: New search (a small pop-up box), Discounts, and a theme list to browse.
+  /spook stays for delays and skips.
+- **HauntBot: new /discounts.** Shows what is cheaper right now and why: big scares at half price, a calm player
+  (cheaper prices), night shift, a mission's free scare, your free scare of today, cheaper tease payoffs, then the
+  discounted scares with the biggest saving first, with the same pick list to send one.
+- **Also in this update** (1.9.76 and 1.9.77 were never released on their own): blurry dark screen edges no longer
+  stay on after a spook (1.9.76), and the vent doll is cancelled, with no Spook Points used, while a People Multipack
+  grille covers its vent (1.9.77). Details below.
+
 ## 1.9.77
 - **Vent doll (scare 48) respects People Multipack's vent grilles.** People Multipack puts four grilles back on the
   base's ceiling vents. While the grille is on the vent the doll would use, the scare is cancelled and no Spook Points

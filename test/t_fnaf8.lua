@@ -136,7 +136,10 @@ reset(); LR.vis = false; W.settings({ fn_toy_cap = 20 }); lp = logpos()
 start("fn_toy"); d = doll()
 W.trace_fn = function(a, b) if a.X == b.X and a.Y == b.Y and b.Z < a.Z then return true, V(a.X, a.Y, 0) end return true, b end   -- every step blocked
 W.step(21)
-check("T7b cap", d._dead and d.moves == 0 and since(lp):find("toy: 20 s cap: gone unseen"), since(lp)); idle("T7b")
+check("T7b cap: fading, not gone at once (1.9.78)", not d._dead, since(lp))
+W.step(2.5)
+check("T7b cap", d._dead and d.moves == 0 and since(lp):find("toy: 20 s cap: gone unseen"), since(lp))
+check("T7b cap: shadow smoke (1.9.78)", since(lp):find("toy's time is up: vanished in shadow smoke", 1, true), since(lp)); idle("T7b")
 W.settings({ fn_toy_cap = 60 })
 -- T8: 87 small: 6-8 m, 1.5 s of light, reaching = a breath
 reset(); LR.vis = false; lp = logpos()

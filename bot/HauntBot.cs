@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.76";
+    internal const string Version = "1.9.78";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -1998,6 +1998,210 @@ static class HauntBot
             if (string.Equals(Str(r, "name"), roleName, StringComparison.OrdinalIgnoreCase)) { haunterRole[gid] = Str(r, "id"); return; }
     }
 
+    // ---------------------------------------------------------------- 1.9.78 /haunt-search and /discounts
+    // User 2026-12-09: /spook was hard to navigate and slow. /haunt-search answers at once with a hidden card: the
+    // matching scares with price (discount, cooldown), a pick list that sends the chosen scare right away, a theme list
+    // and buttons (New search = a pop-up box, Discounts, All scares). Plain options, no autocomplete: every HauntBot
+    // answers every keystroke of an autocomplete, which is what made /spook slow. /discounts = what is cheaper now.
+    internal static readonly string[][] SearchThemes = {
+        new[] { "lights", "Lights and power", "light,flicker,flashlight,power,blackout,lamp,dark,red_light,switch,showtime" },
+        new[] { "sounds", "Sounds", "sound,knock,bang,breath,steps,footsteps,whisper,laugh,chime,tune,hum,clock,static,noise,scrape,echo,infrasound,quiet,clatter,slam,click,tick,voice,tease_" },
+        new[] { "doors", "Doors, cupboards, vents", "door,cupboard,cupboards,vent,shut,lockdown" },
+        new[] { "creatures", "Figures and creatures", "figure,ghost,mannequin,stalker,watcher,sk_,kerfur,friend,doll,toy,eyes,roach,asmongold,lurker,presence,interference,shadow,ceiling,visitor,jerky,mimic,sikke" },
+        new[] { "hunts", "Hunts and chases", "hunt,chase,runner,lockdown,shut_in,shut_short,caught,storm,fog" },
+        new[] { "screens", "Screens, emails, cameras", "screen,computer,email,terminal,cam_,guide,ready,camera" },
+        new[] { "objects", "Things that move", "moved,throw,tip,spawn,water,rearrange,atv,trip,tap" },
+    };
+    internal static bool InTheme(string theme, string id, string label)
+    {
+        var t = SearchThemes.FirstOrDefault(x => x[0] == theme);
+        if (t == null) return true;
+        var parts = (label + " " + id.Replace('_', ' ')).ToLowerInvariant().Split(new[] { ' ', ',', '-', '(', ')', ':', '+', '!', '?', '.' }, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var k in t[2].Split(','))
+            if (k.Contains("_") ? id.StartsWith(k) : parts.Any(p => p.StartsWith(k))) return true;
+        return false;
+    }
+    internal class Hit { public string Id, Name; public int Cost, Base, CdLeft; public int Off { get { return Cost >= 0 && Base > Cost ? (int)Math.Round((Base - Cost) * 100.0 / Base) : 0; } } }
+    // cur = prices now, bas = base prices (before big-scare half price, heat, night shift); m/age = status for cooldowns
+    internal static List<Hit> SearchHits(string q, string theme, int maxPrice, bool saleOnly, Dictionary<string, int> cur, Dictionary<string, int> bas, Dictionary<string, string> m, long age)
+    {
+        var scored = new List<KeyValuePair<int, Hit>>();
+        foreach (var x in SpookSearchList(cur))
+        {
+            string id = x[0], name = Label(id);
+            int c, b;
+            if (!cur.TryGetValue(id, out c)) c = -1;
+            if (!bas.TryGetValue(id, out b)) b = c;
+            if (maxPrice > 0 && (c < 0 || c > maxPrice)) continue;
+            if (saleOnly && !(c >= 0 && b > c)) continue;
+            if (!string.IsNullOrEmpty(theme) && !InTheme(theme, id, name)) continue;
+            int sc = string.IsNullOrWhiteSpace(q) ? 1 : SearchScore(q, name, id);
+            if (sc <= 0) continue;
+            string cd; long left = 0;
+            if (m != null && m.TryGetValue("cd_" + id, out cd) && long.TryParse(cd, out left)) left -= age;
+            scored.Add(new KeyValuePair<int, Hit>(sc, new Hit { Id = id, Name = name, Cost = c, Base = b, CdLeft = (int)Math.Max(0, left) }));
+        }
+        return scored.OrderByDescending(k => k.Key).ThenBy(k => k.Value.Cost < 0 ? int.MaxValue : k.Value.Cost)
+            .ThenBy(k => k.Value.Name, StringComparer.OrdinalIgnoreCase).Select(k => k.Value).ToList();
+    }
+    internal static string HitPrice(Hit h)
+    {
+        string s = h.Cost < 0 ? "price varies" : Pts(h.Cost);
+        if (h.Off > 0) s += " (was " + h.Base + ", " + h.Off + "% cheaper!)";
+        if (h.CdLeft > 0) s += ", cooldown " + Span(h.CdLeft);
+        return s;
+    }
+    static string Cut(string s, int n) { return s == null ? "" : s.Length <= n ? s : s.Substring(0, n - 3) + "..."; }
+    static Dictionary<string, object> Row(params object[] c) { return new Dictionary<string, object> { { "type", 1 }, { "components", c } }; }
+    // pick list (sends the scare: fxs:<player>), theme list, buttons. tg = player name or "".
+    static List<object> SearchComps(List<Hit> pick, string tg, bool discounts)
+    {
+        var comps = new List<object>();
+        if (pick.Count > 0)
+            comps.Add(Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Cut("fxs:" + tg, 100) }, { "placeholder", "Pick a scare to send it now" },
+                { "options", pick.Take(25).Select(h => (object)new Dictionary<string, object> { { "label", Cut(h.Name, 100) }, { "value", h.Id }, { "description", Cut(HitPrice(h), 100) } }).ToArray() } }));
+        var themes = new List<object> { new Dictionary<string, object> { { "label", "All scares" }, { "value", "all" } } };
+        themes.AddRange(SearchThemes.Select(t => (object)new Dictionary<string, object> { { "label", t[1] }, { "value", t[0] } }));
+        themes.Add(new Dictionary<string, object> { { "label", "Discounted now" }, { "value", "sale" } });
+        comps.Add(Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Cut("hst:" + tg, 100) }, { "placeholder", "Browse by theme" }, { "options", themes.ToArray() } }));
+        comps.Add(Row(Btn(1, "New search", "hsn:" + tg), Btn(2, discounts ? "All scares" : "Discounts", (discounts ? "hsa:" : "hsd:") + tg)));
+        return comps;
+    }
+    internal static Dictionary<string, object> SearchCard(string q, string theme, int maxPrice, bool saleOnly, string target)
+    {
+        long age;
+        var m = ReadStatus(out age);
+        bool live = age <= PriceFreshSeconds;
+        var hits = SearchHits(q, theme, maxPrice, saleOnly, Prices(), BoardBasePrices(null), live ? m : null, age);
+        var what = new List<string>();
+        if (!string.IsNullOrWhiteSpace(q)) what.Add("\"" + q.Trim() + "\"");
+        var th = SearchThemes.FirstOrDefault(x => x[0] == theme);
+        if (th != null) what.Add(th[1].ToLowerInvariant());
+        if (maxPrice > 0) what.Add("up to " + Pts(maxPrice));
+        if (saleOnly) what.Add("discounted now");
+        var sb = new StringBuilder();
+        sb.Append("\U0001F50E **" + hits.Count + " scare" + (hits.Count == 1 ? "" : "s") + "** " + (what.Count > 0 ? "for " + string.Join(", ", what) : "(all)") + (PlayerName != "" ? ", " + PlayerName + "'s prices" : "") + ".");
+        if (!live) sb.Append("\nThe game is not running, so these are the normal prices.");
+        if (hits.Count == 0) sb.Append("\nNothing found. Try one word (light, door, steps), a theme below, or New search.");
+        int shown = 0;
+        foreach (var h in hits)
+        {
+            string l = "\n• **" + h.Name + "**: " + HitPrice(h);
+            if (shown == 25 || sb.Length + l.Length > 1750) break;
+            sb.Append(l); shown++;
+        }
+        if (shown < hits.Count) sb.Append("\n...and " + (hits.Count - shown) + " more. Add a word, a theme or a max price.");
+        if (shown > 0) sb.Append("\nPick one below to send it now. Want a delay or skip? Use /spook.");
+        return new Dictionary<string, object> { { "content", sb.ToString() }, { "components", SearchComps(hits.Take(shown).ToList(), target ?? "", false).ToArray() } };
+    }
+    internal static Dictionary<string, object> DiscountCard(string target, string uid)
+    {
+        long age;
+        var m = ReadStatus(out age);
+        var sb = new StringBuilder("\U0001F3F7 **Discounts right now**" + (PlayerName != "" ? " in " + PlayerName + "'s game" : "") + ":");
+        if (age > 15)
+        {
+            sb.Append("\nThe player's game is not running, so nothing is discounted right now. Discounts show while they play.");
+            return new Dictionary<string, object> { { "content", sb.ToString() }, { "components", SearchComps(new List<Hit>(), target ?? "", true).ToArray() } };
+        }
+        bool me = uid != null && IsMe(uid);   // the player: no heat, mission or tease hints (as in /haunt-status)
+        long now = Unix(DateTime.UtcNow);
+        string v; int n;
+        if (m.TryGetValue("price_rule", out v))
+        {
+            var f = v.Split(' ');
+            if (f.Length >= 2 && f[1] != "0" && int.TryParse(f[0], out n)) sb.Append("\n• Big scares: every scare above " + Pts(n) + " costs " + f[1] + "% less (rounded up). Not the pool-only ones.");
+        }
+        if (!me)
+        {
+            if (m.TryGetValue("heat_price", out v) && v != "100" && int.TryParse(v, out n))
+                sb.Append(n < 100 ? "\n• The player is calm: every scare costs " + n + "% of its price (" + (100 - n) + "% off)." : "\n• The player is very scared: every scare costs " + n + "% of its price (more, not less).");
+            if (m.TryGetValue("nightshift", out v))
+            {
+                var f = v.Split('|'); long till;
+                if (f.Length == 2 && long.TryParse(f[0], out till) && till > now) sb.Append("\n• Night shift: every scare costs " + f[1].Trim() + " less, " + Span((int)(till - now)) + " left.");
+            }
+            if (m.TryGetValue("mission", out v))
+            {
+                var f = v.Split(new[] { '|' }, 5); long till;
+                string mfree = m.ContainsKey("mission_free") ? m["mission_free"] : "0";
+                if (f.Length == 5 && long.TryParse(f[1], out till) && till > now && mfree != "0")
+                    sb.Append("\n• Mission: scare them while they " + f[4] + " and your scare is free (up to " + mfree + " points), plus +" + f[2] + ". " + Span((int)(till - now)) + " left.");
+            }
+            if (uid != null && FreeText(m, "u" + uid).Contains("is free")) sb.Append("\n• Your first scare today is free (up to " + (GameSettingOr("daily_free_max", "4")) + " points).");
+            string tt = TeaseText(m, age);
+            if (tt != "") sb.Append("\n• Tease payoffs cheaper now:" + tt.Replace(" Armed:", ""));
+        }
+        var hits = SearchHits(null, null, 0, true, Prices(), BoardBasePrices(null), m, age)
+            .OrderByDescending(h => h.Base - h.Cost).ThenBy(h => h.Cost).ThenBy(h => h.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        if (hits.Count == 0) sb.Append("\nNo scare is cheaper than its normal price right now.");
+        else
+        {
+            sb.Append("\n**" + hits.Count + " scare" + (hits.Count == 1 ? " is" : "s are") + " cheaper now** (biggest saving first):");
+            int shown = 0;
+            foreach (var h in hits)
+            {
+                string l = "\n• **" + h.Name + "**: " + HitPrice(h);
+                if (shown == 25 || sb.Length + l.Length > 1800) break;
+                sb.Append(l); shown++;
+            }
+            if (shown < hits.Count) sb.Append("\n...and " + (hits.Count - shown) + " more (/haunt-search discounted:True with a word).");
+            hits = hits.Take(shown).ToList();
+        }
+        return new Dictionary<string, object> { { "content", sb.ToString() }, { "components", SearchComps(hits, target ?? "", true).ToArray() } };
+    }
+    static string GameSettingOr(string k, string def) { string v = null; try { v = GameSetting(k); } catch { } return string.IsNullOrEmpty(v) ? def : v; }
+    static Dictionary<string, object> SearchModal(string tg)
+    {
+        Func<string, string, string, int, Dictionary<string, object>> field = (cid, label, ph, max) => new Dictionary<string, object> { { "type", 18 }, { "label", label },
+            { "component", new Dictionary<string, object> { { "type", 4 }, { "custom_id", cid }, { "style", 1 }, { "required", false }, { "max_length", max }, { "placeholder", ph } } } };
+        return new Dictionary<string, object> { { "custom_id", Cut("hsm:" + tg, 100) }, { "title", "Search scares" },
+            { "components", new object[] { field("q", "Words", "light, door, steps, ghost...", 60), field("max", "Max price (Spook Points)", "empty = any", 2) } } };
+    }
+    // a modal's answers: custom_id -> value, whether Discord sent Label (component) or action row (components) shapes
+    internal static Dictionary<string, string> ModalValues(object node, Dictionary<string, string> into = null)
+    {
+        into = into ?? new Dictionary<string, string>();
+        var d = node as Dictionary<string, object>;
+        if (d != null)
+        {
+            if (d.ContainsKey("custom_id") && d.ContainsKey("value") && d["value"] != null) into[d["custom_id"].ToString()] = d["value"].ToString();
+            foreach (var k in new[] { "component", "components" }) if (d.ContainsKey(k)) ModalValues(d[k], into);
+        }
+        var a = node as System.Collections.IEnumerable;
+        if (a != null && !(node is string) && d == null) foreach (var x in a) ModalValues(x, into);
+        return into;
+    }
+    // buttons, theme list and pop-up box of the search card. true = handled (or another player's).
+    static bool SearchUi(string id, string tok, int type, Dictionary<string, object> data, string uid)
+    {
+        string cid = Str(data, "custom_id") ?? "";
+        var pre = new[] { "hsn:", "hsm:", "hst:", "hsd:", "hsa:" }.FirstOrDefault(x => cid.StartsWith(x));
+        if (pre == null || (type != 3 && type != 5)) return false;
+        string tg = cid.Substring(4), target = tg == "" ? null : tg;
+        if (!ForMe(target)) return true;
+        Dictionary<string, object> card;
+        if (pre == "hsn:") { TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 9 }, { "data", SearchModal(tg) } })); return true; }
+        if (pre == "hsm:")
+        {
+            var v = ModalValues(data.ContainsKey("components") ? data["components"] : null);
+            int mx = 0; string q, ms;
+            v.TryGetValue("q", out q);
+            if (v.TryGetValue("max", out ms)) int.TryParse(ms.Trim(), out mx);
+            card = SearchCard(q, null, mx, false, target);
+        }
+        else if (pre == "hst:")
+        {
+            var vals = data.ContainsKey("values") ? data["values"] as object[] : null;
+            string th = vals != null && vals.Length > 0 ? vals[0].ToString() : "all";
+            card = SearchCard(null, th == "all" || th == "sale" ? null : th, 0, th == "sale", target);
+        }
+        else if (pre == "hsd:") card = DiscountCard(target, uid);
+        else card = SearchCard(null, null, 0, false, target);
+        TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 7 }, { "data", card } }));
+        return true;
+    }
+
     static void RegisterCommands(string gid, string gname, List<string> players = null)
     {
         // players: the keeper passes the exact list; anyone else keeps the server's names and adds those here now
@@ -2056,6 +2260,15 @@ static class HauntBot
                         { "choices", EmailFrom.Select((n, i) => (object)new Dictionary<string, object> { { "name", n }, { "value", i.ToString() } }).ToArray() } }) } },
             new Dictionary<string, object> { { "name", "haunt-cancel" }, { "description", "Cancel your scares that are still waiting" }, { "type", 1 } },
             new Dictionary<string, object> { { "name", "haunt-status" }, { "description", "Is the game running, and how many Spook Points are left" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(false) : null) } },
+            new Dictionary<string, object> { { "name", "haunt-search" }, { "description", "Find a scare fast by words, theme or max price, then pick it from the list to send it" }, { "type", 1 },
+                { "options", Options(new Dictionary<string, object> { { "name", "find" }, { "description", "Words to look for, e.g. light, door, steps (empty = all)" }, { "type", 3 }, { "required", false } },
+                    new Dictionary<string, object> { { "name", "theme" }, { "description", "Only one kind of scare" }, { "type", 3 }, { "required", false },
+                        { "choices", SearchThemes.Select(t => (object)new Dictionary<string, object> { { "name", t[1] }, { "value", t[0] } }).ToArray() } },
+                    new Dictionary<string, object> { { "name", "max_price" }, { "description", "Only scares up to this many Spook Points" }, { "type", 4 }, { "required", false }, { "min_value", 0 }, { "max_value", 50 } },
+                    new Dictionary<string, object> { { "name", "discounted" }, { "description", "True = only scares that are cheaper right now" }, { "type", 5 }, { "required", false } },
+                    multi ? PlayerOption(false, " (empty = the player you picked last time)") : null) } },
+            new Dictionary<string, object> { { "name", "discounts" }, { "description", "What is cheaper right now: big scares, calm player, night shift, missions, teases" }, { "type", 1 },
+                { "options", Options(multi ? PlayerOption(false, " (empty = the player you picked last time)") : null) } },
             new Dictionary<string, object> { { "name", "haunt-pot" }, { "description", "Open a fear pot: friends chip in their Spook Points for one bigger scare (needs the " + roleName + " role)" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare (type to search)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } }, multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-vote" }, { "description", "Open a fear vote: friends put Spook Points on one of 2-3 scares (needs the " + roleName + " role)" }, { "type", 1 },
@@ -2080,7 +2293,7 @@ static class HauntBot
                     new Dictionary<string, object> { { "name", "server" }, { "description", "True = unblock this server" }, { "type", 5 }, { "required", false } }) } },
         }).ToArray();
         Http("PUT", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", Json.Serialize(cmds), true);
-        Log("Server '" + gname + "': commands /spook (search) /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /spook-tease /spook-payoff /spook-bundle /voice /haunt-email /haunt-cancel /haunt-status /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic /haunt-help /haunt-block /haunt-unblock ready" + (multi ? " for players " + (regPlayers.Count > 0 ? string.Join(", ", regPlayers) + " and " : "") + "everyone" : "") + ". " +
+        Log("Server '" + gname + "': commands /spook (search) /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /spook-tease /spook-payoff /spook-bundle /voice /haunt-email /haunt-cancel /haunt-status /haunt-search /discounts /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic /haunt-help /haunt-block /haunt-unblock ready" + (multi ? " for players " + (regPlayers.Count > 0 ? string.Join(", ", regPlayers) + " and " : "") + "everyone" : "") + ". " +
             (haunterRole.ContainsKey(gid) ? "'" + roleName + "' role found." : "No role named '" + roleName + "' yet: create it and give it to the friends who may scare you (admins of a home server always can; or set the server to Open in Servers and blocks)."));
     }
 
@@ -2195,13 +2408,14 @@ static class HauntBot
         string uid = Str(user, "id");
         string uname = Str(user, "global_name") ?? Str(user, "username") ?? "friend";
         bool admin = IsAdmin(member) && IsHome(gid);   // 1.9.68: admin powers (no cooldown, panel, PANIC) only in a home server
+        if (SearchUi(id, tok, type, data, uid)) return;   // 1.9.78 search card: theme list, buttons, pop-up box
         string scare = null, delayText = null, target = null;
 
         if (type == 2)
         {
             string name = Str(data, "name");
             target = Opt(data, "player");
-            if (IsSpook(name) && Multi)
+            if ((IsSpook(name) || name == "haunt-search" || name == "discounts") && Multi)   // 1.9.78 search/discounts remember the player too
             {
                 // every copy sees every command, so each one keeps the same "last player" per friend
                 if (target != null) LastTarget(uid, target);
@@ -2240,6 +2454,14 @@ static class HauntBot
                 return;
             }
             if (name != "haunt-panel" && name != "haunt-cancel" && !ForMe(target)) return;   // another player's command
+            if (name == "haunt-search" || name == "discounts")   // 1.9.78: no role needed to look; sending from the list checks it
+            {
+                int mx = 0; int.TryParse(Opt(data, "max_price") ?? "", out mx);
+                var card = name == "discounts" ? DiscountCard(target, uid) : SearchCard(Opt(data, "find"), Opt(data, "theme"), mx, string.Equals(Opt(data, "discounted"), "true", StringComparison.OrdinalIgnoreCase), target);
+                card["flags"] = 64;
+                TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", card } }));
+                return;
+            }
             // 1.9.67: blocked friend or server (also blocks their PANIC and panel); status and cancel still work
             if (name != "haunt-status" && name != "haunt-cancel" && name != "haunt-help" && BlockedFail(id, tok, uid, gid, target)) return;
             if (IsSpook(name))
@@ -2299,7 +2521,16 @@ static class HauntBot
         {
             string cid = Str(data, "custom_id") ?? "";
             if (cid.StartsWith("ritual:")) { RitualJoin(id, tok, cid, member, gid, uid, uname, admin); return; }
-            if (cid.StartsWith("fx:"))
+            if (cid.StartsWith("fxs:"))   // 1.9.78 pick list of /haunt-search and /discounts: fxs:<player>, the scare is the picked value
+            {
+                var vals = data.ContainsKey("values") ? data["values"] as object[] : null;
+                scare = vals != null && vals.Length > 0 && vals[0] != null ? vals[0].ToString() : null;
+                target = cid.Length > 4 ? cid.Substring(4) : null;
+                if (!ForMe(target)) return;
+                if (BlockedFail(id, tok, uid, gid, target)) return;
+                if (scare != null && Pooled.Contains(scare)) { Fail(id, tok, "That one needs friends to chip in: use /haunt-pot.", target); return; }
+            }
+            else if (cid.StartsWith("fx:"))
             {
                 string[] parts = cid.Substring(3).Split(new[] { ':' }, 2);   // fx:<scare> or fx:<scare>:<player>
                 scare = parts[0];
@@ -3498,7 +3729,9 @@ static class HauntHelp
                 break;
             case 2:
                 a("**Ways to scare**");
-                a("\u2022 /spook: search every scare by name, any price.");
+                a("\u2022 /haunt-search: the fast way. Type a word, pick a theme or a max price, then pick the scare from the list to send it.");
+                a("\u2022 /discounts: what is cheaper right now, and why.");
+                a("\u2022 /spook: search every scare by name, any price (with delay and skip).");
                 a("\u2022 /spook1, /spook2 ...: the scares of one price.");
                 a("\u2022 /spook-random: a random scare.");
                 a("\u2022 /spook-tease: a harmless little sound in the base. Sometimes a real scare follows on its own.");

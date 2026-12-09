@@ -7,6 +7,8 @@ through #haunt-bus to the chosen player's HauntBot (each friend there pays from 
 |---|---|---|---|
 | Send a scare, by price | /spook1 ... /spook10 | Price list + scare list | Same |
 | Search every scare (any price, typos ok) | /spook (1.9.33) | "Find a scare" box (1.9.33) | Same |
+| Fast search card: words, theme, max price, discounted only; pick from a list to send (1.9.78) | /haunt-search (+ New search pop-up, theme list, buttons) | "Find a scare" box + Pick a scare | Android: mirror it (docs/SEARCH.md) |
+| What is discounted now, and why (1.9.78) | /discounts | Pick a scare gold "(X% cheaper!)" tags (1.9.69) | App shows prices only; Android: mirror /discounts |
 | Random scare | /spook-random | Price list > "Random scare" | Same |
 | Tease / payoff / tease + payoff | /spook-tease, /spook-payoff, /spook-bundle | In the price lists and search | Same |
 | Delay before it happens | delay: option | Delay picker (1.9.33) | Same (app keeps it on the sender's PC) |

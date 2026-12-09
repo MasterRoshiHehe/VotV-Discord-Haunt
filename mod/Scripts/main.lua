@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.77"
+local VERSION = "haunt 1.9.78"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -102,6 +102,12 @@ local DEFS = {
     { key = "eyes_power_snd", label = "Scare 36 power-off sound", kind = "tog", def = 1 },
     { key = "items_gone_min", label = "Items vanish after (min) from", kind = "num", def = 5, min = 1, max = 120, step = 1 },
     { key = "items_gone_max", label = "Items vanish after (min) to, 0=stay", kind = "num", def = 60, min = 0, max = 240, step = 5 },
+    -- 1.9.78 (user 2026-12-09): placed items leave in the shadow figure's smoke, with a whisper
+    { key = "items_poof",     label = "Items vanish in shadow smoke", kind = "tog", def = 1 },
+    { key = "items_poof_vol", label = "Item vanish whisper volume", kind = "num", def = 0.8, min = 0, max = 2, step = 0.1 },
+    { key = "items_poof_s",   label = "Item vanish: fade time (s)", kind = "num", def = 1.5, min = 0.3, max = 5, step = 0.1 },
+    { key = "items_poof_max", label = "Item vanish: most at once", kind = "num", def = 4, min = 1, max = 20, step = 1 },
+    { key = "items_poof_puffs", label = "Item vanish: most smoke puffs per item", kind = "num", def = 8, min = 1, max = 16, step = 1 },
     { key = "flicker_mode",  label = "Flicker style",              kind = "choice", def = 0, names = { "Random", "Blinks", "Blackout", "Dying light" } },
     { key = "flicker_off_min", label = "Blackout shortest (s)",    kind = "num", def = 2,  min = 1, max = 20, step = 1 },
     { key = "flicker_off_max", label = "Blackout longest (s)",     kind = "num", def = 10, min = 1, max = 30, step = 1 },
@@ -912,8 +918,107 @@ FXF.prop_held = function(a)
     end
     return false
 end
--- A placed item vanishes again after a random 5-60 min (menu), the way the game removes props: K2_DestroyActor.
--- Not while the player holds it (checked again a minute later).
+-- 1.9.78 (user 2026-12-09: "when the items spawned despawn after a while, make sure they use that shadowman fog effect
+-- and a spooky shadow sound"). Game facts (dumps CL-18319896):
+--  * npc_insanity_genericFigure.dissolve() (the shadow man): Activate() on 11 eff_dissolveDustSmoke particle components
+--    on its body + TL_dissolve fading its material, then K2_DestroyActor. It has no vanish sound of its own; its only
+--    sound is insanityVoice_whispersGeneric_Cue at its eyes (timer_whisper), so that whisper is the vanish sound.
+--  * insanityProp_C.dissolve() (the game's own vanishing prop, a prop_C like ours): per StaticMesh material slot it reads
+--    the "tex" texture (CreateDynamicMaterialInstance of the slot's material, K2_GetTextureParameterValue), swaps the
+--    slot to a dynamic mat_object_dissolve with that "tex", then TL_dissolve drives
+--    SetScalarParameterValueOnMaterials("opacity") and K2_DestroyActor when it ends.
+-- Haunt: the same material fade (opacity 1 -> 0 over items_poof_s, 0.05 s steps on Haunt's timer loop), the figure's
+-- smoke spawned as one-shot emitters across the item's bounds (SpawnEmitterAtLocation, auto-destroy; Deactivate()d
+-- after the fade so nothing lingers), the whisper through play_at (sound safety net). The item is frozen, without
+-- collision, and let go first if held. At most items_poof_max at once (more = removed plainly). kill = how the caller
+-- removes it (mannequins keep gamemode.mannDest). Every path ends in kill(a) exactly once.
+FXF.POOF_DUST = "/Game/particles/eff_dissolveDustSmoke.eff_dissolveDustSmoke"
+FXF.POOF_MAT = "/Game/materials/basic/mat_object_dissolve.mat_object_dissolve"
+FXF.poofs = 0
+FXF.poof = function(a, why, kill)
+    kill = kill or function(x) x:K2_DestroyActor() end
+    why = tostring(why or "item")
+    if not valid(a) then return false end
+    if S.items_poof == 0 then pcall(kill, a); log(why .. ": removed (shadow smoke is off)"); return false end
+    if FXF.poofs >= S.items_poof_max then
+        pcall(kill, a); log(string.format("%s: removed plainly, %d items already vanishing (max %d)", why, FXF.poofs, S.items_poof_max))
+        return false
+    end
+    FXF.poofs = FXF.poofs + 1
+    local done, fx_list, mats, puffs = false, {}, 0, 0
+    local function finish(how)
+        if done then return end
+        done = true
+        FXF.poofs = math.max(0, FXF.poofs - 1)
+        for _, c in ipairs(fx_list) do if valid(c) then pcall(function() c:Deactivate() end) end end
+        if valid(a) then pcall(kill, a) end
+        log(string.format("%s: vanished in shadow smoke (%s; %d puffs, %d material(s) faded)", why, how, puffs, mats))
+    end
+    local ok, err = pcall(function()
+        if FXF.prop_held(a) then pcall(function() player():dropGrabObject() end) end
+        local sm = nil
+        pcall(function() sm = a.StaticMesh end)
+        if valid(sm) then pcall(function() sm:SetSimulatePhysics(false) end) end
+        pcall(function() a:SetActorEnableCollision(false) end)
+        -- where: the item's bounds (fallback: its location, 20 cm box)
+        local o, e = {}, {}
+        pcall(function() a:GetActorBounds(false, o, e, false) end)
+        if not (o.X and e.X and e.Y and e.Z) then
+            local l = loc(a); o = { X = l.X, Y = l.Y, Z = l.Z }; e = { X = 20, Y = 20, Z = 20 }
+        end
+        -- fade the item's own look (insanityProp_C.dissolve)
+        local base = asset(FXF.POOF_MAT)
+        if valid(sm) and base then
+            local kml = StaticFindObject("/Script/Engine.Default__KismetMaterialLibrary")
+            local n = 0
+            pcall(function() n = sm:GetNumMaterials() end)
+            for i = 0, math.min(n, 8) - 1 do
+                pcall(function()
+                    local src = sm:GetMaterial(i)
+                    local tex = nil
+                    if valid(src) and valid(kml) then
+                        pcall(function() local tmp = kml:CreateDynamicMaterialInstance(a, src, FName("None"), 0); tex = tmp:K2_GetTextureParameterValue(FName("tex")) end)
+                    end
+                    local mid = sm:CreateDynamicMaterialInstance(i, base, FName("None"))
+                    if valid(mid) then
+                        if valid(tex) then mid:SetTextureParameterValue(FName("tex"), tex) end
+                        mats = mats + 1
+                    end
+                end)
+            end
+            if mats > 0 then pcall(function() sm:SetScalarParameterValueOnMaterials(FName("opacity"), 1) end) end
+        end
+        -- the shadow man's smoke across the item (one puff per ~30 cm of size, 3..items_poof_puffs)
+        local fx = asset(FXF.POOF_DUST)
+        if fx then
+            local size = math.max(e.X, e.Y, e.Z) * 2
+            local k = math.max(1, math.min(S.items_poof_puffs, math.max(3, math.floor(size / 30 + 0.5))))
+            for i = 1, k do
+                local p = i == 1 and { X = o.X, Y = o.Y, Z = o.Z } or
+                    { X = o.X + rnd(-0.8, 0.8) * e.X, Y = o.Y + rnd(-0.8, 0.8) * e.Y, Z = o.Z + rnd(-0.8, 0.8) * e.Z }
+                local okc, c = pcall(function() return gps():SpawnEmitterAtLocation(player(), fx, p, ROT0, { X = 1, Y = 1, Z = 1 }, true, 0, true) end)
+                if okc then puffs = puffs + 1; if valid(c) then fx_list[#fx_list + 1] = c end end
+            end
+        end
+        -- the shadow man's whisper
+        if S.items_poof_vol > 0 then play_at(SOUNDS.whisper, { X = o.X, Y = o.Y, Z = o.Z + math.min(e.Z, 60) }, S.items_poof_vol) end
+        if mats == 0 then after(0.15, function() if valid(a) then pcall(function() a:SetActorHiddenInGame(true) end) end end) end
+        local t0, life = os.clock(), math.max(0.3, S.items_poof_s)
+        local function step()
+            if done then return end
+            if not valid(a) then finish("gone early"); return end
+            local f = (os.clock() - t0) / life
+            if f >= 1 then finish(string.format("%.1f s fade", life)); return end
+            if mats > 0 and valid(sm) then pcall(function() sm:SetScalarParameterValueOnMaterials(FName("opacity"), 1 - f) end) end
+            after(0.05, step)
+        end
+        after(0.05, step)
+    end)
+    if not ok then log(why .. ": shadow smoke failed (" .. tostring(err) .. "), removed plainly"); finish("error") end
+    return true
+end
+-- A placed item vanishes again after a random 5-60 min (menu). Not while the player holds it (checked every 5 s).
+-- 1.9.78: in the shadow figure's smoke (FXF.poof), not a plain K2_DestroyActor.
 -- shortcut: the timer lives only in this game session; an item saved and loaded again stays. Track it in a file if that matters.
 local function vanish_later(a)
     if S.items_gone_max <= 0 then return end
@@ -929,11 +1034,12 @@ local function vanish_later(a)
             after(5, go); return
         end
         -- a mannequin's ReceiveDestroyed adds 0.1 to gamemode.mannDest (the game's own mannequin event): put it back
-        local g = gamemode()
-        local before = g and g.mannDest
-        a:K2_DestroyActor()
-        if g and before then g.mannDest = before end
-        log("a placed item vanished again")
+        FXF.poof(a, "a placed item's time is up", function(x)
+            local g = gamemode()
+            local before = g and g.mannDest
+            x:K2_DestroyActor()
+            if g and before then g.mannDest = before end
+        end)
     end
     after(mins * 60, go)
 end
@@ -2776,6 +2882,7 @@ do
                 for _, v in pairs(out) do if valid(v) then FXF.scare_prop(v, true); return v end end
             end,
             prop_held = function(a) return FXF.prop_held(a) end,
+            poof = function(a, why) return FXF.poof(a, why) end,   -- 1.9.78 shadow smoke vanish
             eyer_at = function(at)
                 local a = spawn_facing("/Game/objects/eyer.eyer_C", at, function(x) x.ignoreDaySpawn = true; x.distance = 0 end)
                 if not valid(a) then return nil end
@@ -3725,8 +3832,8 @@ function FM.page_of(d)
     if d.scare then return d.scare <= 20 and "sc_a" or d.scare <= 40 and "sc_b" or d.scare <= 60 and "sc_c" or "sc_e" end
     if k:find("^fx_") then return "sc_d" end
     local MAIN = { enabled = 1, random = 1, random_min = 1, random_max = 1, surprise = 1, menu_rows = 1,
-        per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, dream_guard = 1, dream_wake_s = 1, blur_reset_s = 1, react_on = 1, tease_on = 1, update_notice = 1 }
-    local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, snd_loop_s = 1, snd_max_s = 1, remote_volume = 1, mute_discord = 1 }
+        per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, dream_guard = 1, dream_wake_s = 1, blur_reset_s = 1, items_poof = 1, react_on = 1, tease_on = 1, update_notice = 1 }
+    local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, snd_loop_s = 1, snd_max_s = 1, remote_volume = 1, mute_discord = 1, items_poof_vol = 1 }
     local BUDGET = { budget_max = 1, overflow_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1,
         price_heat = 1, price_calm = 1, price_hot = 1, price_big_from = 1, price_big_off = 1, pause_x = 1, closed_x = 1 }   -- 1.9.61 heat prices (heat.lua)
     local DISCORD = { allow_discord = 1, voice_seconds = 1, panic_refund = 1, where_on = 1 }
@@ -3748,7 +3855,7 @@ function FM.page_of(d)
     elseif k:find("^tease_") then return "t_tease"
     elseif k:find("^nightfall") then return "t_night"
     elseif k:find("^fn_") then return "t_fnaf"   -- 1.9.38 FNAF scares
-    elseif k:find("^figure_") or k:find("^items_gone_") or k == "spawn_max" or k == "email_from" or k == "reveal_light"
+    elseif k:find("^figure_") or k:find("^items_gone_") or k:find("^items_poof_") or k == "spawn_max" or k == "email_from" or k == "reveal_light"
         or k:find("^dontmove_") or k:find("^fakesafe_") or k:find("^asm_") or k:find("^cup_") or k:find("^vd_") then return "t_details" end
     return "t_other"
 end
@@ -4148,7 +4255,7 @@ local function forget_world(why)
     for _, e in pairs(EFFECTS) do if rawget(e, "stop") then pcall(e.stop, why, true) end end   -- 44-46
     hunt_busy, stalker_busy, remote_until = false, false, 0
     lights_busy, power_busy, flash_busy, trip_busy = nil, nil, nil, false
-    cup_gen = cup_gen + 1; cup_loud = {}; turned_on = {}; spawned = {}
+    cup_gen = cup_gen + 1; cup_loud = {}; turned_on = {}; spawned = {}; FXF.poofs = 0   -- 1.9.78
     stress_gen = stress_gen + 1
     SCAN = {}
     if FXF.heat then pcall(FXF.heat.stop, why) end   -- 1.9.26
