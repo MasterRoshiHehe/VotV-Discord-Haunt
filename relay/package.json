@@ -1,0 +1,17 @@
+{
+  "name": "haunt-relay",
+  "version": "1.0.0",
+  "description": "Relay for the Haunt Companion phone app (Cloudflare Worker)",
+  "main": "src/index.js",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test": "node test/relay.test.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "^4.172.1",
+    "ws": "^8.23.2"
+  },
+  "private": true
+}

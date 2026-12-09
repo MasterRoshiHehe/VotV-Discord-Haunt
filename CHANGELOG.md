@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.9.80
+- **New: Haunt Companion, an Android app.** Friends log in with Discord and scare you from their phone: the Player board (pick a scare, delay, Skip wait, PANIC, emails, Cancel waiting), fear pots, votes and rituals, voice clips and the soundboard, the How to pages, and the answers from your game. It looks like the HauntBot window and updates itself from this page (checked against SHA256SUMS.txt).
+- **HauntBot: "Phone app" button** (off by default). Tick it so phones can reach your game through the Haunt relay. A pairing code lets your own phone control your HauntBot (start/stop, PANIC, settings, servers and blocks, updates, logs).
+- Download `HauntCompanion-<version>.apk` below on your phone (Android 8 or newer).
+
+## 1.9.79
+- **Sikke hide and seek is now called "Hide and Sikke"** (mod, F7 menu, HauntBot, Discord).
+- **He hides much longer:** 240 s instead of 90 s (F7 > Haunt settings > "Hide and Sikke: time to find him (s)", 60-280).
+- **He moves:** every 30-60 s (random) he crawls quietly to a new hiding spot, along a route you can't see. If no hidden route exists he stays put. Settings: "Hide and Sikke: crawls to a new spot every (s) from / up to" and "crawl speed (m/s)".
+- **The ending is louder:** when he catches you after time runs out, "Get a" now comes from right behind you and loud (it was 4 m away and quiet, lost under the breaker and the heartbeat).
+
 ## 1.9.78
 - **Items left by spooks now vanish in shadow smoke.** When an item placed by a spook (the creepy item behind you,
   the one by the door, a dropped item, the toy that was never found) reaches its time, it no longer just blinks out:

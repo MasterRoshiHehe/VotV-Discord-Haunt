@@ -40,13 +40,16 @@ M.DEFS = {
     { key = "sk_cr_max_s", label = "Sikke closer: gives up after (s)", kind = "num", def = 120, min = 30, max = 300, step = 10 },
     { key = "sk_scr_m", label = "Sikke at a screen: behind the player (m)", kind = "num", def = 1.0, min = 0.5, max = 3, step = 0.1 },
     { key = "sk_scr_blink", label = "Sikke at a screen: stays (s) after the player sees him", kind = "num", def = 0.6, min = 0.3, max = 3, step = 0.1 },
-    { key = "sk_hs_s", label = "Sikke hide and seek: time to find him (s)", kind = "num", def = 90, min = 30, max = 240, step = 10 },
-    { key = "sk_hs_gap", label = "Sikke hide and seek: 'Heeere' every (s)", kind = "num", def = 20, min = 5, max = 60, step = 5 },
-    { key = "sk_hs_no_m", label = "Sikke hide and seek: one 'No' when the player is within (m)", kind = "num", def = 10, min = 3, max = 20, step = 1 },
-    { key = "sk_hs_amb_m", label = "Sikke hide and seek: ambush ('virgin') when the player is within (m)", kind = "num", def = 2, min = 1, max = 4, step = 0.5 },
-    { key = "sk_hs_late", label = "Sikke hide and seek: bike / not good lines after (s unfound)", kind = "num", def = 40, min = 10, max = 120, step = 5 },
-    { key = "sk_hs_bike_m", label = "Sikke hide and seek: 'Is this your bike' if he hides within (m) of the ATV", kind = "num", def = 10, min = 3, max = 30, step = 1 },
-    { key = "sk_hs_far_m", label = "Sikke hide and seek: 'That's not good' if the player is farther than (m)", kind = "num", def = 12, min = 5, max = 25, step = 1 },
+    { key = "sk_hs_s", label = "Hide and Sikke: time to find him (s)", kind = "num", def = 240, min = 60, max = 280, step = 10 },   -- 1.9.79: was 90; under the 300 s big-scare watchdog
+    { key = "sk_hs_move_min", label = "Hide and Sikke: crawls to a new spot every (s) from", kind = "num", def = 30, min = 10, max = 120, step = 5 },
+    { key = "sk_hs_move_max", label = "Hide and Sikke: crawls to a new spot every (s) up to", kind = "num", def = 60, min = 10, max = 180, step = 5 },
+    { key = "sk_hs_crawl", label = "Hide and Sikke: crawl speed (m/s)", kind = "num", def = 1.2, min = 0.4, max = 3, step = 0.1 },
+    { key = "sk_hs_gap", label = "Hide and Sikke: 'Heeere' every (s)", kind = "num", def = 20, min = 5, max = 60, step = 5 },
+    { key = "sk_hs_no_m", label = "Hide and Sikke: one 'No' when the player is within (m)", kind = "num", def = 10, min = 3, max = 20, step = 1 },
+    { key = "sk_hs_amb_m", label = "Hide and Sikke: ambush ('virgin') when the player is within (m)", kind = "num", def = 2, min = 1, max = 4, step = 0.5 },
+    { key = "sk_hs_late", label = "Hide and Sikke: bike / not good lines after (s unfound)", kind = "num", def = 40, min = 10, max = 120, step = 5 },
+    { key = "sk_hs_bike_m", label = "Hide and Sikke: 'Is this your bike' if he hides within (m) of the ATV", kind = "num", def = 10, min = 3, max = 30, step = 1 },
+    { key = "sk_hs_far_m", label = "Hide and Sikke: 'That's not good' if the player is farther than (m)", kind = "num", def = 12, min = 5, max = 25, step = 1 },
     { key = "sk_cc_n", label = "Sikke copycat: copies before the ending", kind = "num", def = 5, min = 1, max = 10, step = 1 },
     { key = "sk_cc_s", label = "Sikke copycat: gives up after (s)", kind = "num", def = 300, min = 60, max = 900, step = 30 },
     { key = "sk_box_m",  label = "Sikke big: 'don't' at power box within (m)", kind = "num", def = 5, min = 1, max = 10, step = 0.5 },
@@ -55,11 +58,11 @@ M.DEFS = {
 M.ORDER = { "sk_shock", "sk_peek", "sk_dont", "sk_window", "sk_behind", "sk_closer", "sk_screen", "sk_creep", "sk_hide", "sk_field", "sk_copy" }
 M.LABEL = { sk_shock = "Sikke: get a SHOCK", sk_peek = "Sikke: peek", sk_dont = "Sikke: don't do it", sk_window = "Sikke: window",
     sk_behind = "Sikke: behind you", sk_closer = "Sikke: closer every time", sk_screen = "Sikke: behind you at a screen", sk_creep = "Sikke: behind you, then closer",
-    sk_hide = "Sikke: hide and seek", sk_field = "Sikke: field trip", sk_copy = "Sikke: copycat" }
+    sk_hide = "Hide and Sikke", sk_field = "Sikke: field trip", sk_copy = "Sikke: copycat" }
 M.BOT_NAME = { sk_shock = "Sikke: Get a SHOCK (big)", sk_peek = "Sikke peeks: What?", sk_dont = "Sikke: no don't do it", sk_window = "Sikke at the window",
     sk_behind = "Sikke behind you: Heeere", sk_closer = "Sikke: closer every time you look away", sk_screen = "Sikke behind you at the computer",
     sk_creep = "Sikke behind you, then closer and closer",
-    sk_hide = "Sikke: hide and seek (big)", sk_field = "Sikke: field trip (big, outside)", sk_copy = "Sikke: copycat" }
+    sk_hide = "Hide and Sikke (big)", sk_field = "Sikke: field trip (big, outside)", sk_copy = "Sikke: copycat" }
 M.NOT_RANDOM = { sk_shock = true, sk_hide = true, sk_field = true }
 M.TESTS = {
     { id = "sk_voice_right", label = "Sikke voice: 'What?' 6 m to your right", fx = "sikke" },
@@ -72,7 +75,7 @@ M.TESTS = {
     { id = "sk_t_closer", label = "Sikke: closer every time you look away (ends in SHOCK)", fx = "sk_closer" },
     { id = "sk_t_screen", label = "Sikke: behind you at a screen (sit at a computer first)", fx = "sk_screen" },
     { id = "sk_t_creep", label = "Sikke: behind you, then closer (ends in SHOCK)", fx = "sk_creep" },
-    { id = "sk_t_hide", label = "Sikke: hide and seek (big, base; find him with the flashlight in 60 s)", fx = "sk_hide" },
+    { id = "sk_t_hide", label = "Hide and Sikke (big, base; 90 s, he crawls to a new spot every 20-30 s)", fx = "sk_hide" },
     { id = "sk_t_field", label = "Sikke: field trip (big, stand OUTSIDE)", fx = "sk_field" },
     { id = "sk_t_copy", label = "Sikke: copycat (switch lights on / open doors)", fx = "sk_copy" },
     { id = "sk_t_shock", label = "Sikke: get a SHOCK (big, needs base power on)", fx = "sk_shock" },
@@ -1570,9 +1573,9 @@ local function face_put(b)
     pcall(function() b.a:K2_SetActorLocationAndRotation(p, { Pitch = -(pp or 0), Yaw = yy + 180, Roll = 0 }, false, {}, true) end)
 end
 -- "Get a" from `at`, SHOCK right after it, face glued until SHOCK is out; then done(why)
-local function get_a_shock(b, alive, tag, done)
+local function get_a_shock(b, alive, tag, done, at, vol)
     local c0 = cam_rot()
-    M.say("get_a", b and H.loc(b.a) and { X = H.loc(b.a).X, Y = H.loc(b.a).Y, Z = H.loc(b.a).Z + 150 } or c0, 1.3, false)
+    M.say("get_a", at or (b and H.loc(b.a) and { X = H.loc(b.a).X, Y = H.loc(b.a).Y, Z = H.loc(b.a).Z + 150 }) or c0, vol or 1.3, false)
     local rec, t0 = nil, os.clock()
     after_words(find_vo("get_a"), function()
         if not alive() then return end
@@ -1633,33 +1636,51 @@ local function hs_cleanup(why)
     if HS.groups then groups_set(HS.groups, true); HS.groups = nil end
     get_up(why)
 end
-local function hide_run(fixed)
-    if not H.indoors() then return false, "not usable now: the player is outside (base only)" end
-    local c = cam_rot()
-    if not c then return false, "no camera" end
-    local feet = H.feet_z()
-    -- hiding spot: under base lamps first (rooms), else random; same floor, real cover, room for the body
+-- a hiding spot 8-25 m from the camera on the player's floor: under a base lamp first (rooms), else random; on the
+-- navmesh (floor_at), room for the body, hidden from the camera, a roof; at least 5 m from `avoid` (his last spot)
+local function hs_find_spot(c, feet, avoid)
     local spots = {}
     for _, l in ipairs(lamps()) do
         local f = floor_at({ X = l.X, Y = l.Y, Z = l.Z - 30 })
         if f and math.abs(f - feet) < 60 then
             local q = { X = l.X, Y = l.Y, Z = f }
             local d = H.dist(c, q)
-            if d >= 800 and d <= 2500 and body_room(q) and hidden_from(c, { X = q.X, Y = q.Y, Z = f + 100 }) then spots[#spots + 1] = q end
+            if d >= 800 and d <= 2500 and (not avoid or H.dist(avoid, q) >= 500) and body_room(q) and hidden_from(c, { X = q.X, Y = q.Y, Z = f + 100 }) then spots[#spots + 1] = q end
         end
     end
-    local spot = spots[1] and spots[math.random(#spots)] or nil
-    if not spot then
-        for _ = 1, 40 do
-            local p = H.around(c, rnd(0, 360), rnd(800, 2000), 0)
-            local f = floor_at({ X = p.X, Y = p.Y, Z = feet + 100 })
-            if f and math.abs(f - feet) < 60 then
-                p.Z = f
-                if body_room(p) and hidden_from(c, { X = p.X, Y = p.Y, Z = p.Z + 100 })
-                    and H.trace({ X = p.X, Y = p.Y, Z = p.Z + 100 }, { X = p.X, Y = p.Y, Z = p.Z + 700 }) then spot = p; break end
-            end
+    if spots[1] then return spots[math.random(#spots)], #spots end
+    for _ = 1, 40 do
+        local p = H.around(c, rnd(0, 360), rnd(800, 2000), 0)
+        local f = floor_at({ X = p.X, Y = p.Y, Z = feet + 100 })
+        if f and math.abs(f - feet) < 60 then
+            p.Z = f
+            if (not avoid or H.dist(avoid, p) >= 500) and body_room(p) and hidden_from(c, { X = p.X, Y = p.Y, Z = p.Z + 100 })
+                and H.trace({ X = p.X, Y = p.Y, Z = p.Z + 100 }, { X = p.X, Y = p.Y, Z = p.Z + 700 }) then return p, 0 end
         end
     end
+end
+-- the game's own walking route (navmesh, as its AI uses: NavigationSystemV1.FindPathToLocationSynchronously)
+local function nav_path(a, b)
+    if not NAV then return nil end
+    local pts = nil
+    pcall(function()
+        local path = NAV:FindPathToLocationSynchronously(H.player(), a, b, nil, nil)
+        if not H.valid(path) then return end
+        local arr = path.PathPoints
+        local n = arr:GetArrayNum()
+        if n < 2 then return end
+        pts = {}
+        for k = 1, n do local v = arr[k]; pts[#pts + 1] = { X = v.X, Y = v.Y, Z = v.Z } end
+    end)
+    return pts
+end
+local function hide_run(fixed)
+    if not H.indoors() then return false, "not usable now: the player is outside (base only)" end
+    local c = cam_rot()
+    if not c then return false, "no camera" end
+    local feet = H.feet_z()
+    local spot, nlamp = hs_find_spot(c, feet, nil)
+    local spots = { n = nlamp }
     if not spot then return false, "no hiding spot 8-25 m away in the base" end
     local okb, whyb = H.big_start("sk_hide")
     if not okb then return false, whyb end
@@ -1675,13 +1696,77 @@ local function hide_run(fixed)
         H.after(t, function() if alive() then groups_set(HS.groups or {}, false) end end); t = t + rnd(0.08, 0.2)
         H.after(t, function() if alive() and not HS.dark then groups_set(HS.groups or {}, true) end end); t = t + rnd(0.15, 0.45)
     end
-    local b = M.body_spawn(spot, face(spot, c), { "crouch", "run", "idle", "scream" }, "hide")
+    local b = M.body_spawn(spot, face(spot, c), { "crouch", "run", "idle", "scream", "crawl" }, "hide")
     if not b then finish("no body"); return false, "body failed" end
     HS.b = b
     M.body_play(b, "crouch", false)
     local head = { X = spot.X, Y = spot.Y, Z = spot.Z + 80 }
-    log(string.format("hide: he hides %.1f m away (%d lamp spots), %d light groups flicker", H.dist(c, spot) / 100, #spots, #HS.groups))
+    log(string.format("hide: he hides %.1f m away (%d lamp spots), %d light groups flicker", H.dist(c, spot) / 100, spots.n or 0, #HS.groups))
     local t0, next_call = os.clock(), os.clock() + 3
+    -- 1.9.79 (user: "Hide and Sikke"): every sk_hs_move_min-max s he sneaks to a new hiding spot, crawling along the
+    -- game's navmesh route, only on a route the player can't see (else he stays and tries again a bit later)
+    local mv_min, mv_max = fixed and 20 or S.sk_hs_move_min, fixed and 30 or math.max(S.sk_hs_move_min, S.sk_hs_move_max)
+    local next_move, moving, moves = os.clock() + rnd(mv_min, mv_max), false, 0
+    local function relocate()
+        local cc = cam_rot()
+        if not cc then return end
+        for _ = 1, 4 do
+            local to = hs_find_spot(cc, H.feet_z(), spot)
+            local path = to and nav_path({ X = spot.X, Y = spot.Y, Z = spot.Z + 40 }, { X = to.X, Y = to.Y, Z = to.Z + 40 })
+            if path then
+                local ok = true
+                for k = 2, #path do
+                    local a, bb = path[k - 1], path[k]
+                    for f = 0, 1, 0.25 do
+                        local p = { X = a.X + (bb.X - a.X) * f, Y = a.Y + (bb.Y - a.Y) * f, Z = a.Z + (bb.Z - a.Z) * f + 50 }
+                        if not hidden_from(cc, p) then ok = false; break end
+                    end
+                    if not ok then break end
+                end
+                if ok then
+                    moving = true; moves = moves + 1
+                    local len = 0
+                    for k = 2, #path do len = len + H.dist(path[k - 1], path[k]) end
+                    log(string.format("hide: crawls to a new spot %.1f m along %d route points (%.1f m from the player), move %d", len / 100, #path, H.dist(cc, to) / 100, moves))
+                    M.body_play(b, "crawl", true)
+                    local k, tl, st = 2, os.clock(), os.clock()
+                    local speed = S.sk_hs_crawl * 100
+                    local cur = { X = spot.X, Y = spot.Y, Z = spot.Z }
+                    local function step()
+                        if not alive() or b.dead or not moving then return end
+                        local now = os.clock()
+                        local dtt = math.min(0.1, now - tl); tl = now
+                        local left = speed * dtt
+                        while left > 0 and k <= #path do
+                            local tgt = path[k]
+                            local d = H.dist(cur, tgt)
+                            if d <= left then cur = { X = tgt.X, Y = tgt.Y, Z = tgt.Z }; left = left - d; k = k + 1
+                            else local r = left / d; cur = { X = cur.X + (tgt.X - cur.X) * r, Y = cur.Y + (tgt.Y - cur.Y) * r, Z = cur.Z + (tgt.Z - cur.Z) * r }; left = 0 end
+                        end
+                        local fz = floor_at({ X = cur.X, Y = cur.Y, Z = cur.Z + 60 }) or cur.Z
+                        spot = { X = cur.X, Y = cur.Y, Z = fz }
+                        head = { X = spot.X, Y = spot.Y, Z = spot.Z + 50 }
+                        local tgt = path[math.min(k, #path)]
+                        pcall(function() b.a:K2_SetActorLocationAndRotation(spot, { Pitch = 0, Yaw = face(spot, tgt), Roll = 0 }, false, {}, true) end)
+                        if math.floor((now - st) / 0.7) ~= math.floor((now - st - dtt) / 0.7) then H.play_at(STEP_IN, spot, 0.5, true) end
+                        if k > #path or now - st > 30 then
+                            moving = false
+                            head = { X = spot.X, Y = spot.Y, Z = spot.Z + 80 }
+                            local c2 = cam_rot()
+                            pcall(function() b.a:K2_SetActorLocationAndRotation(spot, { Pitch = 0, Yaw = c2 and face(spot, c2) or 0, Roll = 0 }, false, {}, true) end)
+                            M.body_play(b, "crouch", false)
+                            log(string.format("hide: in the new spot after %.1f s, %.1f m from the player", now - st, c2 and H.dist(c2, spot) / 100 or -1))
+                            return
+                        end
+                        H.after(0.03, step)
+                    end
+                    step()
+                    return
+                end
+            end
+        end
+        log("hide: no new spot with a route the player can't see; he stays for now")
+    end
     local function bolt()
         -- "No!", then he sprints past the player and is gone
         say_any(pool(NO), head, 1.4, false)
@@ -1710,12 +1795,17 @@ local function hide_run(fixed)
     end
     local function watch()
         if not alive() then return end
+        if not moving and os.clock() >= next_move and os.clock() - t0 < (fixed and 90 or S.sk_hs_s) - 10 then
+            next_move = os.clock() + rnd(mv_min, mv_max)
+            relocate()
+            next_call = math.max(next_call, os.clock() + 6)
+        end
         local cc = cam_rot()
         local d = cc and H.dist(cc, spot) or 1e9
         local hd = cc and math.sqrt((cc.X - spot.X) ^ 2 + (cc.Y - spot.Y) ^ 2) or 1e9
         -- user 2026-12-07: within 2 m he ambushes: "virgin", scream in the face, knock down, over
         if hd < S.sk_hs_amb_m * 100 then
-            HS.dark = true
+            HS.dark = true; moving = false
             log(string.format("hide: player walked up to %.1f m without spotting him: AMBUSH ('virgin')", hd / 100))
             M.say("virgin", { X = spot.X, Y = spot.Y, Z = spot.Z + 150 }, 1.6, false)
             local vrec = nil
@@ -1742,9 +1832,10 @@ local function hide_run(fixed)
             log(string.format("hide: player within %.1f m: 'No'", hd / 100))
         end
         if (flashlight_on() and d < 1500 and seen(head, 12)) or (d < 300 and seen(head, 30)) then
-            log(string.format("hide: player found him at %.1f m after %.0f s", d / 100, os.clock() - t0)); bolt(); return
+            moving = false
+            log(string.format("hide: player found him at %.1f m after %.0f s%s", d / 100, os.clock() - t0, moves > 0 and (" (" .. moves .. " move(s))") or "")); bolt(); return
         end
-        if os.clock() >= next_call then
+        if os.clock() >= next_call and not moving then
             next_call = os.clock() + S.sk_hs_gap
             local vol = 0.8 + 1.2 * math.max(0, 1 - d / 2500)
             local el = os.clock() - t0
@@ -1758,29 +1849,34 @@ local function hide_run(fixed)
             M.say(line, { X = spot.X, Y = spot.Y, Z = spot.Z + 90 }, vol, d > 1200)
             log(string.format("hide: '%s' from his spot, %.1f m away, volume %.1f, %.0f s unfound", line, d / 100, vol, el))
         end
-        if os.clock() - t0 > (fixed and 60 or S.sk_hs_s) then
+        if os.clock() - t0 > (fixed and 90 or S.sk_hs_s) then
             -- not found: lights die, "Get a" behind, SHOCK
+            moving = false
             HS.dark = true
             groups_set(HS.groups or {}, false)
             H.play_at(BREAKER, cc or spot, 1.6, true)
             heartbeat(function() return alive() end, 0.45, 0.3, 1)
             local bh = behind(1.2, 0)
+            local say_at = nil
             if bh then
                 local f = floor_at({ X = bh.X, Y = bh.Y, Z = H.feet_z() + 100 }) or H.feet_z()
                 pcall(function() b.a:K2_SetActorLocationAndRotation({ X = bh.X, Y = bh.Y, Z = f }, { Pitch = 0, Yaw = face(bh, cc), Roll = 0 }, false, {}, true) end)
+                say_at = { X = bh.X, Y = bh.Y, Z = f + 150 }
             end
             M.body_play(b, "idle", true)
-            log("hide: not found in time: lights die, 'Get a' behind the player")
+            log("hide: not found in time: lights die, 'Get a' right behind the player")
             H.after(1.2, function()
                 if not alive() then return end
-                get_a_shock(b, alive, "hide", function(why) finish("not found: " .. why) end)
+                -- 1.9.79 (user: "he doesn't say anything when he attacks"; log 21:51: 'Get a' came from 4 m away at
+                -- volume 1.3 under the breaker bang + heartbeat): now from right behind the head, louder
+                get_a_shock(b, alive, "hide", function(why) finish("not found: " .. why) end, say_at, 2.2)
             end)
             return
         end
         H.after(0.1, watch)
     end
     H.after(1.5, watch)
-    return true, string.format("Sikke hides %.1f m away; find him with the flashlight", H.dist(c, spot) / 100)
+    return true, string.format("Hide and Sikke: he hides %.1f m away and sneaks to new spots; find him with the flashlight", H.dist(c, spot) / 100)
 end
 
 -------------------------------------------------------------------------------- field trip (12, big, outside)

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- talks to the relay, discord.com (login page) and github.com (update check, only when switched on) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- voice clips: only while you hold the record button -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- self-update: Android still asks you before installing -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application
+        android:label="Haunt Companion"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/no_backup"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Haunt">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- the Discord login comes back here: hauntcompanion://auth?s=...&state=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hauntcompanion" android:host="auth" />
+            </intent-filter>
+        </activity>
+        <receiver android:name=".InstallReceiver" android:exported="false" />
+    </application>
+</manifest>

@@ -42,7 +42,7 @@ Fairness rule for A: while the menu is open, Haunt must not count the player as 
 
 ### Spooks it fits
 
-- **A (can't pause out):** 15 HUNT, 29 The Chase, 31 Lockdown, 59 Long Night (only during its hunt act), 60 Lurker Finale, 94 Shut yourself in, 97 Sikke SHOCK, 105 Hide and seek, 106 Field trip.
+- **A (can't pause out):** 15 HUNT, 29 The Chase, 31 Lockdown, 59 Long Night (only during its hunt act), 60 Lurker Finale, 94 Shut yourself in, 97 Sikke SHOCK, 105 Hide and Sikke, 106 Field trip.
 - **B (glitch window after):** 30 false hunt, 33 don't look, 34 mannequin, 36 eyes, 42 interference, 56 jerky, 58 fake out, 68 runner, 86 showtime, 103/104 Sikke closer, 107 copycat.
 - **New cheap spook "Paused?"** (cost 1, 300 s): arms B for 5 minutes. Nothing happens unless they press Esc. Good for teases.
 
@@ -117,7 +117,7 @@ Price change = suggested new Spook Points cost when the consequence is on. "-" =
 | 102 | Sikke at a screen | sanity -5 % | sanity | Low | - |
 | 103 | Sikke closer | SHOCK = knocked down + 10 damage | punch | Low | 7 → 8 |
 | 104 | Sikke creep | as 103 | punch | Low | 8 → 9 |
-| 105 | Sikke hide and seek | Ambush = 15 damage; not found = "it took something" | punch + took | Low | - |
+| 105 | Hide and Sikke | Ambush = 15 damage; not found = "it took something" | punch + took | Low | - |
 | 106 | Sikke field trip | Charge = knocked down + 15 damage; event flag | punch | Low | - |
 | 107 | Sikke copycat | Lights he turned off stay off (no auto-restore) | skip restore | Low | - |
 

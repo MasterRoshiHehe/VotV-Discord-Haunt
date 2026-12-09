@@ -34,7 +34,7 @@ if (Test-Path $logo) {
     [IO.File]::WriteAllBytes($icoPath, $ico.ToArray())
     $iconArg = @("/win32icon:$icoPath")
 }
-& $csc /nologo @iconArg /target:winexe /optimize+ /platform:anycpu "/out:$(Join-Path $out 'HauntBot.exe')" /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xaml.dll "/lib:$(Join-Path (Split-Path $csc) 'WPF')" /r:PresentationCore.dll /r:WindowsBase.dll (Join-Path $root 'bot\HauntBot.cs')
+& $csc /nologo @iconArg /target:winexe /optimize+ /platform:anycpu "/out:$(Join-Path $out 'HauntBot.exe')" /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xaml.dll "/lib:$(Join-Path (Split-Path $csc) 'WPF')" /r:PresentationCore.dll /r:WindowsBase.dll (Join-Path $root 'bot\HauntBot.cs') (Join-Path $root 'bot\PhoneGate.cs')
 if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
 # Optional logo (fan art, credited in README): shown by the window when it sits next to the exe.
 if (Test-Path $logo) { Copy-Item $logo (Join-Path $out 'haunter.png') -Force }

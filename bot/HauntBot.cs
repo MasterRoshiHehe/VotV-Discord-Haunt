@@ -36,9 +36,9 @@ using System.Windows.Forms;
 
 class FatalException : Exception { public FatalException(string m) : base(m) { } }
 
-static class HauntBot
+static partial class HauntBot
 {
-    internal const string Version = "1.9.78";
+    internal const string Version = "1.9.80";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -93,7 +93,7 @@ static class HauntBot
         new[] { "sk_dont", "Sikke: no don't do it (when they pick something up)" }, new[] { "sk_window", "Sikke's face at the window" },
         new[] { "sk_behind", "Sikke behind you: Heeere" }, new[] { "sk_closer", "Sikke: closer every time they look away (SHOCK)" },
         new[] { "sk_screen", "Sikke behind you at the computer (while they use one)" }, new[] { "sk_creep", "Sikke behind you, then closer and closer (SHOCK)" },
-        new[] { "sk_hide", "Sikke: hide and seek (big, in the base)" }, new[] { "sk_field", "Sikke: field trip (big, outside)" },
+        new[] { "sk_hide", "Hide and Sikke (big, in the base)" }, new[] { "sk_field", "Sikke: field trip (big, outside)" },
         new[] { "sk_copy", "Sikke: copycat (lights and doors)" },
         new[] { "cam_watcher", "Camera: a figure stares into their security camera (waits for them to watch one)" },   // 1.9.74
         new[] { "cam_lens", "Camera: Sikke's face at the camera lens (waits for them to watch one)" },
@@ -936,6 +936,7 @@ static class HauntBot
     // ---------------------------------------------------------------- REST
     static string Http(string method, string url, string body, bool auth)
     {
+        if (PhoneUrl(url)) return PhRoute(method, url, body);   // phone app requests answer through the relay (PhoneGate.cs)
         for (int attempt = 0; ; attempt++)
         {
             var req = (HttpWebRequest)WebRequest.Create(url);
@@ -4029,7 +4030,9 @@ class HauntForm : Form
         Controls.Add(chkLive);
         L(this, "Waiting scares", 572, 236, 212, 20, Purple, F(10, FontStyle.Bold));
         waiting = L(this, "", 572, 258, 212, 116, Dim, F(8.5f, FontStyle.Regular));
-        B(this, "Servers and blocks", 572, 376, 212, Purple, (s, e) => ShowServers());   // 1.9.67
+        B(this, "Servers and blocks", 572, 376, 140, Purple, (s, e) => ShowServers());   // 1.9.67
+        B(this, "Phone app", 716, 376, 68, Ecto, (s, e) => PhoneForm.ShowFor(this));   // Haunt Companion link (PhoneGate.cs)
+        HauntBot.PhoneBoot();
         chkGame = new CheckBox { Text = "Start with the game", Left = 572, Top = 410, Width = 212, ForeColor = CText, BackColor = Color.Transparent, Checked = HauntBot.StartWithGame };
         chkGame.CheckedChanged += (s, e) =>
         {

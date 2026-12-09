@@ -18,7 +18,7 @@
 --
 -- Two parts:
 --  A  "event": while a real hunt runs (any HUNT build-up, the false ones too, so pausing never tells which is which;
---     Lockdown, The Chase, Shut yourself in, Sikke SHOCK / hide and seek / field trip) Haunt raises the game's own
+--     Lockdown, The Chase, Shut yourself in, Sikke SHOCK / Hide and Sikke / field trip) Haunt raises the game's own
 --     event flag. Esc no longer pauses: the vanilla glitched title, the world keeps going. Lowered when the scare ends,
 --     after pause_event_max s at the latest, on PANIC / mod off, and never raised while asleep, dreaming or dead.
 --     Lowered while the menu is open: the menu is re-entered (enterPause) so it becomes a normal pause at once.

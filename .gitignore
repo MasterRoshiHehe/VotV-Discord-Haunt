@@ -20,3 +20,15 @@ mod/assets/**/.*
 # test logs copied aside, one-off patch scripts
 logs/
 scripts/tmp_*.py
+
+# phone app / relay build output and signing keys
+relay/node_modules/
+relay/.wrangler/
+relay/.dev.vars
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+*.jks
+*.keystore
+haunt_phone.txt

@@ -41,3 +41,44 @@ jobs:
           $notes = $install + $m.Groups[1].Value.Trim() + "`n`nBuilt on GitHub from this tag's source. Check the files with SHA256SUMS.txt, or run ``gh attestation verify <file> --repo ${{ github.repository }}``."
           Set-Content notes.md $notes -Encoding utf8
           gh release create '${{ github.ref_name }}' "dist\VotV_Haunt-$v.zip" "dist\HauntBot-$v.zip" dist\SHA256SUMS.txt --title "Haunt $v" --notes-file notes.md
+  # Haunt Companion (Android app): built on GitHub's Linux machine from this tag's source and added to the same release.
+  # Signed with the app's key from two repo secrets (HAUNT_KEYSTORE_B64, HAUNT_KEYSTORE_PASSWORD); without them it is skipped.
+  android:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      HAUNT_KEYSTORE_B64: ${{ secrets.HAUNT_KEYSTORE_B64 }}
+      HAUNT_KEYSTORE_PASSWORD: ${{ secrets.HAUNT_KEYSTORE_PASSWORD }}
+      RELAY_URL: https://haunt-relay.votvhaunt.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+      - name: Signing key present?
+        id: key
+        run: if [ -n "$HAUNT_KEYSTORE_B64" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "No signing key secrets: the Android app is skipped."; fi
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.ok == '1'
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.key.outputs.ok == '1'
+        with: { gradle-version: '8.14.3' }
+      - name: Build the APK
+        if: steps.key.outputs.ok == '1'
+        working-directory: android
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          echo "$HAUNT_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/haunt.jks"
+          HAUNT_KEYSTORE="$RUNNER_TEMP/haunt.jks" gradle --no-daemon :app:testReleaseUnitTest :app:assembleRelease -PappVersion="$v" -PrelayUrl="$RELAY_URL"
+          cp app/build/outputs/apk/release/app-release.apk "../HauntCompanion-$v.apk"
+          rm -f "$RUNNER_TEMP/haunt.jks"
+      - uses: actions/attest-build-provenance@v2
+        if: steps.key.outputs.ok == '1'
+        with: { subject-path: 'HauntCompanion-*.apk' }
+      - name: Add the APK to the release
+        if: steps.key.outputs.ok == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          gh release download "$GITHUB_REF_NAME" -p SHA256SUMS.txt -D sums --repo "$GITHUB_REPOSITORY"
+          sha256sum "HauntCompanion-$v.apk" >> sums/SHA256SUMS.txt
+          gh release upload "$GITHUB_REF_NAME" "HauntCompanion-$v.apk" sums/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"

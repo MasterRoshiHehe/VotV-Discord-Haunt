@@ -36,11 +36,21 @@ times. Every scare is time-limited, never hurts you, never touches story events 
     The old mod files are copied to `%LOCALAPPDATA%\VotV\haunt_mod_backup` first, and put back if anything fails.
     The game uses the new mod from its next start.
   The game mod itself still has no network code: only HauntBot downloads. HauntBot's whole source is
-  one file, `bot/HauntBot.cs`, and it is built with the C# compiler that comes with Windows.
+  two files, `bot/HauntBot.cs` and `bot/PhoneGate.cs`, built with the C# compiler that comes with Windows.
   Its *Player board* opens no port, no web page and no new connection. If you make a private Discord channel named
   `haunt-bus`, every player's HauntBot keeps one message there with its game's state (online, Haunt on/off, Spook
   Points, cooldowns, asleep/paused), and board scares travel there as short bot messages that are deleted after use.
   Only people who can see that channel see them; no token, file path or Discord user data is in them.
+- **Phone app (Haunt Companion, optional, off by default).** Friends can scare you from an Android phone only if
+  you tick *Phone app* in HauntBot's window (button *Phone app*). Then HauntBot keeps one outgoing connection to the
+  Haunt relay (`haunt-relay.votvhaunt.workers.dev`, a small open-source program in `relay/` on Cloudflare) and
+  answers phone commands exactly like Discord's slash commands: same role check, blocks, prices, cooldowns and
+  PANIC. Your bot token never leaves your PC. The relay key in `%LOCALAPPDATA%\VotV\haunt_phone.txt` only lets
+  HauntBot join that relay. Phones log in with Discord (only your name and server list, scopes `identify guilds`);
+  the relay keeps no Discord token. Controlling *your own* HauntBot from the phone (the *Your PC* page) needs a
+  6-digit code shown in your HauntBot window. The app (`android/`) is built by GitHub from this repository and
+  checks its own updates against `SHA256SUMS.txt`; it talks only to the relay, `discord.com` (login page) and,
+  if you switch updates on, `github.com`.
 - **Your bot token stays on your PC**, in `%LOCALAPPDATA%\VotV\haunt_discord.txt`. It is never logged, never
   uploaded anywhere except to Discord when the bot logs in, and never part of this repository or a release. The one
   exception is your choice: to haunt several players with one bot, you give the token to those friends
@@ -128,6 +138,7 @@ crash records; user name and tokens masked, nothing uploaded). Send that file.
 - [RE-UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) and Thunderstore's `unreal_shimloader` (mod loading).
 - Ideas from Phasmophobia (Kinetic Games), the Twitch game Daylight, Crowd Control and the VotV Chaos Mod.
 - Discord API (discord.com/developers).
+- Haunt Companion font: [Creepster](https://fonts.google.com/specimen/Creepster) by Sideshow (SIL Open Font License 1.1).
 - HauntBot logo: Haunter fan art by [u/shadknight20](https://www.reddit.com/user/shadknight20/), lightly edited.
   Haunter is a Pokémon character (Nintendo / Game Freak). The logo is used with credit but without the artist's or
   Nintendo's permission. It is HauntBot's icon and window logo (`assets/haunter.png`). Without `haunter.png` next to

@@ -1,0 +1,17 @@
+# Haunt relay (Cloudflare Workers, free plan). Deploy: see README.md in this folder.
+name = "haunt-relay"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
+
+[vars]
+# Your Discord application's id (Developer Portal > your app > OAuth2 > Client ID). Not secret.
+DISCORD_CLIENT_ID = "1577740985293607065"
+# Secrets (never in this file): DISCORD_CLIENT_SECRET, SESSION_SECRET, GATE_KEY. Set with: npx wrangler secret put <NAME>

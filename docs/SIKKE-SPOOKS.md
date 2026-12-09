@@ -59,7 +59,7 @@ crawl or crouch idle (hidden), standing idle (flicker reveal), run/charge (In Pl
 files are in. 4. Big spook. 5. Mesh spooks 6-8, 10. HauntBot needs a build for each new scare (hard-coded list).
 
 ## Big spook ideas, round 2 (2026-12-05, same size as "Get a SHOCK", 10-14 pts), not picked yet
-A. **Hide and seek** (11): flicker, then he's hidden in the base (under a desk, a corner, the shower). Every ~20 s
+A. **Hide and Sikke** (11; was "Hide and seek", renamed 1.9.79; since 1.9.79 he crawls to a new hidden spot every 30-60 s): flicker, then he's hidden in the base (under a desk, a corner, the shower). Every ~20 s
    "Heeeere" from his spot, louder as you get closer. Find him + flashlight: "No!", he bolts past you and is gone
    (you win). Not found in ~90 s: lights die, "Get a..." behind you, SHOCK.
 B. **The customer** (12, night): knock at the front door, "How to pay here for?" through it. Open: nobody.
