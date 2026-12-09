@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static class HauntBot
 {
-    internal const string Version = "1.9.75";
+    internal const string Version = "1.9.76";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 

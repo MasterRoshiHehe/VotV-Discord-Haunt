@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.75"
+local VERSION = "haunt 1.9.76"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -96,6 +96,7 @@ local DEFS = {
     { key = "queue_min",     label = "Waiting scares kept (min)",  kind = "num", def = 10, min = 1, max = 120, step = 1 },
     { key = "dream_guard",   label = "Keep scares out of dreams",  kind = "tog", def = 1 },   -- 1.9.62
     { key = "dream_wake_s",  label = "Quiet after a dream (s)",    kind = "num", def = 6, min = 0, max = 30, step = 1 },
+    { key = "blur_reset_s",  label = "Clear stuck screen blur after (s), 0=off", kind = "num", def = 8, min = 0, max = 60, step = 1 },   -- 1.9.76
     { key = "email_from",    label = "Email sender (0-9)",         kind = "num", def = 8, min = 0, max = 9, step = 1 },
     { key = "spawn_max",     label = "Max items placed at once",   kind = "num", def = 20, min = 1, max = 50, step = 1 },
     { key = "eyes_power_snd", label = "Scare 36 power-off sound", kind = "tog", def = 1 },
@@ -1419,7 +1420,7 @@ local function watch_npc(a, ghost, quiet)
             if looked >= 1.5 or t >= 60 then pcall(function() a:disappear() end); log("ghost faded (" .. (t >= 60 and "time" or "seen") .. ")"); return end
         else
             if a.dissolved then
-                if not quiet then local ls = sanity(); if ls then pcall(function() ls:scare(0) end) end end
+                if not quiet then pcall(HAUNT_BLUR.pulse, "figure dissolved") end
                 log("figure dissolved after " .. t .. " s")
                 return
             end
@@ -1498,9 +1499,52 @@ FXF.ghost = function(fixed)
 end
 
 -- Jump sting: the game's scare(Sub) = sanity -= Sub, scare2_Cue 2D, screen pulse. Sub 0 = no sanity lost.
+-- 1.9.76 blur watchdog (docs/BLUR-AUDIT.md). scare() plays TL_scareAnim; only its Update writes the pp_sanity "scare"
+-- parameter (dynmat, the blurry dark screen edges), its Finished writes nothing and nothing else in the game resets it.
+-- A pulse whose timeline stops early stays on until a load makes a new ticker. Every Haunt pulse goes through pulse();
+-- tick() puts "scare" back to its value from before Haunt's pulse once blur_reset_s passed and the timeline is done.
+-- Global table, not main-chunk locals (Lua's 200 limit).
+HAUNT_BLUR = { last = nil, base = 0, why = nil }
+function HAUNT_BLUR.ticker()   -- the game's own one (gamemode.obj_tickerInsanity), like its figures use
+    local g = gamemode()
+    local ls = g and g.obj_tickerInsanity
+    if valid(ls) then return ls end
+    return sanity()
+end
+function HAUNT_BLUR.pulse(why)
+    local B, ls = HAUNT_BLUR, HAUNT_BLUR.ticker()
+    if not ls then return false end
+    if not B.last then   -- resting value, read only while no pulse is playing
+        local ok, v = pcall(function() if not ls.TL_scareAnim:IsPlaying() then return ls.dynmat:K2_GetScalarParameterValue(FName("scare")) end end)
+        if ok and type(v) == "number" then B.base = v end
+    end
+    ls:scare(0)
+    B.last, B.why = os.clock(), why
+    return true
+end
+function HAUNT_BLUR.tick()
+    local B = HAUNT_BLUR
+    if not B.last then return end
+    local wait, lim = os.clock() - B.last, S.blur_reset_s or 8
+    if lim <= 0 then B.last = nil; return end
+    if wait < lim then return end
+    local p = player()
+    if p and gps():IsGamePaused(p) then return end   -- a paused timeline is not stuck
+    local ls = B.ticker()
+    if not ls then B.last = nil; return end
+    local ok, playing, v = pcall(function() return ls.TL_scareAnim:IsPlaying(), ls.dynmat:K2_GetScalarParameterValue(FName("scare")) end)
+    if not ok or type(v) ~= "number" then log("blur watchdog: could not read the screen pulse (" .. tostring(playing) .. ")"); B.last = nil; return end
+    if playing and wait < 3 * lim then return end   -- still running: give it time
+    if math.abs(v - B.base) > 0.01 then
+        pcall(function() if playing then ls.TL_scareAnim:Stop() end; ls.dynmat:SetScalarParameterValue(FName("scare"), B.base) end)
+        log(string.format("blur watchdog: screen pulse still at %.2f %.0f s after Haunt's last pulse (%s), timeline %s, limit %g s: put back to %.2f (its value before the pulse)",
+            v, wait, tostring(B.why), playing and "still playing" or "stopped", lim, B.base))
+    end
+    B.last = nil
+end
+
 local function fx_sting()
-    local ls = sanity()
-    if ls then ls:scare(0); return true, "jump sting (game's scare, no sanity lost)" end
+    if HAUNT_BLUR.pulse("jump sting") then return true, "jump sting (game's scare, no sanity lost)" end
     play_2d(STING, 1)
     return true, "jump sting (sound only, sanity system not running)"
 end
@@ -3681,7 +3725,7 @@ function FM.page_of(d)
     if d.scare then return d.scare <= 20 and "sc_a" or d.scare <= 40 and "sc_b" or d.scare <= 60 and "sc_c" or "sc_e" end
     if k:find("^fx_") then return "sc_d" end
     local MAIN = { enabled = 1, random = 1, random_min = 1, random_max = 1, surprise = 1, menu_rows = 1,
-        per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, dream_guard = 1, dream_wake_s = 1, react_on = 1, tease_on = 1, update_notice = 1 }
+        per_minute = 1, queue_on = 1, queue_max = 1, queue_min = 1, dream_guard = 1, dream_wake_s = 1, blur_reset_s = 1, react_on = 1, tease_on = 1, update_notice = 1 }
     local AUDIO = { volume = 1, snd_near = 1, snd_far = 1, snd_loop_s = 1, snd_max_s = 1, remote_volume = 1, mute_discord = 1 }
     local BUDGET = { budget_max = 1, overflow_max = 1, budget_refill = 1, big_gap = 1, sleep_refill = 1, sleep_streak = 1, daily_free = 1, daily_free_max = 1,
         price_heat = 1, price_calm = 1, price_hot = 1, price_big_from = 1, price_big_off = 1, pause_x = 1, closed_x = 1 }   -- 1.9.61 heat prices (heat.lua)
@@ -4175,6 +4219,7 @@ LoopInGameThreadWithDelay(500, safe("loop", function()   -- game thread only (se
             if HAUNT_SIKKE then pcall(HAUNT_SIKKE.tick) end
             sleep_check()
             pcall(SND.sweep)   -- 1.9.40 sound watchdog
+            pcall(HAUNT_BLUR.tick)   -- 1.9.76 stuck screen pulse watchdog
             if FXF.big_watch then pcall(FXF.big_watch) end
             if FXF.notices[1] then pcall(FXF.notice_tick) end   -- update alert popup, once the player is in
             -- take the inbox by renaming it first, so a line the companion or VR menu appends meanwhile is never lost

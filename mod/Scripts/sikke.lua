@@ -397,8 +397,7 @@ local hallu_t = -10
 local function hallu(why)
     if S.sk_hallu == 0 or os.clock() - hallu_t < 3 then return end
     hallu_t = os.clock()
-    local ls = FindFirstOf("ticker_lightsanity_C")
-    local ok = H.valid(ls) and pcall(function() ls:scare(0) end)
+    local ok = HAUNT_BLUR ~= nil and select(2, pcall(HAUNT_BLUR.pulse, "Sikke: " .. tostring(why))) == true   -- 1.9.76 through main's blur watchdog
     log("hallucination pulse (" .. tostring(why) .. "): " .. (ok and "played" or "no lightsanity ticker"))
 end
 local function layer(path, at, vol) if S.sk_layers ~= 0 and at then H.play_at(path, at, vol or 1, true) end end
@@ -539,8 +538,7 @@ local function body_poof(b, why, at, was_seen)
         -- the scare sound only when seen, and not twice: skipped if a pulse just played (spotted -> gone)
         if (was_seen or seen(head, 60)) and os.clock() - hallu_t > 1.5 then
             hallu_t = os.clock()
-            local ls = FindFirstOf("ticker_lightsanity_C")
-            local ok = S.sk_hallu ~= 0 and H.valid(ls) and pcall(function() ls:scare(0) end)
+            local ok = S.sk_hallu ~= 0 and HAUNT_BLUR ~= nil and select(2, pcall(HAUNT_BLUR.pulse, "Sikke vanished")) == true
             if not ok then sting_at(head, 0.8) end
         end
     end

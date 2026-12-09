@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.76
+- **Fix: the blurry dark screen edges could stay on after a spook** (until you saved and reloaded). It is the game's own
+  "you saw something" pulse that Haunt uses for the jump sting, figures fading away when seen, and Sikke's
+  hallucination pulse and vanish. If that pulse was cut short, the game never turned it off again. Haunt now checks
+  a few seconds after its last pulse and puts the screen back the way it was. Your real low-sanity blur from the game
+  is left alone.
+- Haunt menu (F7) > Haunt settings > "Clear stuck screen blur after (s), 0=off": default 8.
+
 ## 1.9.75
 - **New: Pain, spooks can really hurt (never kills).** Off by default. When it is on, being caught in a HUNT, Lockdown,
   The Chase or Shut yourself in, a Sikke knock-down, the runner reaching you and the trip scare take some health
