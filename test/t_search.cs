@@ -20,7 +20,7 @@ class T {
     Check("theme none = all", (bool)Call("InTheme", new object[] { null, "knock", "Knock" }));
     // game not running: normal prices, no discounts
     File.Delete(st);
-    var card = (Dictionary<string, object>)Call("SearchCard", new object[] { "door", null, 0, false, null });
+    var card = (Dictionary<string, object>)Call("SearchCard", new object[] { "door", null, 0, false, null, null });
     string c = (string)card["content"];
     Check("offline note", c.Contains("not running"));
     Check("door found", c.Contains("**") && c.ToLower().Contains("door"));
@@ -39,10 +39,10 @@ class T {
     var hits = (System.Collections.IList)Call("SearchHits", new object[] { null, null, 0, true, Call("Prices", new object[0]), Call("BoardBasePrices", new object[] { null }), RS(hb), 0L });
     Check("sale only has mannequin", hits.Count >= 1 && hits.Cast<object>().Any(h => (string)h.GetType().GetField("Id").GetValue(h) == "mannequin"));
     Check("sale only no knock", !hits.Cast<object>().Any(h => (string)h.GetType().GetField("Id").GetValue(h) == "knock"));
-    card = (Dictionary<string, object>)Call("SearchCard", new object[] { "mannequin", null, 0, false, null });
+    card = (Dictionary<string, object>)Call("SearchCard", new object[] { "mannequin", null, 0, false, null, null });
     c = (string)card["content"];
     Check("price + discount shown", c.Contains("3 pts (was 7, 57% cheaper!)"));
-    card = (Dictionary<string, object>)Call("SearchCard", new object[] { null, "lights", 2, false, null });
+    card = (Dictionary<string, object>)Call("SearchCard", new object[] { null, "lights", 2, false, null, null });
     c = (string)card["content"];
     Check("cooldown shown", c.Contains("cooldown 2 min"));
     Check("max price filters", !c.Contains("(was 7"));

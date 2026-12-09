@@ -34,7 +34,7 @@ class Store(ctx: Context) {
         get() = p.getBoolean("show_sales", true)
         set(v) = p.edit().putBoolean("show_sales", v).apply()
     var checkUpdates: Boolean
-        get() = p.getBoolean("check_updates", false)
+        get() = p.getBoolean("check_updates", true)
         set(v) = p.edit().putBoolean("check_updates", v).apply()
     var keepScreenOn: Boolean
         get() = p.getBoolean("keep_on", false)

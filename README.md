@@ -49,8 +49,8 @@ times. Every scare is time-limited, never hurts you, never touches story events 
   HauntBot join that relay. Phones log in with Discord (only your name and server list, scopes `identify guilds`);
   the relay keeps no Discord token. Controlling *your own* HauntBot from the phone (the *Your PC* page) needs a
   6-digit code shown in your HauntBot window. The app (`android/`) is built by GitHub from this repository and
-  checks its own updates against `SHA256SUMS.txt`; it talks only to the relay, `discord.com` (login page) and,
-  if you switch updates on, `github.com`.
+  checks its own updates against `SHA256SUMS.txt`; it talks only to the relay, `discord.com` (login page) and
+  `github.com` (update check, on by default like HauntBot's; untick it on the app's You page).
 - **Your bot token stays on your PC**, in `%LOCALAPPDATA%\VotV\haunt_discord.txt`. It is never logged, never
   uploaded anywhere except to Discord when the bot logs in, and never part of this repository or a release. The one
   exception is your choice: to haunt several players with one bot, you give the token to those friends

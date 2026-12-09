@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static partial class HauntBot
 {
-    internal const string Version = "1.9.80";
+    internal const string Version = "1.9.81";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -2065,10 +2065,10 @@ static partial class HauntBot
         themes.AddRange(SearchThemes.Select(t => (object)new Dictionary<string, object> { { "label", t[1] }, { "value", t[0] } }));
         themes.Add(new Dictionary<string, object> { { "label", "Discounted now" }, { "value", "sale" } });
         comps.Add(Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Cut("hst:" + tg, 100) }, { "placeholder", "Browse by theme" }, { "options", themes.ToArray() } }));
-        comps.Add(Row(Btn(1, "New search", "hsn:" + tg), Btn(2, discounts ? "All scares" : "Discounts", (discounts ? "hsa:" : "hsd:") + tg)));
+        comps.Add(Row(Btn(1, "New search", "hsn:" + tg), Btn(2, discounts ? "All scares" : "Discounts", (discounts ? "hsa:" : "hsd:") + tg), Btn(2, "\U0001F3E0 Home", Hm("home", tg))));   // 1.9.81 menu
         return comps;
     }
-    internal static Dictionary<string, object> SearchCard(string q, string theme, int maxPrice, bool saleOnly, string target)
+    internal static Dictionary<string, object> SearchCard(string q, string theme, int maxPrice, bool saleOnly, string target, string uid = null)
     {
         long age;
         var m = ReadStatus(out age);
@@ -2092,7 +2092,8 @@ static partial class HauntBot
             sb.Append(l); shown++;
         }
         if (shown < hits.Count) sb.Append("\n...and " + (hits.Count - shown) + " more. Add a word, a theme or a max price.");
-        if (shown > 0) sb.Append("\nPick one below to send it now. Want a delay or skip? Use /spook.");
+        string so = MenuSendText(uid);   // 1.9.81 send options from /haunt-menu
+        if (shown > 0) sb.Append(so != "" ? "\nPick one below to send it. " + so : "\nPick one below to send it now. Delay or skip: Send options in /haunt-menu.");
         return new Dictionary<string, object> { { "content", sb.ToString() }, { "components", SearchComps(hits.Take(shown).ToList(), target ?? "", false).ToArray() } };
     }
     internal static Dictionary<string, object> DiscountCard(string target, string uid)
@@ -2189,19 +2190,299 @@ static partial class HauntBot
             int mx = 0; string q, ms;
             v.TryGetValue("q", out q);
             if (v.TryGetValue("max", out ms)) int.TryParse(ms.Trim(), out mx);
-            card = SearchCard(q, null, mx, false, target);
+            card = SearchCard(q, null, mx, false, target, uid);
         }
         else if (pre == "hst:")
         {
             var vals = data.ContainsKey("values") ? data["values"] as object[] : null;
             string th = vals != null && vals.Length > 0 ? vals[0].ToString() : "all";
-            card = SearchCard(null, th == "all" || th == "sale" ? null : th, 0, th == "sale", target);
+            card = SearchCard(null, th == "all" || th == "sale" ? null : th, 0, th == "sale", target, uid);
         }
         else if (pre == "hsd:") card = DiscountCard(target, uid);
-        else card = SearchCard(null, null, 0, false, target);
+        else card = SearchCard(null, null, 0, false, target, uid);
         TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 7 }, { "data", card } }));
         return true;
     }
+
+
+    // ---------------------------------------------------------------- 1.9.81 /haunt-menu: HauntBot as an app in Discord
+    // User 2026-12-09: "make it an actual app in Discord instead of / commands". /haunt-menu opens a hidden home card;
+    // every button swaps the same message in place (Discord answer type 7), every screen has a Home button. Custom ids
+    // hm:<action>:<player> (player "" = single player); the player's own HauntBot answers (ForMe), as for the search card.
+    // Same role, block, cooldown and spoiler rules as the slash commands: sending still goes through the normal path.
+    // Admins can post a public "Open the Haunt menu" button (the persistent panel): it opens a hidden home card for
+    // whoever presses it. Pots, votes and rituals answer with their own message, as their slash commands do.
+    static readonly Dictionary<string, int[]> menuSend = new Dictionary<string, int[]>();   // uid -> { delay s, skip 0/1 } for picks
+    internal static int[] MenuSend(string uid) { lock (menuSend) { int[] v; return uid != null && menuSend.TryGetValue(uid, out v) ? v : new[] { 0, 0 }; } }
+    internal static void MenuSendSet(string uid, int delay, int skip) { lock (menuSend) { if (delay <= 0 && skip == 0) menuSend.Remove(uid); else menuSend[uid] = new[] { delay, skip }; } }
+    internal static string MenuSendText(string uid)
+    {
+        var o = MenuSend(uid);
+        if (o[0] <= 0 && o[1] == 0) return "";
+        return "Your picks: " + (o[0] > 0 ? "happen after " + Span(o[0]) : "happen right away") + (o[1] == 1 ? ", skip cooldowns (+1 pt per minute left)" : "") + ". Change it in Send options.";
+    }
+    // ids start with "pot:hm:" on purpose: HauntBot 1.9.80 and older send every "pot:" button to their pot code, which
+    // stays silent unless the 4th part is their own player name. So older copies don't answer "Unknown scare." to menu presses.
+    internal const string HmPre = "pot:hm:";
+    static string Hm(string act, string tg) { return Cut(HmPre + act + ":" + (tg ?? ""), 100); }
+    static Dictionary<string, object> HomeRow(string tg, params object[] more)
+    {
+        var l = new List<object>(more); l.Add(Btn(2, "\U0001F3E0 Home", Hm("home", tg)));
+        return Row(l.ToArray());
+    }
+    static Dictionary<string, object> Card(string text, params object[] rows) { return new Dictionary<string, object> { { "content", Cut(text, 2000) }, { "components", rows }, { "embeds", new object[0] } }; }
+
+    internal static Dictionary<string, object> MenuHome(string target, string uid, bool admin, string note = null)
+    {
+        string tg = target ?? "";
+        long age;
+        var m = ReadStatus(out age);
+        var sb = new StringBuilder("\U0001F47B **Haunt menu**" + (PlayerName != "" ? " for **" + (target ?? PlayerName) + "**" : "") + ". Only you see this.");
+        if (note != null) sb.Append("\n" + note);
+        if (age > 15) sb.Append("\nGame: not running (or the Haunt mod is not loaded). You can still look around.");
+        else
+        {
+            bool me = uid != null && IsMe(uid);
+            string mx = m.ContainsKey("budget_max") ? m["budget_max"] : "?";
+            sb.Append("\nGame: running, Haunt " + (m.ContainsKey("enabled") && m["enabled"] == "1" ? "ON" : "OFF") + ".");
+            if (uid != null) sb.Append(" Your Spook Points: **" + (m.ContainsKey("pool_u" + uid) ? m["pool_u" + uid] : mx) + "/" + mx + "**." + FreeText(m, "u" + uid));
+            if (!me)
+            {
+                int sale = SearchHits(null, null, 0, true, Prices(), BoardBasePrices(null), m, age).Count;
+                if (sale > 0) sb.Append("\n\U0001F3F7 " + sale + " scare" + (sale == 1 ? " is" : "s are") + " cheaper right now.");
+                string b = BonusText(m, "u" + uid);
+                int k = b.IndexOf("\nMission:");
+                if (k >= 0) { int e = b.IndexOf('\n', k + 1); sb.Append(e > 0 ? b.Substring(k, e - k) : b.Substring(k)); }
+            }
+        }
+        string st = MenuSendText(uid);
+        if (st != "") sb.Append("\n" + st);
+        int open; lock (pots) open = pots.Count;
+        if (open > 0) sb.Append("\n" + open + " fear pot" + (open == 1 ? "/vote is" : "s/votes are") + " open: Teamwork.");
+        var rows = new List<object> {
+            Row(Btn(1, "\U0001F50E Pick a scare", Hm("pick", tg)), Btn(2, "\U0001F3F7 Discounts", Hm("disc", tg)), Btn(2, "\U0001F4B0 My points", Hm("stat", tg)), Btn(2, "⏱ Send options", Hm("send", tg)), Btn(2, "✉ Email", Hm("mail", tg))),
+            Row(Btn(2, "\U0001F91D Teamwork", Hm("team", tg)), Btn(2, "\U0001F4D6 How to", Hm("help", tg)), Btn(2, "\U0001F64B This is me", Hm("iam", tg)), Btn(2, "\U0001F6AB Blocks", Hm("blk", tg))) };
+        if (Multi)
+        {
+            var pl = AvailablePlayers().Take(24).ToList();
+            pl.Add("everyone");
+            rows.Add(Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Hm("who", "") }, { "placeholder", "Haunting: " + (target ?? "pick a player") },
+                { "options", pl.Select(n => (object)new Dictionary<string, object> { { "label", Cut(n, 100) }, { "value", Cut(n, 100) }, { "default", target != null && n.Equals(target, StringComparison.OrdinalIgnoreCase) } }).ToArray() } }));
+        }
+        if (admin) rows.Add(Row(Btn(2, "\U0001F4CC Post menu button here", Hm("post", tg)), Btn(4, "PANIC", Hm("panic", tg))));
+        return Card(sb.ToString(), rows.ToArray());
+    }
+
+    static Dictionary<string, object> MenuStatus(string target, string uid, string note = null)
+    {
+        string tg = target ?? "";
+        return Card((note != null ? note + "\n" : "") + "\U0001F4B0 **Your points and cooldowns**\n" + StatusText("u" + uid),
+            HomeRow(tg, Btn(2, "↻ Refresh", Hm("stat", tg)), Btn(2, "Cancel my waiting scares", Hm("cncl", tg))));
+    }
+
+    internal static readonly int[] MenuDelays = { 0, 30, 60, 120, 300, 600 };
+    internal static Dictionary<string, object> MenuSendCard(string target, string uid)
+    {
+        string tg = target ?? "";
+        var o = MenuSend(uid);
+        var ds = MenuDelays.Where(s => s <= maxDelay).ToList();
+        if (o[0] > 0 && !ds.Contains(o[0])) ds.Add(o[0]);
+        var sel = new Dictionary<string, object> { { "type", 3 }, { "custom_id", Hm("dly", tg) }, { "placeholder", "When should your picks happen?" },
+            { "options", ds.Select(s => (object)new Dictionary<string, object> { { "label", s == 0 ? "Right away" : "After " + Span(s) }, { "value", s.ToString() }, { "default", s == o[0] } }).ToArray() } };
+        return Card("⏱ **Send options** for the scares you pick in this menu and in /haunt-search lists (until HauntBot restarts).\n" +
+            "• Delay: " + (o[0] > 0 ? Span(o[0]) : "none") + ". Waiting scares: My points > Cancel.\n• Skip cooldown: " + (o[1] == 1 ? "on (+1 point per minute left, max " + SkipMax() + ")" : "off") + ".",
+            Row(sel), HomeRow(tg, Btn(1, "\U0001F50E Pick a scare", Hm("pick", tg)), Btn(o[1] == 1 ? 3 : 2, "Skip cooldown: " + (o[1] == 1 ? "ON" : "off"), Hm("skp", tg))));
+    }
+
+    // pot: pool-only spooks first, then the dearest others (Discord shows 25); vote: no pool-only ones
+    internal static List<string[]> MenuPotList(bool vote)
+    {
+        var p = Prices();
+        int c;
+        var all = Scares.Where(s => !NoPot.Contains(s[0]) && (!vote || !Pooled.Contains(s[0])))
+            .Select(s => new[] { s[0], s[1], (p.TryGetValue(s[0], out c) ? c : -1).ToString() }).ToList();
+        return all.Where(s => Pooled.Contains(s[0])).Concat(all.Where(s => !Pooled.Contains(s[0])).OrderByDescending(s => int.Parse(s[2]))).Take(25).ToList();
+    }
+    static Dictionary<string, object> MenuTeam(string target, string uid, string note = null)
+    {
+        string tg = target ?? "";
+        long age;
+        var st = ReadStatus(out age);
+        var sb = new StringBuilder((note != null ? note + "\n" : "") + "\U0001F91D **Teamwork**: friends pay together.");
+        List<Pot> open; lock (pots) open = pots.Values.Where(x => !x.Done).ToList();
+        bool me = uid != null && IsMe(uid);
+        if (open.Count == 0) sb.Append("\nNo pot or vote is open right now.");
+        else if (me) sb.Append("\n" + open.Count + " pot(s)/vote(s) open about your game (hidden from you).");
+        else foreach (var p in open) sb.Append("\n**" + (p.Vote ? "Fear vote" : "Fear pot") + "**, closes <t:" + Unix(p.Ends) + ":R>:" + PotLines(p, st, false) + "\n  (join on its message, or turn on DM alerts)");
+        string ntf; bool on = KvFile(NotifyFile, null, null).TryGetValue(uid ?? "", out ntf);
+        sb.Append("\n• Fear pot: pick one scare, friends chip in. Fear vote: 2 or 3 scares, friends back one. Ritual: friends press Join within 30 s for a free big scare.");
+        sb.Append("\n• DM alerts when a pot or vote opens: **" + (on ? "on" : "off") + "**.");
+        var potOpts = MenuPotList(false).Select(s => (object)new Dictionary<string, object> { { "label", Cut(s[1], 100) }, { "value", s[0] }, { "description", Cut((s[2] == "-1" ? "price varies" : Pts(int.Parse(s[2]))) + (Pooled.Contains(s[0]) ? ", pot only" : ""), 100) } }).ToArray();
+        var voteOpts = MenuPotList(true).Select(s => (object)new Dictionary<string, object> { { "label", Cut(s[1], 100) }, { "value", s[0] }, { "description", s[2] == "-1" ? "price varies" : Pts(int.Parse(s[2])) } }).ToArray();
+        return Card(sb.ToString(),
+            Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Hm("pot", tg) }, { "placeholder", "Open a fear pot for..." }, { "options", potOpts } }),
+            Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Hm("vote", tg) }, { "placeholder", "Open a fear vote: pick 2 or 3 scares" }, { "min_values", 2 }, { "max_values", Math.Min(3, voteOpts.Length) }, { "options", voteOpts } }),
+            HomeRow(tg, Btn(1, "\U0001F56F Start a ritual", Hm("rit", tg)), Btn(on ? 3 : 2, "DM alerts: " + (on ? "ON" : "off"), Hm(on ? "ntf0" : "ntf1", tg)), Btn(2, "↻ Refresh", Hm("team", tg))));
+    }
+
+    internal static Dictionary<string, object> MenuHelp(int p, string tg)
+    {
+        var h = HauntHelp.Message(p);
+        h["components"] = new object[] {
+            Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Hm("hlp", tg) }, { "placeholder", "Pick a page" },
+                { "options", HauntHelp.Titles.Select((t, i) => (object)new Dictionary<string, object> { { "label", t }, { "value", i.ToString() }, { "default", i == p } }).ToArray() } }),
+            HomeRow(tg) };
+        return h;
+    }
+
+    static Dictionary<string, object> MenuBlocks(string target, string tg, bool may, string note = null)
+    {
+        var bl = KvFile(BlockFile, null, null);
+        var sb = new StringBuilder((note != null ? note + "\n" : "") + "\U0001F6AB **Blocks** for " + Me + "'s game.");
+        if (!may) return Card(sb + "\nOnly the player (press This is me first) or an admin of the player's home server can block.", HomeRow(tg));
+        sb.Append(bl.Count == 0 ? "\nNobody is blocked." : "\nBlocked: " + string.Join(", ", bl.Select(kv => (kv.Key[0] == 'g' ? "server " : "") + kv.Value.Split('|')[0])));
+        return Card(sb.ToString(),
+            Row(new Dictionary<string, object> { { "type", 5 }, { "custom_id", Hm("ubk", tg) }, { "placeholder", "Block someone" } }),
+            Row(new Dictionary<string, object> { { "type", 5 }, { "custom_id", Hm("uub", tg) }, { "placeholder", "Unblock someone" } }),
+            HomeRow(tg, Btn(4, "Block this server", Hm("gbk", tg)), Btn(2, "Unblock this server", Hm("gub", tg))));
+    }
+
+    static Dictionary<string, object> MailModal(string tg)
+    {
+        Func<string, string, string, int, int, bool, Dictionary<string, object>> field = (cid, label, ph, style, max, req) => new Dictionary<string, object> { { "type", 18 }, { "label", label },
+            { "component", new Dictionary<string, object> { { "type", 4 }, { "custom_id", cid }, { "style", style }, { "required", req }, { "max_length", max }, { "placeholder", ph } } } };
+        return new Dictionary<string, object> { { "custom_id", Hm("mails", tg) }, { "title", "In-game email" },
+            { "components", new object[] { field("subject", "Subject", "Subject line", 1, 80, true), field("text", "Text", "The email", 2, 1500, true), field("from", "From (empty = the player's menu setting)", "Who it looks like it's from", 1, 60, false) } } };
+    }
+
+    static void DoPanic(string id, string tok, string uname, string gid, Dictionary<string, object> card = null)
+    {
+        WriteInbox("panic from=discord:" + Safe(uname) + Srv(gid));
+        ClearQueue("PANIC");
+        const string t = "PANIC sent: everything stopped and the Haunt mod is off. The player turns it back on in their Haunt menu.";
+        if (card != null) { card["content"] = Tag(t); TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 7 }, { "data", card } })); }
+        else Reply(id, tok, t, true);
+        Log(WhoAt(uname, gid) + " pressed PANIC.");
+    }
+
+    // the menu's buttons, lists and pop-up boxes. true = handled (or another player's). false with scare set = send it
+    // through the normal path (email pop-up, send options on a pick).
+    static bool MenuUi(string id, string tok, int type, Dictionary<string, object> data, Dictionary<string, object> member, string gid, string uid, string uname, bool admin,
+                       ref string scare, ref string target, ref string delayText)
+    {
+        string cid = Str(data, "custom_id") ?? "";
+        if (!cid.StartsWith(HmPre) || (type != 3 && type != 5)) return false;
+        var parts = cid.Substring(HmPre.Length).Split(new[] { ':' }, 2);
+        string act = parts[0], tg = parts.Length > 1 ? parts[1] : "";
+        var vals = data.ContainsKey("values") ? data["values"] as object[] : null;
+        string val = vals != null && vals.Length > 0 && vals[0] != null ? vals[0].ToString() : null;
+        if (act == "who") { if (val == null || !ForMe(val)) return true; LastTarget(uid, val); tg = val; }   // the picked player's HauntBot answers
+        string tgt = tg == "" ? null : tg;
+        if (!ForMe(tgt)) return true;
+        Func<Dictionary<string, object>, bool> show = c => TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 7 }, { "data", c } }));
+        Func<string, bool> mayRole = what => { if (admin || MayRole(member, gid)) return true; Fail(id, tok, "You need the '" + roleName + "' role " + what + ".", tgt); return false; };
+        switch (act)
+        {
+            case "open": TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", WithFlags(MenuHome(tgt, uid, admin), 64) } })); return true;
+            case "home": case "who": show(MenuHome(tgt, uid, admin)); return true;
+            case "pick": { var c = SearchCard(null, null, 0, false, tgt, uid); c["embeds"] = new object[0]; show(c); return true; }
+            case "disc": { var c = DiscountCard(tgt, uid); c["embeds"] = new object[0]; show(c); return true; }
+            case "stat": show(MenuStatus(tgt, uid)); return true;
+            case "cncl":
+            {
+                int n = CancelFor(uid);
+                if (n > 0) LogSpoiler(uname + " cancelled " + n + " waiting scare" + (n == 1 ? "" : "s") + ".");
+                show(MenuStatus(tgt, uid, n == 0 ? "You have no scares waiting." : "Cancelled " + n + " waiting scare" + (n == 1 ? "" : "s") + "."));
+                return true;
+            }
+            case "send": show(MenuSendCard(tgt, uid)); return true;
+            case "dly": { int s; int.TryParse(val ?? "0", out s); MenuSendSet(uid, Math.Max(0, Math.Min(maxDelay, s)), MenuSend(uid)[1]); show(MenuSendCard(tgt, uid)); return true; }
+            case "skp": { var o = MenuSend(uid); MenuSendSet(uid, o[0], 1 - o[1]); show(MenuSendCard(tgt, uid)); return true; }
+            case "help": show(MenuHelp(0, tg)); return true;
+            case "hlp": show(MenuHelp(HauntHelp.Page(val), tg)); return true;
+            case "team": show(MenuTeam(tgt, uid)); return true;
+            case "ntf0": case "ntf1":
+                if (!mayRole("for alerts")) return true;
+                KvFile(NotifyFile, uid, act == "ntf1" ? "1" : null);
+                show(MenuTeam(tgt, uid, act == "ntf1" ? "You'll get a DM when friends open a fear pot or vote. Never about your own game, once you pressed This is me." : "No more pot DMs."));
+                return true;
+            case "pot": case "vote":
+                if (!mayRole("to open a " + act)) return true;
+                if (BlockedFail(id, tok, uid, gid, tgt)) return true;
+                PotStart(id, tok, uid, uname, act == "pot" ? new[] { val } : (vals ?? new object[0]).Select(x => x.ToString()).ToArray(), act == "vote");
+                return true;
+            case "rit":
+                if (!mayRole("to start a ritual")) return true;
+                if (BlockedFail(id, tok, uid, gid, tgt)) return true;
+                RitualStart(id, tok, uid, uname);
+                return true;
+            case "iam":
+            {
+                string who = tgt ?? (Multi ? null : Me);
+                if (who == null || who.Equals("everyone", StringComparison.OrdinalIgnoreCase)) { show(MenuHome(tgt, uid, admin, "Pick your own name in the player list first, then press This is me.")); return true; }
+                KvFile(IamFile, uid, who.Equals(Me, StringComparison.OrdinalIgnoreCase) ? who + "|" + PlayerId : who);
+                show(MenuHome(tgt, uid, admin, "Got it: you are " + who + ". You'll never get pot alerts about your own game, can't put points in pots for yourself, and won't see who sent the scares that are waiting."));
+                return true;
+            }
+            case "blk": show(MenuBlocks(tgt, tg, MayBlock(uid, gid, member))); return true;
+            case "ubk": case "uub": case "gbk": case "gub":
+            {
+                if (!MayBlock(uid, gid, member)) { show(MenuBlocks(tgt, tg, false)); return true; }
+                bool server = act[0] == 'g', block = act == "ubk" || act == "gbk";
+                string key = server ? (gid == null ? null : "g" + gid) : (val == null ? null : "u" + val), note;
+                if (key == null) note = "Nothing picked.";
+                else if (!server && IsMe(val)) note = "That's you.";
+                else
+                {
+                    string nm = server ? GName(gid) : ResolvedName(data, val);
+                    if (block) { Block(key, nm); note = "Blocked " + (server ? "this server (" + nm + ")" : nm) + ". Their waiting scares are cancelled."; }
+                    else { bool had = KvFile(BlockFile, null, null).ContainsKey(key); Unblock(key); note = had ? "Unblocked " + nm + "." : nm + " was not blocked."; }
+                }
+                show(MenuBlocks(tgt, tg, true, note));
+                return true;
+            }
+            case "mail":
+                if (!mayRole("to send emails")) return true;
+                TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 9 }, { "data", MailModal(tg) } }));
+                return true;
+            case "mails":
+            {
+                if (BlockedFail(id, tok, uid, gid, tgt)) return true;
+                var v = ModalValues(data.ContainsKey("components") ? data["components"] : null);
+                string su, tx, fr;
+                v.TryGetValue("subject", out su); v.TryGetValue("text", out tx); v.TryGetValue("from", out fr);
+                if (string.IsNullOrWhiteSpace(su) || string.IsNullOrWhiteSpace(tx)) { Fail(id, tok, "An email needs a subject and a text.", tgt); return true; }
+                scare = "email " + Hex(su) + " " + Hex(tx) + (string.IsNullOrWhiteSpace(fr) ? "" : " " + fr.Trim());
+                target = tgt;
+                return false;
+            }
+            case "post":
+                if (!admin) { Fail(id, tok, "Only admins of the player's home server can post the menu button.", tgt); return true; }
+                if (!show(MenuHome(tgt, uid, admin, "Posted the menu button in this channel."))) return true;   // answer first: follow-ups need it
+                try
+                {
+                    Http("POST", Api + "/webhooks/" + appId + "/" + tok, Json.Serialize(new Dictionary<string, object> {
+                        { "content", "\U0001F47B **Haunt**" + (tgt != null ? " (" + tgt + ")" : "") + ": press the button to open your own menu. Only you see it." },
+                        { "components", new object[] { Row(Btn(1, "\U0001F47B Open the Haunt menu", Hm("open", tg))) } }, { "flags", 4096 },
+                        { "allowed_mentions", new Dictionary<string, object> { { "parse", new object[0] } } } }), false);
+                }
+                catch (Exception e) { Log("Could not post the menu button: " + e.Message); }
+                LogSpoiler(uname + " posted the menu button.");
+                return true;
+            case "panic":
+                if (!admin) { Fail(id, tok, "Only admins of the player's home server can use panic.", tgt); return true; }
+                show(Card("**PANIC** stops every scare and sound at once and turns the Haunt mod off" + (tgt != null ? " for " + tgt : "") + ". Sure?",
+                    HomeRow(tg, Btn(4, "Yes, PANIC", Hm("panicgo", tg)))));
+                return true;
+            case "panicgo":
+                if (!admin) { Fail(id, tok, "Only admins of the player's home server can use panic.", tgt); return true; }
+                if (BlockedFail(id, tok, uid, gid, tgt)) return true;
+                DoPanic(id, tok, uname, gid, Card("", HomeRow(tg)));
+                return true;
+        }
+        return true;
+    }
+    static Dictionary<string, object> WithFlags(Dictionary<string, object> c, int f) { c["flags"] = f; return c; }
 
     static void RegisterCommands(string gid, string gname, List<string> players = null)
     {
@@ -2284,6 +2565,7 @@ static partial class HauntBot
             new Dictionary<string, object> { { "name", "haunt-ritual" }, { "description", "Start a ritual: friends press Join within 30 s to unlock one big scare (needs the " + roleName + " role)" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-help" }, { "description", "How haunting works: Spook Points, scares, pots, votes, rituals, PANIC" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "page" }, { "description", "Which page (empty = Start here)" }, { "type", 3 }, { "required", false }, { "choices", HauntHelp.Choices() } }) } },
+            new Dictionary<string, object> { { "name", "haunt-menu" }, { "description", "Open the Haunt menu: pick scares, discounts, points, teamwork, how-to, all with buttons" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(false) : null) } },   // 1.9.81
             new Dictionary<string, object> { { "name", "haunt-panel" }, { "description", "Post a button panel for scares in this channel (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-panic" }, { "description", "Stop everything and turn the Haunt mod off (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(false) : null) } },
             new Dictionary<string, object> { { "name", "haunt-block" }, { "description", "Player or home-server admin: stop someone (or this whole server) from scaring the player" }, { "type", 1 },
@@ -2294,7 +2576,7 @@ static partial class HauntBot
                     new Dictionary<string, object> { { "name", "server" }, { "description", "True = unblock this server" }, { "type", 5 }, { "required", false } }) } },
         }).ToArray();
         Http("PUT", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", Json.Serialize(cmds), true);
-        Log("Server '" + gname + "': commands /spook (search) /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /spook-tease /spook-payoff /spook-bundle /voice /haunt-email /haunt-cancel /haunt-status /haunt-search /discounts /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic /haunt-help /haunt-block /haunt-unblock ready" + (multi ? " for players " + (regPlayers.Count > 0 ? string.Join(", ", regPlayers) + " and " : "") + "everyone" : "") + ". " +
+        Log("Server '" + gname + "': commands /spook (search) /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /spook-tease /spook-payoff /spook-bundle /voice /haunt-email /haunt-cancel /haunt-status /haunt-search /discounts /haunt-menu /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic /haunt-help /haunt-block /haunt-unblock ready" + (multi ? " for players " + (regPlayers.Count > 0 ? string.Join(", ", regPlayers) + " and " : "") + "everyone" : "") + ". " +
             (haunterRole.ContainsKey(gid) ? "'" + roleName + "' role found." : "No role named '" + roleName + "' yet: create it and give it to the friends who may scare you (admins of a home server always can; or set the server to Open in Servers and blocks)."));
     }
 
@@ -2402,7 +2684,7 @@ static partial class HauntBot
             TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 7 }, { "data", HauntHelp.Message(HauntHelp.Page(Str(data, "custom_id").Substring(5))) } }));
             return;
         }
-        if (type == 3 && (Str(data, "custom_id") ?? "").StartsWith("pot:")) { PotButton(id, tok, Str(data, "custom_id"), d, gid); return; }
+        if (type == 3 && (Str(data, "custom_id") ?? "").StartsWith("pot:") && !(Str(data, "custom_id") ?? "").StartsWith(HmPre)) { PotButton(id, tok, Str(data, "custom_id"), d, gid); return; }
         var member = d.ContainsKey("member") ? d["member"] as Dictionary<string, object> : null;
         if (member == null) { Reply(id, tok, "Use HauntBot in the server, not in direct messages.", true); return; }
         var user = member["user"] as Dictionary<string, object>;
@@ -2411,12 +2693,13 @@ static partial class HauntBot
         bool admin = IsAdmin(member) && IsHome(gid);   // 1.9.68: admin powers (no cooldown, panel, PANIC) only in a home server
         if (SearchUi(id, tok, type, data, uid)) return;   // 1.9.78 search card: theme list, buttons, pop-up box
         string scare = null, delayText = null, target = null;
+        if (MenuUi(id, tok, type, data, member, gid, uid, uname, admin, ref scare, ref target, ref delayText)) return;   // 1.9.81 /haunt-menu
 
         if (type == 2)
         {
             string name = Str(data, "name");
             target = Opt(data, "player");
-            if ((IsSpook(name) || name == "haunt-search" || name == "discounts") && Multi)   // 1.9.78 search/discounts remember the player too
+            if ((IsSpook(name) || name == "haunt-search" || name == "discounts" || name == "haunt-menu") && Multi)   // 1.9.78 search/discounts remember the player too
             {
                 // every copy sees every command, so each one keeps the same "last player" per friend
                 if (target != null) LastTarget(uid, target);
@@ -2455,6 +2738,7 @@ static partial class HauntBot
                 return;
             }
             if (name != "haunt-panel" && name != "haunt-cancel" && !ForMe(target)) return;   // another player's command
+            if (name == "haunt-menu") { TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", WithFlags(MenuHome(target, uid, admin), 64) } })); return; }   // 1.9.81: viewing needs no role
             if (name == "haunt-search" || name == "discounts")   // 1.9.78: no role needed to look; sending from the list checks it
             {
                 int mx = 0; int.TryParse(Opt(data, "max_price") ?? "", out mx);
@@ -2511,10 +2795,7 @@ static partial class HauntBot
             else if (name == "haunt-panic")
             {
                 if (!admin) { Fail(id, tok, "Only admins of the player's home server can use panic.", target ?? "everyone"); return; }
-                WriteInbox("panic from=discord:" + Safe(uname) + Srv(gid));
-                ClearQueue("PANIC");
-                Reply(id, tok, "PANIC sent: everything stopped and the Haunt mod is off. The player turns it back on in their Haunt menu.", true);
-                Log(WhoAt(uname, gid) + " pressed PANIC.");
+                DoPanic(id, tok, uname, gid);
                 return;
             }
         }
@@ -2530,6 +2811,9 @@ static partial class HauntBot
                 if (!ForMe(target)) return;
                 if (BlockedFail(id, tok, uid, gid, target)) return;
                 if (scare != null && Pooled.Contains(scare)) { Fail(id, tok, "That one needs friends to chip in: use /haunt-pot.", target); return; }
+                var so = MenuSend(uid);   // 1.9.81 send options from /haunt-menu
+                if (scare != null && so[0] > 0) delayText = so[0] + "s";
+                if (scare != null && so[1] == 1 && Known(scare)) scare += " skip=1";
             }
             else if (cid.StartsWith("fx:"))
             {
@@ -2540,7 +2824,10 @@ static partial class HauntBot
                 if (BlockedFail(id, tok, uid, gid, target)) return;
             }
         }
-        if (scare == null || !Known(scare.Split(' ')[0])) { Fail(id, tok, "Unknown scare.", target); return; }
+        // 1.9.81: a command, button or pop-up this version doesn't know (made by a newer HauntBot on the same bot) gets no
+        // answer, so the newer copy's answer is the one the friend sees. Before, older copies said "Unknown scare."
+        if (scare == null) return;
+        if (!Known(scare.Split(' ')[0])) { Fail(id, tok, "Unknown scare.", target); return; }
         if (!admin && !MayRole(member, gid)) { Fail(id, tok, "You need the '" + roleName + "' role to scare the player.", target); return; }
         NoteHaunter(uid, uname, gid);
         string why;
@@ -3730,6 +4017,7 @@ static class HauntHelp
                 break;
             case 2:
                 a("**Ways to scare**");
+                a("\u2022 /haunt-menu: everything with buttons, in one menu only you see (1.9.81).");
                 a("\u2022 /haunt-search: the fast way. Type a word, pick a theme or a max price, then pick the scare from the list to send it.");
                 a("\u2022 /discounts: what is cheaper right now, and why.");
                 a("\u2022 /spook: search every scare by name, any price (with delay and skip).");

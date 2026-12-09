@@ -33,3 +33,12 @@ Checked docs.discord.com 2026-12-09.
 - **App Directory**: listing is for public bots run by one owner; HauntBot is one bot run by each player's PC. Not a fit.
 Recommendation: stay with HauntBot + components (cards with buttons and pick lists), add /haunt-menu next; an
 Activity only together with the Android relay.
+
+## 1.9.81 /haunt-menu (built 2026-12-09)
+Home card (hidden, answer type 4 flag 64) -> every button/list answers type 7 (same message). Ids `pot:hm:<action>:<player>` (the "pot:" start keeps HauntBot 1.9.80 and older quiet: their pot code ignores ids whose 4th part is not their player name):
+home, pick (search card), disc, stat (+cncl, refresh), send (dly list, skp toggle), mail (pop-up, `hm:mails:` -> normal
+send path), team (pot list, vote multi-list 2-3, rit, ntf0/ntf1), help (hlp page list), iam, blk (ubk/uub user lists,
+gbk/gub this server), who (player list, picked player's HauntBot answers), post + open (admins: public button that opens
+the menu for whoever presses), panic -> panicgo (confirm). Role/block/admin checks = the slash commands'. Send options
+live in memory per friend (until HauntBot restarts) and apply to fxs: picks (menu and /haunt-search).
+Tests: test/t_menu.cs (34 checks: Discord limits per card, ids, points, discounts, mission, send options, pot lists).

@@ -93,13 +93,13 @@ private fun StartTeam(vm: AppVm) {
         val all = info.tiers.flatMap { it.items }.filter { it.id !in info.noPot }
         when (kind) {
             0 -> {
-                ScareFinder(all, pot?.let { listOf(it) } ?: emptyList()) { pot = it }
+                ScareFinder(all, pot?.let { listOf(it) } ?: emptyList(), all.filter { it.id in info.pooled }) { pot = it }
                 HButton("Open the fear pot" + (pot?.let { " (" + pts(it.price) + ")" } ?: ""), C.Ecto, Modifier.fillMaxWidth().padding(top = 6.dp), enabled = pot != null) {
                     pot?.let { vm.openPot(it.id, info.gate) }
                 }
             }
             1 -> {
-                ScareFinder(all, vote) { s -> if (s in vote) vote.remove(s) else if (vote.size < 3) vote.add(s) }
+                ScareFinder(all, vote, all.filter { it.id in info.pooled }) { s -> if (s in vote) vote.remove(s) else if (vote.size < 3) vote.add(s) }
                 Dim("Picked: " + (if (vote.isEmpty()) "none" else vote.joinToString(", ") { it.label }), Modifier.padding(top = 4.dp))
                 HButton("Open the fear vote", C.Ecto, Modifier.fillMaxWidth().padding(top = 6.dp), enabled = vote.size >= 2) { vm.openVote(vote.map { it.id }, info.gate); vote.clear() }
             }
@@ -114,11 +114,11 @@ private fun StartTeam(vm: AppVm) {
 // a search box with the best matches as buttons
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ScareFinder(all: List<Scare>, picked: List<Scare>, onPick: (Scare) -> Unit) {
+fun ScareFinder(all: List<Scare>, picked: List<Scare>, suggest: List<Scare> = emptyList(), onPick: (Scare) -> Unit) {
     var q by remember { mutableStateOf("") }
     HField(q, { q = it }, "Scare", "type a word: light, door, steps...")
-    val hits = remember(q, all) {
-        if (q.isBlank()) all.take(0) else all.map { it to Search.score(q, it.label, it.id) }.filter { it.second > 0 }
+    val hits = remember(q, all, suggest) {
+        if (q.isBlank()) suggest else all.map { it to Search.score(q, it.label, it.id) }.filter { it.second > 0 }
             .sortedWith(compareByDescending<Pair<Scare, Int>> { it.second }.thenBy { it.first.price }).take(8).map { it.first }
     }
     FlowRow(Modifier.padding(top = 6.dp)) {

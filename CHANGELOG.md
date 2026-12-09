@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.9.81
+- **HauntBot: new /haunt-menu, HauntBot as an app in Discord.** One command opens your own menu (only you see it) with
+  buttons for everything: Pick a scare, Discounts, My points (cooldowns, Cancel my waiting scares), Send options
+  (delay and skip cooldown for the scares you pick), Email (a pop-up box), Teamwork (open a fear pot or vote from a
+  list, start a ritual, DM alerts on/off), How to (all pages), This is me, Blocks (player and home-server admins).
+  Every screen has a Home button and changes the same message, so the channel stays clean. Several players? A list
+  on the home screen picks who you haunt.
+- Server admins also get **PANIC** (asks "Sure?" first) and **Post menu button here**: a button stays in the channel
+  and opens the menu for whoever presses it.
+- The /haunt-search and /discounts cards got a Home button. All slash commands still work as before.
+- Older HauntBots answered new commands with "Unknown scare." From 1.9.81 on, HauntBot stays quiet about commands
+  and buttons it doesn't know, so future new commands won't confuse it. Friends on 1.9.80 or older still show that
+  extra "Unknown scare." line next to the menu until they update.
+- **Haunt Companion (Android app):** checks for app updates by default, like HauntBot (untick it on the You page); a fear pot or vote lists the pool-only spooks first.
+
 ## 1.9.80
 - **New: Haunt Companion, an Android app.** Friends log in with Discord and scare you from their phone: the Player board (pick a scare, delay, Skip wait, PANIC, emails, Cancel waiting), fear pots, votes and rituals, voice clips and the soundboard, the How to pages, and the answers from your game. It looks like the HauntBot window and updates itself from this page (checked against SHA256SUMS.txt).
 - **HauntBot: "Phone app" button** (off by default). Tick it so phones can reach your game through the Haunt relay. A pairing code lets your own phone control your HauntBot (start/stop, PANIC, settings, servers and blocks, updates, logs).
