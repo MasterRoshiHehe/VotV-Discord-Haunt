@@ -54,7 +54,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Signing key present?
         id: key
-        run: if [ -n "$HAUNT_KEYSTORE_B64" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "No signing key secrets: the Android app is skipped."; fi
+        run: |
+          if [ -n "$HAUNT_KEYSTORE_B64" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "No signing key secrets: the Android app is skipped."; fi
       - uses: actions/setup-java@v4
         if: steps.key.outputs.ok == '1'
         with: { distribution: temurin, java-version: '17' }
