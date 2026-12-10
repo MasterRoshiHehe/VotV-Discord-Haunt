@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static partial class HauntBot
 {
-    internal const string Version = "1.9.84";
+    internal const string Version = "1.9.85";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -312,6 +312,7 @@ static partial class HauntBot
                 string mfree = m.ContainsKey("mission_free") ? m["mission_free"] : "0";   // 1.9.61: the mission scare is free up to this
                 string text = "\U0001F3AF **Mission for " + Me + "**: scare them while they " + f[4] + ". The first friend whose scare lands then gets **+" + f[2] + "** Spook Points" +
                     (mfree != "0" ? ", and that scare is **free up to " + mfree + " points** (a bigger one gets " + mfree + " off)" : "") + ". Ends <t:" + till + ":R>. Any scare counts (/spook1 to /spook10, the panel).";
+                PhMission(cur, "Scare " + Me + " while they " + f[4] + ". The first scare that lands gets +" + f[2] + " Spook Points" + (mfree != "0" ? " and is free up to " + mfree : "") + ".");   // 1.9.85 phone alert
                 if (!Linked()) { DmHint(); continue; }
                 foreach (var u in KvFile(NotifyFile, null, null).Keys)
                 {
@@ -1319,6 +1320,7 @@ static partial class HauntBot
         for (int i = 0; i < 16 && answer == null; i++) { Thread.Sleep(250); answer = FindResult(rid); }
         string text = answer ?? "Sent, but the game did not answer yet (loading or a long pause?).";
         if (busRid != null && text.StartsWith("Waiting:")) WatchHeld(rid, null, busRid, line.Split(' ')[0], from);
+        PhScared(line.Split(' ')[0], uid, from, text);   // 1.9.85 phone alerts
         LogSpoiler(from + " -> " + line.Split(' ')[0] + " (player board): " + text);
         return text;
     }
@@ -1438,6 +1440,7 @@ static partial class HauntBot
         if (!acked) return;   // another copy took it
         lock (rituals) rituals[r.Rid] = r;
         LogSpoiler(uname + " started a ritual.");
+        PhTeam("rit:" + r.Rid, "Ritual for " + Me, uname + " started a ritual against " + Me + ". Join it: it needs " + need + " friends.", uid);   // 1.9.85 phone alert
         new Thread(() =>
         {
             Thread.Sleep(RitualSeconds * 1000);
@@ -1634,6 +1637,8 @@ static partial class HauntBot
                           Ends = DateTime.UtcNow.AddMinutes(Math.Max(1, Num(st, "pot_min", 3))), In = opts.Select(_ => new Dictionary<string, int>()).ToArray() };
         if (!TryCallback(id, tok, PotBody(p, 4, true))) return;   // another copy took it
         lock (pots) pots[p.Id] = p;
+        PhTeam("pot:" + p.Id, (vote ? "Vote" : "Fear pot") + " for " + Me, uname + (vote ? " started a vote: " : " opened a fear pot: ") + string.Join(" / ", opts.Select(o => Label(o).Replace("POOL: ", ""))) +
+            ". Put in points within " + Math.Max(1, Num(st, "pot_min", 3)) + " min.", uid);   // 1.9.85 phone alert
         new Thread(() =>
         {
             // DM everyone who asked for alerts, except the starter (he has his own message) and the haunted player
@@ -1757,6 +1762,7 @@ static partial class HauntBot
             string ans = null;
             for (int i = 0; i < 16 && ans == null; i++) { Thread.Sleep(250); ans = FindResult(rid); }
             if (ans != null) { int cut = ans.IndexOf(" Your Spook Points now"); if (cut > 0) ans = ans.Substring(0, cut); }   // that's the pot's, not anyone's
+            if (p.Opts[pick] == "clear_cd") PhScared("clear_cd", null, "A fear pot (" + who + ")", ans);   // 1.9.85 phone alert
             string l = "**" + Label(p.Opts[pick]) + "**";
             p.Final = ans == null ? "The " + what + " sent " + l + ", but the game did not answer yet."
                     : ans.StartsWith("Done") ? "✅ The " + what + " worked: " + l + " happened, paid by " + who + "."
@@ -2912,6 +2918,7 @@ static partial class HauntBot
                 new Dictionary<string, object> { { "type", 2 }, { "style", 4 }, { "label", "UNLEASH (2)" }, { "custom_id", "fx:noise_unleash" + me } },
                 new Dictionary<string, object> { { "type", 2 }, { "style", 2 }, { "label", "End (0)" }, { "custom_id", "fx:noise_end" + me } } } } } };
         Answer(tok, (waited ? "Your waiting scare: " : "") + text, followup, comps);
+        PhScared(first, uid, uname, text);   // 1.9.85 phone alerts (cooldown over, cooldowns reset)
         LogSpoiler(WhoAt(uname, gid) + " -> " + scare.Split(' ')[0] + ": " + text);
         LogWho(WhoAt(uname, gid) + Outcome(text));
     }

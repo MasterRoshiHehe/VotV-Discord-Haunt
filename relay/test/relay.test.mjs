@@ -137,6 +137,23 @@ try {
   r = await fetch(R + "/clip", { method: "POST", headers: { authorization: "Bearer " + sess, "content-type": "text/html" }, body: "<b>" });
   ok(r.status === 415, "clip upload: audio only");
 
+  // 8b alerts (1.9.85)
+  gate1.j({ op: "ev", k: "online", key: "on:pid1", title: "Alice is online", text: "Haunt them", skip: ["999999999999999999"] });
+  let ev = await phone.next(o => o.op === "ev");
+  ok(ev.k === "online" && ev.player === "Alice" && ev.title === "Alice is online", "alert reaches the phone of the same server");
+  gate1.j({ op: "ev", k: "team", key: "pot:1", title: "skip me", skip: ["222222222222222222"] });
+  gate1.j({ op: "ev", k: "full", key: "full:x", title: "not mine", to: "999999999999999999" });
+  gateX.j({ op: "ev", k: "online", key: "on:x", title: "other server" });
+  gate1.j({ op: "ev", k: "bogus", title: "unknown kind" });
+  gate1.j({ op: "ev", k: "full", key: "full:me", title: "mine", to: "222222222222222222" });
+  ev = await phone.next(o => o.op === "ev");
+  ok(ev.title === "mine", "skip list, other people's alerts, other servers and unknown kinds are left out");
+  phone.j({ op: "evsince", t: 0 });
+  const evs = await phone.next(o => o.op === "evs");
+  ok(evs.list.map(x => x.title).join("|") === "Alice is online|mine", "catch-up after a dropped link: only this phone's alerts");
+  phone.j({ op: "evsince", t: ev.at });
+  ok((await phone.next(o => o.op === "evs")).list.length === 0, "catch-up since the last alert: nothing new");
+
   // 9 gate leaves -> phone told
   gate2.close();
   g = await phone.next(o => o.op === "gates" && o.gates.length === 1, 5000);

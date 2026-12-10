@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.85
+- **Haunt Companion: phone notifications, also while the app is closed.** Switch each one on or off on the You page > Phone notifications:
+  a player starts their game; discounts begin (off at first: the heat meter can switch them often); team events (fear pots, votes, rituals);
+  someone uses Clear all cooldowns; your Spook Points are full; night falls in a player's game (21:00) or a nightfall spook starts;
+  a scare you sent is ready again (cooldowns of 1 minute or more); a mission is posted. You never get alerts about your own game or your own pot.
+- While they are on, Android shows a silent "Haunt alerts are on" notice: that keeps the app's link to the relay open (no Google/Firebase account needed).
+  A phone that lost its link gets what it missed (up to 2 hours). Android 13+ asks once to allow notifications. "Battery: don't cut it" keeps
+  phones with strict battery saving from closing the link. "Send a test" shows one right away.
+- **HauntBot** sends these alerts when "Phone app" is ticked (nothing new to set up). The relay passes them on (update the relay too).
+
 ## 1.9.84
 - **New spook (5 points): the phone.** The red phone on the signal desk rings for 30-90 s. Click it to answer (or don't). What happens is rolled each time: it can't be answered at all; a shock from the receiver (Pain, never kills); Sikke says a muffled "hello", then maybe one of his spooks; the power goes; the room light goes off; it rings only while you're away and stops when you open the door to it; the base alarm goes off; a creepy email; you pass out asleep; breathing on the line; knocking at a door 10 s later; it won't stop ringing, gets faster, then silence and something behind you; footsteps walk up behind you; ignore it and you get a "missed call" email; very rarely $1-100; even more rarely a random scare of any price (the pricier, the rarer). Sometimes the room lights also flicker with every ring. F7 > Debug > Scare tuning > Phone spook has every chance and length.
 - **Knocking (scare 13) no longer rings the doorbell**, only knocks or bangs on the door.

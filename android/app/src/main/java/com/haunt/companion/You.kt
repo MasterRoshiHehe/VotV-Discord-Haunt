@@ -71,6 +71,8 @@ fun YouScreen(vm: AppVm) {
             HCheck("Pot alerts: Discord DMs me when friends open a fear pot or vote", on) { vm.notify(it); scope.launch { delay(1500); vm.refreshInfo() } }
         }
         Spacer(Modifier.height(10.dp))
+        PhoneAlertsPanel(vm)
+        Spacer(Modifier.height(10.dp))
         Panel("This app") {
             HCheck("Keep the screen on while the app is open", vm.keepOn) { vm.changeKeepOn(it) }
             HCheck("Show discounts (off = base prices)", vm.showSales, C.Gold) { vm.changeShowSales(it) }
@@ -332,6 +334,38 @@ fun SafeScreen(vm: AppVm) {
                 Text(b, color = C.Text, fontSize = 14.sp, lineHeight = 20.sp)
             }
             Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+// 1.9.85 phone notifications: one switch for all, one per kind (each also has its own Android channel, so its sound
+// can be changed in Android's settings), saved at once
+@Composable
+fun PhoneAlertsPanel(vm: AppVm) {
+    val ctx = LocalContext.current
+    val link by Alerts.state.collectAsState()
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+        vm.notifyAllowed = Alerts.canPost(ctx); vm.alertsSync() }
+    LaunchedEffect(Unit) { vm.notifyAllowed = Alerts.canPost(ctx) }
+    Panel("Phone notifications") {
+        HCheck("Notifications on this phone, also while the app is closed", vm.alertsOn) { vm.changeAlertsOn(it) }
+        if (vm.alertsOn) {
+            for (k in AlertKinds) HCheck(k.label, vm.alertKinds[k.id] ?: k.def) { vm.changeAlert(k.id, it) }
+            Dim("While these are on, Android shows a silent \"Haunt alerts are on\" notice: that keeps the link to the relay open. " +
+                "Alerts come from the HauntBots that have Phone app ticked. Background link: " + link, Modifier.padding(top = 4.dp))
+            if (!vm.notifyAllowed) HButton("Allow notifications", C.Gold, Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                if (android.os.Build.VERSION.SDK_INT >= 33 && !vm.store.askedNotify) { vm.store.askedNotify = true; ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+                else ctx.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+            }
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                HButton("Send a test", C.Purple, Modifier.weight(1f)) { Alerts.test(ctx) }
+                HButton("Battery: don't cut it", C.Ecto, Modifier.weight(1f)) {
+                    val pm = ctx.getSystemService(android.os.PowerManager::class.java)
+                    val i = if (pm.isIgnoringBatteryOptimizations(ctx.packageName)) Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                            else Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))
+                    runCatching { ctx.startActivity(i) }
+                }
+            }
         }
     }
 }

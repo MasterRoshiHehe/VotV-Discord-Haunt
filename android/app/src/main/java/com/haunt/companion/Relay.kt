@@ -18,9 +18,9 @@ data class Answer(val gate: String, val name: String, val data: JSONObject?)
 
 // The phone's one connection to the relay. Questions ("q") are answered by every HauntBot of the server, each for
 // its own player; commands ("ix") are Discord-style interactions whose answers arrive as "cb" and "wh" events.
-class Relay(private val scope: CoroutineScope, private val onEvent: (JSONObject) -> Unit) {
+class Relay(private val scope: CoroutineScope, pingSeconds: Long = 25, private val onEvent: (JSONObject) -> Unit) {
     val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
-        .pingInterval(25, TimeUnit.SECONDS).build()
+        .pingInterval(pingSeconds, TimeUnit.SECONDS).build()
     val state = MutableStateFlow("Not connected")
     val connected = MutableStateFlow(false)
     val gates = MutableStateFlow<List<Gate>>(emptyList())
@@ -81,6 +81,7 @@ class Relay(private val scope: CoroutineScope, private val onEvent: (JSONObject)
     }
 
     private fun send(o: JSONObject): Boolean = ws?.send(o.toString()) ?: false
+    fun sendJson(o: JSONObject): Boolean = send(o)   // 1.9.85 alerts: "evsince"
 
     // Ask every HauntBot of the server (or one: gate) and collect the answers for up to ms
     suspend fun ask(guild: String, q: String, args: JSONObject = JSONObject(), gate: String? = null, ms: Long = 4000, first: Boolean = false): List<Answer> {

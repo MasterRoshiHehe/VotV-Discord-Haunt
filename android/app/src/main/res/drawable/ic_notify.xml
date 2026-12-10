@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- notification icon: a small ghost (white on transparent, Android tints it) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2C7.6,2 4,5.6 4,10v11.5c0,0.4 0.5,0.7 0.9,0.4L7,20.3l2.1,1.6c0.2,0.2 0.5,0.2 0.7,0L12,20.3l2.1,1.6c0.2,0.2 0.5,0.2 0.7,0l2.1,-1.6 2.1,1.6c0.4,0.3 0.9,0 0.9,-0.4V10C20,5.6 16.4,2 12,2zM9,12c-0.8,0 -1.5,-0.9 -1.5,-2S8.2,8 9,8s1.5,0.9 1.5,2S9.8,12 9,12zM15,12c-0.8,0 -1.5,-0.9 -1.5,-2S14.2,8 15,8s1.5,0.9 1.5,2S15.8,12 15,12z" />
+</vector>

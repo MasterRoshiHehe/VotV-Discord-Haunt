@@ -46,6 +46,33 @@ class Store(ctx: Context) {
         get() = p.getString("last_player", null)
         set(v) = p.edit().putString("last_player", v).apply()
 
+    // 1.9.85 phone alerts: one switch for all, one per kind (defaults in AlertKinds), saved at once
+    var alertsOn: Boolean
+        get() = p.getBoolean("al_all", true)
+        set(v) = p.edit().putBoolean("al_all", v).apply()
+    fun alertOn(k: String) = p.getBoolean("al_$k", AlertKinds.firstOrNull { it.id == k }?.def ?: false)
+    fun setAlert(k: String, v: Boolean) = p.edit().putBoolean("al_$k", v).apply()
+    var alertSince: Long                                   // the relay's time of the newest alert seen (catch-up from there)
+        get() = p.getLong("al_since", 0L)
+        set(v) = p.edit().putLong("al_since", v).apply()
+    var askedNotify: Boolean                               // Android 13+: the notification permission was asked once
+        get() = p.getBoolean("al_asked", false)
+        set(v) = p.edit().putBoolean("al_asked", v).apply()
+    // true the first time an alert key (or group) is seen in the last 6 h / window ms; remembers it
+    @Synchronized fun alertFresh(key0: String, group: String?, window: Long): Boolean {
+        val key = key0.replace("\n", " ").replace("|", "/")
+        val now = System.currentTimeMillis()
+        val seen = (p.getString("al_seen", "") ?: "").split("\n").mapNotNull { l ->
+            val i = l.lastIndexOf('|'); if (i < 1) null else l.substring(0, i) to (l.substring(i + 1).toLongOrNull() ?: 0L)
+        }.filter { now - it.second < 6 * 3600 * 1000L }.toMutableList()
+        if (key.isNotEmpty() && seen.any { it.first == key }) return false
+        if (group != null && seen.any { it.first == "#$group" && now - it.second < window }) return false
+        if (key.isNotEmpty()) seen.add(key to now)
+        if (group != null) { seen.removeAll { it.first == "#$group" }; seen.add("#$group" to now) }
+        p.edit().putString("al_seen", seen.takeLast(300).joinToString("\n") { it.first + "|" + it.second }).apply()
+        return true
+    }
+
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry("haunt_session", null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }

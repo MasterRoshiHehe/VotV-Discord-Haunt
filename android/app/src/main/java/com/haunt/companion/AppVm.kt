@@ -54,10 +54,18 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (store.checkUpdates) viewModelScope.launch { updater.check() }
         relay.onAuthFailed = { viewModelScope.launch { logout("Your login ran out. Log in again.") } }
         if (me != null && relayUrl.isNotEmpty()) connect()
+        alertsSync()
         viewModelScope.launch { while (true) { delay(1000); tick() } }
     }
 
     fun connect() { val s = store.session ?: return; relay.start(relayUrl, s) }
+    // 1.9.85 phone alerts: the background link follows the settings (saved at once on every change)
+    fun alertsSync() = Alerts.sync(getApplication())
+    var alertsOn by mutableStateOf(store.alertsOn)
+    var notifyAllowed by mutableStateOf(Alerts.canPost(app))
+    val alertKinds = mutableStateMapOf<String, Boolean>().apply { AlertKinds.forEach { put(it.id, store.alertOn(it.id)) } }
+    fun changeAlertsOn(v: Boolean) { alertsOn = v; store.alertsOn = v; alertsSync() }
+    fun changeAlert(k: String, v: Boolean) { alertKinds[k] = v; store.setAlert(k, v); alertsSync() }
 
     // ---------------------------------------------------------------- login (Discord, through the relay)
     fun login(ctx: android.content.Context) {
@@ -83,11 +91,13 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         store.session = s; me = m; loginError = null
         if (guild == null || guild !in m.guilds) guild = null
         connect()
+        alertsSync()
     }
     fun logout(why: String? = null) {
         relay.stop(); store.session = null; me = null; infos.clear(); msgs.clear(); selected = null; loginError = why
+        alertsSync()   // no login: the background link stops
     }
-    fun setRelay(u: String) { relayUrl = u.trim().trimEnd('/'); store.relay = relayUrl }
+    fun setRelay(u: String) { relayUrl = u.trim().trimEnd('/'); store.relay = relayUrl; getApplication<Application>().stopService(Intent(getApplication(), AlertService::class.java)); alertsSync() }
 
     // ---------------------------------------------------------------- servers and players
     fun guildsWithHaunt(): List<String> = relay.gates.value.flatMap { it.guilds }.distinct()

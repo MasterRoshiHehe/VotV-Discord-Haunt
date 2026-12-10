@@ -99,6 +99,7 @@ static partial class HauntBot
         LiveLine += (src, l, sp) => PhoneRing(phoneLive, src, l, sp);
         StateChanged += s => lastState = s;
         if (PhoneOn) PhoneStart();
+        new Thread(PhAlertLoop) { IsBackground = true, Name = "phone alerts" }.Start();   // 1.9.85 PhoneAlerts.cs
     }
     internal static void PhoneApply()
     {

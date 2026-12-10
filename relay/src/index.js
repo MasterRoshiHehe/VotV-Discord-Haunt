@@ -20,6 +20,8 @@ const IX_KEEP_MS = 20 * 60 * 1000;      // Discord keeps an interaction token 15
 const CLIP_KEEP_MS = 20 * 60 * 1000;
 const CLIP_MAX = 2 * 1024 * 1024;       // 10 s of phone audio is ~0.2 MB
 const MSG_MAX = 256 * 1024;
+const EV_KEEP_MS = 2 * 60 * 60 * 1000;  // 1.9.85 phone alerts: kept 2 h so a phone that lost its link catches up
+const EV_KINDS = ["online", "sale", "team", "reset", "full", "night", "cd", "mission"];
 
 const enc = new TextEncoder();
 
@@ -163,6 +165,8 @@ export class Hub extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS ix (iid TEXT PRIMARY KEY, tok TEXT UNIQUE, uid TEXT, guild TEXT, msg TEXT, acked INTEGER, at INTEGER)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS clip (id TEXT PRIMARY KEY, ct TEXT, data BLOB, at INTEGER)");
+    // 1.9.85: alerts from HauntBots (player online, team events, ...): text only, kept EV_KEEP_MS
+    this.sql.exec("CREATE TABLE IF NOT EXISTS ev (n INTEGER PRIMARY KEY AUTOINCREMENT, g TEXT, uto TEXT, skip TEXT, body TEXT, at INTEGER)");
     // app-level keepalive answered without waking the object
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"op":"ping"}', '{"op":"pong"}'));
   }
@@ -228,6 +232,15 @@ export class Hub extends DurableObject {
   fromPhone(ws, a, m) {
     const reply = (o) => { try { ws.send(JSON.stringify(o)); } catch { } };
     if (m.op === "gates") { reply({ op: "gates", gates: this.gateList(a.g) }); return; }
+    if (m.op === "evsince") {
+      // 1.9.85: the alerts this phone missed while its link was down (only its servers, only what was meant for it)
+      const since = Math.max(Number(m.t) || 0, Date.now() - EV_KEEP_MS);
+      const mine = new Set(a.g);
+      const rows = this.sql.exec("SELECT g, uto, skip, body FROM ev WHERE at > ? ORDER BY n LIMIT 200", since).toArray();
+      const out = rows.filter(r => this.evFor(r, a, mine)).map(r => JSON.parse(r.body)).slice(-50);
+      reply({ op: "evs", list: out });
+      return;
+    }
     const guild = String(m.guild || "");
     if (!a.g.includes(guild)) { reply({ op: "err", rid: m.rid, text: "You are not in that server (log in again if you just joined it)." }); return; }
     const targets = this.gates().filter(x => x.a.g.includes(guild) && (!m.gate || x.a.id === m.gate));
@@ -286,10 +299,37 @@ export class Hub extends DurableObject {
       this.toPhone(r.uid, { op: "wh", iid: r.iid, msg: r.msg, followup: !!m.followup, mid, body: m.body, from });
       return;
     }
+    if (m.op === "ev") {
+      // 1.9.85: an alert for the phones of this HauntBot's servers (to = one Discord id only; skip = ids left out)
+      const k = String(m.k || "");
+      if (!EV_KINDS.includes(k)) return;
+      const to = /^\d{5,25}$/.test(String(m.to || "")) ? String(m.to) : "";
+      const skip = (Array.isArray(m.skip) ? m.skip : []).map(String).filter(x => /^\d{5,25}$/.test(x)).slice(0, 50);
+      const now = Date.now();
+      const ev = { op: "ev", k, key: String(m.key || "").slice(0, 120), title: String(m.title || "").slice(0, 120), text: String(m.text || "").slice(0, 400),
+                   player: a.name, pid: a.pid, at: now };
+      const row = { g: JSON.stringify(a.g), uto: to, skip: JSON.stringify(skip), body: JSON.stringify(ev) };
+      this.sql.exec("DELETE FROM ev WHERE at < ?", now - EV_KEEP_MS);
+      this.sql.exec("INSERT INTO ev (g, uto, skip, body, at) VALUES (?, ?, ?, ?, ?)", row.g, row.uto, row.skip, row.body, now);
+      const s = JSON.stringify(ev);
+      for (const p of this.ctx.getWebSockets("p")) {
+        const pa = p.deserializeAttachment();
+        if (pa && this.evFor(row, pa, new Set(pa.g))) try { p.send(s); } catch { }
+      }
+      return;
+    }
     if (m.op === "qr") {
       if (typeof m.to !== "string") return;
       this.toPhone(m.to, { op: "qr", rid: m.rid, q: m.q, data: m.data, from });
     }
+  }
+
+  // an alert row is for a phone when the phone shares a server with that HauntBot, it is the phone's (to) or for
+  // everyone, and the phone's user is not in its skip list (the player themself, whoever started the pot)
+  evFor(r, pa, mine) {
+    if (r.uto && r.uto !== pa.u) return false;
+    if (JSON.parse(r.skip || "[]").includes(pa.u)) return false;
+    return JSON.parse(r.g || "[]").some(g => mine.has(g));
   }
 
   async webSocketClose(ws, code) {

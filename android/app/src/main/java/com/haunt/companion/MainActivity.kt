@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
@@ -40,6 +42,20 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); vm.updater.onResume() }
 }
 
+// 1.9.85: Android 13+ asks before an app may show notifications. Asked once after login while alerts are on;
+// later the You page has a button for it.
+@Composable
+fun AskNotify(vm: AppVm) {
+    val ctx = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.notifyAllowed = Alerts.canPost(ctx); vm.alertsSync() }
+    LaunchedEffect(vm.alertsOn) {
+        if (vm.alertsOn && android.os.Build.VERSION.SDK_INT >= 33 && !Alerts.canPost(ctx) && !vm.store.askedNotify) {
+            vm.store.askedNotify = true
+            ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+}
+
 val Tabs = listOf("Haunt", "Team", "Sounds", "How to", "You")
 
 @Composable
@@ -53,6 +69,7 @@ fun App(vm: AppVm) {
         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             UpdateBanner(vm)
             if (vm.me == null) { LoginScreen(vm); return@Column }
+            AskNotify(vm)
             val sub = vm.sub
             if (sub != null) {
                 BackHandler { vm.sub = null }
