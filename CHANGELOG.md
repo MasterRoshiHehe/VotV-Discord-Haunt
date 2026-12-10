@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.82
+- **New Sikke spook (4 points): the mannequin behind you.** Sikke waits (up to 10 minutes) until one of the store mannequins is within 3 m behind you while you're not looking, and quietly takes its place. Turn around and see him: "Shock it!", you're knocked over and his face is in yours, then he's gone and the mannequin is back. Not noticed for 90 s: he swaps back and waits for the next chance. Needs a mannequin in the world (else refused, no points used).
+- F7 > Haunt settings: "Sikke mannequin: takes its place when it is within (m) behind you" (3), "waits for that up to (s)" (600), "back to a mannequin if not noticed in (s)" (90), "'Shock it' volume" (2.2).
+- **Pain is now on by default:** the spooks that can hurt (caught in HUNT/Lockdown/The Chase, FNAF shut-in and runner, trip, Sikke knock-downs) really take health, never below 40 and never killing you. Older settings files are switched on once. Turn it off in F7 > Debug [SPOILERS] > Heat and consequences > Pain.
+
 ## 1.9.81
 - **HauntBot: new /haunt-menu, HauntBot as an app in Discord.** One command opens your own menu (only you see it) with
   buttons for everything: Pick a scare, Discounts, My points (cooldowns, Cancel my waiting scares), Send options

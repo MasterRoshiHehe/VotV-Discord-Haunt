@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.81"
+local VERSION = "haunt 1.9.82"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -224,6 +224,9 @@ if HAUNT_CAM and HAUNT_CAM.ORDER then   -- 1.9.74 camera spooks continue the num
     for _, n in ipairs(HAUNT_CAM.ORDER) do SCARE_ORDER[#SCARE_ORDER + 1] = n; SCARE_LABEL[n] = HAUNT_CAM.LABEL[n] end
     for n, v in pairs(HAUNT_CAM.NOT_RANDOM) do NOT_RANDOM[n] = v end
 end
+if HAUNT_SIKKE and HAUNT_SIKKE.ORDER2 then   -- 1.9.82 later Sikke spooks, after the camera ones (numbers stay put)
+    for _, n in ipairs(HAUNT_SIKKE.ORDER2) do SCARE_ORDER[#SCARE_ORDER + 1] = n; SCARE_LABEL[n] = HAUNT_SIKKE.LABEL[n] end
+end
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
 end
@@ -236,7 +239,7 @@ local function fmt(v) if v == math.floor(v) then return string.format("%d", v) e
 local function save_settings()
     local out = { "# Haunt settings (autosaved by the Haunt menu: F7 in game, or VR menu > Haunt)" }
     for _, d in ipairs(DEFS) do out[#out + 1] = d.key .. "=" .. fmt(S[d.key]) end
-    out[#out + 1] = "balance=5"
+    out[#out + 1] = "balance=6"
     local text = table.concat(out, "\n") .. "\n"
     local f = io.open(SETTINGS, "w")
     if f then f:write(text); f:close(); settings_text = text else log("could not write " .. SETTINGS) end
@@ -279,6 +282,12 @@ local function load_settings(force)
     if (tonumber(text:match("balance%s*=%s*(%d+)")) or 0) < 5 then
         if S.pooled_cd == 20 then S.pooled_cd = 10 end
         log("balance 5 (short cooldowns): pooled_cd=" .. fmt(S.pooled_cd or 0) .. " min, scare cooldowns at most " .. fmt(S.cd_max) .. " s")
+        missing = true
+    end
+    -- 1.9.82 (user 2026-12-10): Pain (spook damage, never kills) is on by default; files from before hold the old off
+    if (tonumber(text:match("balance%s*=%s*(%d+)")) or 0) < 6 then
+        if S.pain_on ~= nil then S.pain_on = 1 end
+        log("balance 6 (pain on by default): pain_on=" .. fmt(S.pain_on or 0) .. ", health never below " .. fmt(S.pain_floor or 40))
         missing = true
     end
     local eff = {}

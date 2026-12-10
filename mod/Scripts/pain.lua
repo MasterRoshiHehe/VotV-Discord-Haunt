@@ -11,13 +11,13 @@
 --  * The game heals 1 health every 6 s by itself.
 -- Never kills: the hit is cut to (health - floor) right before the call, read from save_health in the same frame, and
 -- the floor is at least 10. A hit that would leave less than the floor is cut or skipped, never "rounded up".
--- Off by default (pain_on = 0, user 2026-12-08). When off, the would-be hit is only logged.
+-- On by default since 1.9.82 (pain_on = 1, user 2026-12-10). When off, the would-be hit is only logged.
 
 local M = {}
 local H, S = nil, nil
 
 M.DEFS = {
-    { key = "pain_on",    label = "Pain: spooks really hurt (never kills)",   kind = "tog", def = 0 },
+    { key = "pain_on",    label = "Pain: spooks really hurt (never kills)",   kind = "tog", def = 1 },
     { key = "pain_floor", label = "Pain: health never below",                 kind = "num", def = 40, min = 10, max = 90, step = 5 },
     { key = "pain_max",   label = "Pain: most damage per hit",                kind = "num", def = 20, min = 5, max = 50, step = 5 },
     { key = "pain_x",     label = "Pain: damage x",                           kind = "num", def = 1, min = 0.25, max = 3, step = 0.25 },

@@ -52,17 +52,23 @@ M.DEFS = {
     { key = "sk_hs_far_m", label = "Hide and Sikke: 'That's not good' if the player is farther than (m)", kind = "num", def = 12, min = 5, max = 25, step = 1 },
     { key = "sk_cc_n", label = "Sikke copycat: copies before the ending", kind = "num", def = 5, min = 1, max = 10, step = 1 },
     { key = "sk_cc_s", label = "Sikke copycat: gives up after (s)", kind = "num", def = 300, min = 60, max = 900, step = 30 },
+    { key = "sk_mn_m", label = "Sikke mannequin: takes its place when it is within (m) behind you", kind = "num", def = 3, min = 1, max = 6, step = 0.5 },
+    { key = "sk_mn_wait", label = "Sikke mannequin: waits for that up to (s)", kind = "num", def = 600, min = 60, max = 1800, step = 60 },
+    { key = "sk_mn_stay", label = "Sikke mannequin: back to a mannequin if not noticed in (s)", kind = "num", def = 90, min = 10, max = 300, step = 10 },
+    { key = "sk_mn_vol", label = "Sikke mannequin: 'Shock it' volume", kind = "num", def = 2.2, min = 0.5, max = 4, step = 0.1 },
     { key = "sk_box_m",  label = "Sikke big: 'don't' at power box within (m)", kind = "num", def = 5, min = 1, max = 10, step = 0.5 },
 }
 -- Scares (numbers continue after fnaf.lua's). sk_shock is a big scare, never random.
 M.ORDER = { "sk_shock", "sk_peek", "sk_dont", "sk_window", "sk_behind", "sk_closer", "sk_screen", "sk_creep", "sk_hide", "sk_field", "sk_copy" }
+-- 1.9.82: numbered after the camera spooks (main.lua), so scares 108/109 keep their numbers
+M.ORDER2 = { "sk_mann" }
 M.LABEL = { sk_shock = "Sikke: get a SHOCK", sk_peek = "Sikke: peek", sk_dont = "Sikke: don't do it", sk_window = "Sikke: window",
     sk_behind = "Sikke: behind you", sk_closer = "Sikke: closer every time", sk_screen = "Sikke: behind you at a screen", sk_creep = "Sikke: behind you, then closer",
-    sk_hide = "Hide and Sikke", sk_field = "Sikke: field trip", sk_copy = "Sikke: copycat" }
+    sk_hide = "Hide and Sikke", sk_field = "Sikke: field trip", sk_copy = "Sikke: copycat", sk_mann = "Sikke: the mannequin behind you" }
 M.BOT_NAME = { sk_shock = "Sikke: Get a SHOCK (big)", sk_peek = "Sikke peeks: What?", sk_dont = "Sikke: no don't do it", sk_window = "Sikke at the window",
     sk_behind = "Sikke behind you: Heeere", sk_closer = "Sikke: closer every time you look away", sk_screen = "Sikke behind you at the computer",
     sk_creep = "Sikke behind you, then closer and closer",
-    sk_hide = "Hide and Sikke (big)", sk_field = "Sikke: field trip (big, outside)", sk_copy = "Sikke: copycat" }
+    sk_hide = "Hide and Sikke (big)", sk_field = "Sikke: field trip (big, outside)", sk_copy = "Sikke: copycat", sk_mann = "Sikke: takes a mannequin's place behind you" }
 M.NOT_RANDOM = { sk_shock = true, sk_hide = true, sk_field = true }
 M.TESTS = {
     { id = "sk_voice_right", label = "Sikke voice: 'What?' 6 m to your right", fx = "sikke" },
@@ -78,6 +84,7 @@ M.TESTS = {
     { id = "sk_t_hide", label = "Hide and Sikke (big, base; 90 s, he crawls to a new spot every 20-30 s)", fx = "sk_hide" },
     { id = "sk_t_field", label = "Sikke: field trip (big, stand OUTSIDE)", fx = "sk_field" },
     { id = "sk_t_copy", label = "Sikke: copycat (switch lights on / open doors)", fx = "sk_copy" },
+    { id = "sk_t_mann", label = "Sikke: mannequin behind you (needs a mannequin; stand with it 1-3 m behind you)", fx = "sk_mann" },
     { id = "sk_t_shock", label = "Sikke: get a SHOCK (big, needs base power on)", fx = "sk_shock" },
 }
 
@@ -2078,7 +2085,159 @@ local function copy_run(fixed)
     return true, string.format("copycat armed: the next %d lights/doors the player uses get copied", S.sk_cc_n)
 end
 
+-------------------------------------------------------------------------------- mannequin swap (user 2026-12-09, 4 pts)
+-- "replace a mannequin with sikke when the player isn't looking at it and if it is within 3 meters behind the player.
+-- when the player sees him, he will say SHOCK IT and then do the close to the players face knock over thing."
+-- Game facts (dumps CL-18319896): store mannequins are prop_mannequin_C / prop_mannequin1_C (prop_C); each adds itself
+-- to mainGamemode.allManns on BeginPlay. The game's own unseen test for moving them (mannequinTp.checkRender) is
+-- Actor.WasRecentlyRendered(0.2): we use that plus "behind the player" (view angle) before the swap. The mannequin is
+-- only hidden (SetActorHiddenInGame), never moved or destroyed (destroy would add to gamemode.mannDest), and shown
+-- again on every exit path. Waits up to sk_mn_wait s for a mannequin to be behind; armed = points used.
+local MN = { gen = 0 }
+local function mann_list()
+    local out, seen_a = {}, {}
+    local g = H.gamemode()
+    pcall(function()
+        local arr = g.allManns
+        for i = 1, arr:GetArrayNum() do local m = arr[i]; if H.valid(m) then out[#out + 1] = m; seen_a[m:GetAddress()] = true end end
+    end)
+    for _, cls in ipairs({ "prop_mannequin_C", "prop_mannequin1_C" }) do
+        for _, m in ipairs(FindAllOf(cls) or {}) do
+            if H.valid(m) and not seen_a[m:GetAddress()] then out[#out + 1] = m; seen_a[m:GetAddress()] = true end
+        end
+    end
+    return out
+end
+local function mn_held(m)
+    local p = H.player()
+    if not p then return false end
+    local adr = m:GetAddress()
+    for _, k in ipairs({ "grabbing_actor", "holdingActor_main", "holdingActor_offHand" }) do
+        local ok, h = pcall(function() return p[k] end)
+        if ok and H.valid(h) and h:GetAddress() == adr then return true end
+    end
+    return false
+end
+local function mn_show(why)
+    local m = MN.m
+    MN.m = nil
+    if m and H.valid(m) then pcall(function() m:SetActorHiddenInGame(false) end); log("mannequin: back in place (" .. tostring(why) .. ")") end
+end
+local function mn_cleanup(why)
+    MN.gen = MN.gen + 1
+    MN.armed = nil
+    if MN.b then body_kill(MN.b, why) end
+    MN.b = nil
+    mn_show(why)
+    get_up(why)
+end
+-- feet spot of a mannequin: floor under it (navmesh/trace), else the bottom of its bounds
+local function mn_feet(m)
+    local l = H.loc(m)
+    if not l then return nil end
+    local bot = l.Z
+    pcall(function() local o, e = {}, {}; m:GetActorBounds(true, o, e, false); if o.Z and e.Z then bot = o.Z - e.Z end end)
+    local f = floor_at({ X = l.X, Y = l.Y, Z = bot + 60 })
+    return { X = l.X, Y = l.Y, Z = (f and math.abs(f - bot) < 60) and f or bot }
+end
+local function mann_run(fixed)
+    if MN.b or MN.armed then return false, "Sikke already waits at a mannequin" end
+    if #mann_list() == 0 then return false, "no mannequin in the world" end
+    MN.gen = MN.gen + 1
+    MN.armed = true
+    local gen, t0 = MN.gen, os.clock()
+    local wait_s = fixed and 120 or S.sk_mn_wait
+    local function alive() return MN.gen == gen end
+    local function over(why)
+        if not alive() then return end
+        MN.armed = nil
+        mn_cleanup(why)
+        log("mannequin: over (" .. tostring(why) .. ")")
+    end
+    local watch
+    -- seen: "SHOCK IT", then knocked down with his face in yours until it's out, then gone (plain cut: an assault)
+    local function attack(b, head)
+        log("mannequin: the player saw him: SHOCK IT")
+        M.say("shock_it", head, S.sk_mn_vol, false)
+        local rec = find_vo("shock_it")
+        M.body_play(b, "scream", false)
+        hallu("mannequin: seen")
+        local ta = os.clock()
+        local function knock()
+            if not alive() or b.dead then return end
+            local we = words_end(rec)
+            if not ((we and os.clock() >= we) or not rec or rec.done or os.clock() - ta > 2.5) then H.after(0.02, knock); return end
+            local cc = cam_rot()
+            if cc then layer(JUMP, cc, 1.6) end
+            local kd, kwhy = false, "off"
+            if S.sk_knock == 1 then kd, kwhy = knock_down() end
+            log(kd and "mannequin: player knocked down, face follows" or ("mannequin: no knock-down (" .. tostring(kwhy) .. "), face straight away"))
+            local tk = os.clock()
+            local function hold()
+                if not alive() or b.dead then return end
+                if not kd or os.clock() - tk >= S.sk_knock_s then face_put(b) end
+                if os.clock() - tk > (kd and S.sk_knock_s or 0) + 1.2 then over("SHOCK IT done"); return end
+                H.after(0.02, hold)
+            end
+            hold()
+        end
+        knock()
+    end
+    -- swapped: stands still in the mannequin's place, turned to the player
+    local function swapped(b, m, p)
+        local head = { X = p.X, Y = p.Y, Z = p.Z + 150 }
+        local ts = os.clock()
+        local function tick()
+            if not alive() or b.dead then return end
+            if not H.valid(m) then over("mannequin gone"); return end
+            local c = cam_rot()
+            if not c then over("no camera"); return end
+            local hd = math.sqrt((c.X - p.X) ^ 2 + (c.Y - p.Y) ^ 2)
+            if seen(head, 35) or hd < 60 then attack(b, head); return end
+            -- never noticed: swap back while unseen and wait for the next chance
+            if (os.clock() - ts > S.sk_mn_stay or hd > 800) and aim_off(head) > 70 then
+                body_kill(b, "not noticed, back to the mannequin"); MN.b = nil; mn_show("not noticed")
+                if os.clock() - t0 < wait_s then H.after(1.0, watch) else over("time") end
+                return
+            end
+            H.after(0.05, tick)
+        end
+        tick()
+    end
+    watch = function()
+        if not alive() then return end
+        if os.clock() - t0 > wait_s then over(string.format("no mannequin came within %.1f m behind the player in %.0f s", S.sk_mn_m, wait_s)); return end
+        local c, yaw = cam_rot()
+        if c then
+            for _, m in ipairs(mann_list()) do
+                local l = H.loc(m)
+                local hd = l and math.sqrt((c.X - l.X) ^ 2 + (c.Y - l.Y) ^ 2) or 1e9
+                if hd <= S.sk_mn_m * 100 and hd > 60 then
+                    local p = mn_feet(m)
+                    local head = p and { X = p.X, Y = p.Y, Z = p.Z + 150 }
+                    local rendered = false
+                    pcall(function() rendered = m:WasRecentlyRendered(0.2) end)
+                    if p and math.abs(p.Z - H.feet_z()) < 120 and not rendered and aim_off(head) > 100 and not mn_held(m) then
+                        local b, why = M.body_spawn(p, face(p, c), { "idle", "scream" }, "mannequin")
+                        if not b then over("body: " .. tostring(why)); return end
+                        pcall(function() m:SetActorHiddenInGame(true) end)
+                        MN.m, MN.b = m, b
+                        if b.first.idle then show(b, b.first.idle) end
+                        log(string.format("mannequin: swapped for Sikke %.1f m behind the player (%.0f deg off view, not rendered)", hd / 100, aim_off(head)))
+                        swapped(b, m, p)
+                        return
+                    end
+                end
+            end
+        end
+        H.after(0.2, watch)
+    end
+    watch()
+    return true, string.format("Sikke waits to take a mannequin's place (up to %.0f min)", wait_s / 60)
+end
+
 M.EFFECTS = {
+    sk_mann   = { cost = 4,  cd = 900,  stop = function(why) mn_cleanup(why or "stop") end, run = function(_, fixed) return mann_run(fixed) end },
     sk_shock  = { cost = 12, cd = 2400, stop = function(why) big_cleanup(why or "stop") end, run = function(_, fixed) return shock_run(fixed) end },
     sk_peek   = { cost = 4,  cd = 900,  stop = function() PK.gen = PK.gen + 1 end, run = function(a, fixed) return peek_run(fixed, a and a.hold) end },
     sk_dont   = { cost = 2,  cd = 600,  stop = function() DD.gen = DD.gen + 1 end, run = function(_, fixed) return dont_run(fixed) end },
@@ -2097,6 +2256,7 @@ function M.stop(why)
     BG.gen = BG.gen + 1; PK.gen = PK.gen + 1; DD.gen = DD.gen + 1; WN.gen = WN.gen + 1; BH.gen = BH.gen + 1; CC.gen = CC.gen + 1
     if HS.b or HS.groups then hs_cleanup(why or "stop") end
     if FT.b then ft_cleanup(why or "stop") end
+    if MN.b or MN.m or MN.armed then mn_cleanup(why or "stop") end
     lights_kill_all()
     flash_release(why or "stop")
     for i = #BODIES, 1, -1 do body_kill(BODIES[i], why or "stop") end

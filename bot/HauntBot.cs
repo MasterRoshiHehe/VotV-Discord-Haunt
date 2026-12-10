@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static partial class HauntBot
 {
-    internal const string Version = "1.9.81";
+    internal const string Version = "1.9.82";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -97,6 +97,7 @@ static partial class HauntBot
         new[] { "sk_copy", "Sikke: copycat (lights and doors)" },
         new[] { "cam_watcher", "Camera: a figure stares into their security camera (waits for them to watch one)" },   // 1.9.74
         new[] { "cam_lens", "Camera: Sikke's face at the camera lens (waits for them to watch one)" },
+        new[] { "sk_mann", "Sikke takes a mannequin's place behind them (waits for one within 3 m)" },   // 1.9.82
         new[] { "random", "Random scare" },
     };
     // Prices (Spook Points) as in the Haunt mod's EFFECTS table; the running game's own values come from
@@ -114,7 +115,7 @@ static partial class HauntBot
         { "chase", 10 }, { "lockdown", 15 }, { "clear_cd", 10 },
         { "sk_shock", 12 }, { "sk_peek", 4 }, { "sk_dont", 2 }, { "sk_window", 5 }, { "sk_behind", 3 }, { "sk_closer", 7 },   // 1.9.57 Sikke
         { "sk_screen", 4 }, { "sk_creep", 8 }, { "sk_hide", 11 }, { "sk_field", 12 }, { "sk_copy", 10 },
-        { "cam_watcher", 3 }, { "cam_lens", 5 } };   // 1.9.74 camera spooks
+        { "cam_watcher", 3 }, { "cam_lens", 5 }, { "sk_mann", 4 } };   // 1.9.74 camera spooks
 
     static Dictionary<string, int> Prices()
     {
