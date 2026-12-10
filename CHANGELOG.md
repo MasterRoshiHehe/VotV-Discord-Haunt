@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.83
+- **HauntBot: the menu is now /haunt, the top command in Discord's list.** Discord sorts a bot's commands A to Z and
+  doesn't let bots choose the order, so the menu got the name that comes first. /discounts is now /haunt-discounts
+  (it would have come before it). /haunt-menu and /discounts still work until the server's command list is refreshed.
+- Discord's own "frequently used" row (your recent commands) is above every bot's list; Discord fills it, not HauntBot.
+
 ## 1.9.82
 - **New Sikke spook (4 points): the mannequin behind you.** Sikke waits (up to 10 minutes) until one of the store mannequins is within 3 m behind you while you're not looking, and quietly takes its place. Turn around and see him: "Shock it!", you're knocked over and his face is in yours, then he's gone and the mannequin is back. Not noticed for 90 s: he swaps back and waits for the next chance. Needs a mannequin in the world (else refused, no points used).
 - F7 > Haunt settings: "Sikke mannequin: takes its place when it is within (m) behind you" (3), "waits for that up to (s)" (600), "back to a mannequin if not noticed in (s)" (90), "'Shock it' volume" (2.2).

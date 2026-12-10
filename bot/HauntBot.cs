@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static partial class HauntBot
 {
-    internal const string Version = "1.9.82";
+    internal const string Version = "1.9.83";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -2094,7 +2094,7 @@ static partial class HauntBot
         }
         if (shown < hits.Count) sb.Append("\n...and " + (hits.Count - shown) + " more. Add a word, a theme or a max price.");
         string so = MenuSendText(uid);   // 1.9.81 send options from /haunt-menu
-        if (shown > 0) sb.Append(so != "" ? "\nPick one below to send it. " + so : "\nPick one below to send it now. Delay or skip: Send options in /haunt-menu.");
+        if (shown > 0) sb.Append(so != "" ? "\nPick one below to send it. " + so : "\nPick one below to send it now. Delay or skip: Send options in /haunt.");
         return new Dictionary<string, object> { { "content", sb.ToString() }, { "components", SearchComps(hits.Take(shown).ToList(), target ?? "", false).ToArray() } };
     }
     internal static Dictionary<string, object> DiscountCard(string target, string uid)
@@ -2550,7 +2550,7 @@ static partial class HauntBot
                     new Dictionary<string, object> { { "name", "max_price" }, { "description", "Only scares up to this many Spook Points" }, { "type", 4 }, { "required", false }, { "min_value", 0 }, { "max_value", 50 } },
                     new Dictionary<string, object> { { "name", "discounted" }, { "description", "True = only scares that are cheaper right now" }, { "type", 5 }, { "required", false } },
                     multi ? PlayerOption(false, " (empty = the player you picked last time)") : null) } },
-            new Dictionary<string, object> { { "name", "discounts" }, { "description", "What is cheaper right now: big scares, calm player, night shift, missions, teases" }, { "type", 1 },
+            new Dictionary<string, object> { { "name", "haunt-discounts" }, { "description", "What is cheaper right now: big scares, calm player, night shift, missions, teases" }, { "type", 1 },
                 { "options", Options(multi ? PlayerOption(false, " (empty = the player you picked last time)") : null) } },
             new Dictionary<string, object> { { "name", "haunt-pot" }, { "description", "Open a fear pot: friends chip in their Spook Points for one bigger scare (needs the " + roleName + " role)" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare (type to search)" }, { "type", 3 }, { "required", true }, { "autocomplete", true } }, multi ? PlayerOption(true) : null) } },
@@ -2566,7 +2566,7 @@ static partial class HauntBot
             new Dictionary<string, object> { { "name", "haunt-ritual" }, { "description", "Start a ritual: friends press Join within 30 s to unlock one big scare (needs the " + roleName + " role)" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-help" }, { "description", "How haunting works: Spook Points, scares, pots, votes, rituals, PANIC" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "page" }, { "description", "Which page (empty = Start here)" }, { "type", 3 }, { "required", false }, { "choices", HauntHelp.Choices() } }) } },
-            new Dictionary<string, object> { { "name", "haunt-menu" }, { "description", "Open the Haunt menu: pick scares, discounts, points, teamwork, how-to, all with buttons" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(false) : null) } },   // 1.9.81
+            new Dictionary<string, object> { { "name", "haunt" }, { "description", "Open the Haunt menu: pick scares, discounts, points, teamwork, how-to, all with buttons" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(false) : null) } },   // 1.9.81
             new Dictionary<string, object> { { "name", "haunt-panel" }, { "description", "Post a button panel for scares in this channel (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-panic" }, { "description", "Stop everything and turn the Haunt mod off (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(false) : null) } },
             new Dictionary<string, object> { { "name", "haunt-block" }, { "description", "Player or home-server admin: stop someone (or this whole server) from scaring the player" }, { "type", 1 },
@@ -2577,7 +2577,7 @@ static partial class HauntBot
                     new Dictionary<string, object> { { "name", "server" }, { "description", "True = unblock this server" }, { "type", 5 }, { "required", false } }) } },
         }).ToArray();
         Http("PUT", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", Json.Serialize(cmds), true);
-        Log("Server '" + gname + "': commands /spook (search) /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /spook-tease /spook-payoff /spook-bundle /voice /haunt-email /haunt-cancel /haunt-status /haunt-search /discounts /haunt-menu /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic /haunt-help /haunt-block /haunt-unblock ready" + (multi ? " for players " + (regPlayers.Count > 0 ? string.Join(", ", regPlayers) + " and " : "") + "everyone" : "") + ". " +
+        Log("Server '" + gname + "': commands /spook (search) /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /spook-tease /spook-payoff /spook-bundle /voice /haunt-email /haunt-cancel /haunt-status /haunt /haunt-search /haunt-discounts /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic /haunt-help /haunt-block /haunt-unblock ready" + (multi ? " for players " + (regPlayers.Count > 0 ? string.Join(", ", regPlayers) + " and " : "") + "everyone" : "") + ". " +
             (haunterRole.ContainsKey(gid) ? "'" + roleName + "' role found." : "No role named '" + roleName + "' yet: create it and give it to the friends who may scare you (admins of a home server always can; or set the server to Open in Servers and blocks)."));
     }
 
@@ -2699,6 +2699,11 @@ static partial class HauntBot
         if (type == 2)
         {
             string name = Str(data, "name");
+            // 1.9.83 user: the menu must be the top command. Discord lists an app's commands A-Z (no way to set the order),
+            // so the menu is /haunt (first: nothing else starts with a-g) and /discounts became /haunt-discounts.
+            // The old names still work (a server keeps them until a HauntBot registers the new list).
+            if (name == "haunt") name = "haunt-menu";
+            else if (name == "haunt-discounts") name = "discounts";
             target = Opt(data, "player");
             if ((IsSpook(name) || name == "haunt-search" || name == "discounts" || name == "haunt-menu") && Multi)   // 1.9.78 search/discounts remember the player too
             {
@@ -4018,9 +4023,9 @@ static class HauntHelp
                 break;
             case 2:
                 a("**Ways to scare**");
-                a("\u2022 /haunt-menu: everything with buttons, in one menu only you see (1.9.81).");
+                a("\u2022 /haunt: the Haunt menu, everything with buttons, only you see it (top of the command list).");
                 a("\u2022 /haunt-search: the fast way. Type a word, pick a theme or a max price, then pick the scare from the list to send it.");
-                a("\u2022 /discounts: what is cheaper right now, and why.");
+                a("\u2022 /haunt-discounts: what is cheaper right now, and why.");
                 a("\u2022 /spook: search every scare by name, any price (with delay and skip).");
                 a("\u2022 /spook1, /spook2 ...: the scares of one price.");
                 a("\u2022 /spook-random: a random scare.");

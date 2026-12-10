@@ -47,7 +47,7 @@ class T {
     Directory.CreateDirectory(dir);
     string st = Path.Combine(dir, "haunt_status.txt");
     long now = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
-    Check("version", (string)hb.GetField("Version", F).GetValue(null) == "1.9.81");
+    Check("version", (string)hb.GetField("Version", F).GetValue(null) == "1.9.83");
     // offline
     File.Delete(st);
     var h = Cd("MenuHome", new object[] { null, "42", false, null });
@@ -90,7 +90,7 @@ class T {
     Call("MenuSendSet", new object[] { "42", 0, 0 });
     Check("send cleared", (string)Call("MenuSendText", new object[] { "42" }) == "");
     card = Cd("SearchCard", new object[] { "mannequin", null, 0, false, null, "42" });
-    Check("search hint", ((string)card["content"]).Contains("Send options in /haunt-menu"));
+    Check("search hint", ((string)card["content"]).Contains("Send options in /haunt."));
     var dc = Cd("DiscountCard", new object[] { null, "42" });
     Check("discount valid + home", Valid(dc, "disc") && ids.Contains("pot:hm:home:"));
     // teamwork
