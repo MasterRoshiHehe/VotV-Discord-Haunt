@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.87
+- **New spook (4 points): Sikke sits in a chair.** He sits in a chair, couch or bench you aren't looking at: in your room if there is one,
+  else the next room, and so on. He sits in one of 3 poses (random) and stays until you look at him. Then he is gone in the shadow smoke
+  with a "no". If the lights near him or you are on (or your flashlight), they flicker and he goes in the dark they leave.
+  F7 > Debug > Scare tuning > Sikke in a chair has his pose, the usual position offsets, how long he waits and the flicker times.
+- **NEW tags:** Sikke in a chair is new. The mannequin and the phone are not new any more.
+
 ## 1.9.86
 - **HauntBot answers commands while your game is closed.** With "Start with the game" on, HauntBot used to wait in the tray *disconnected* until
   the game started, so a friend's /haunt (or any command) got Discord's "The application did not respond". Now it connects to Discord as soon as it

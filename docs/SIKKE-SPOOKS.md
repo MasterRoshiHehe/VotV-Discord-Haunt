@@ -77,3 +77,16 @@ E. **Window to window** (11, night, inside): he's outside a window, "What?". Loo
 F. **Copycat** (10): every light you switch on, he switches back off somewhere with a far "No!"; every door you
    open slams later. After 5 copies he stops answering... then "Heeeere" right behind you. Short and nasty.
 Needs: A, C, E use idle/crouch; B crouch/crawl; D run; F voice only until the ending.
+
+## Sikke in a chair (sk_chair, scare 112, 1.9.87, built 2026-12-10)
+User's spec (2026-12-10): he sits in a chair the player isn't looking at, the player's room first, then the next room and so
+on; one of the 3 new sitting poses at random; uses the game's sit point; stays until looked at, then shadow vanish + a random
+"no"; lit room or flashlight: they flicker and he goes in the dark.
+- Game (dumps): every seat is a `sitBox_C` (ChildActor of prop_sitChair*/Couch*/Bench/..., prop_seat, prop_kt_chair).
+  `mainPlayer.sit` -> `recallSit`: player at sitBox transform x `comp_sitting.location` (0,0,60), turned to the sitBox's
+  rotation. So sitBox location = seat, +X = the way a sitter faces. Swings, floatie rings, sleds, the harvester skipped.
+- Poses: `sikke_anim_sit1..3.lua` from Mixamo "Male Sitting Pose" 1-3 (pose 3 faced sideways: baked +90 deg). Pivot = the
+  seat point under his hips (`seat_mm` in the file), so the body goes straight on the sitBox. Bake: `scripts/sikke-bake.py`
+  (rewritten 2026-12-10, the old bake.py was lost; reproduces the shipped crouch clip exactly).
+- Rooms = light groups (trigger_lightRoot_C: the nearest lamp in clear sight). Other rooms in navmesh walking order.
+- Settings: F7 > Debug > Scare tuning > Sikke in a chair (sk_ch_*). Test: F7 > Debug > Tests > 4 points.

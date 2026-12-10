@@ -26,4 +26,4 @@ build shows a yellow **\*NEW\*** before its name.
 
 ## Exceptions
 
-- 1.9.84 (user 2026-12-10): sk_mann (1.9.82) kept NEW once, so the check flags it STALE in 1.9.84 on purpose. Remove it at the next release.
+- 1.9.84 (user 2026-12-10): sk_mann (1.9.82) kept NEW once, so the check flags it STALE in 1.9.84 on purpose. Removed in 1.9.87 (with phone, 1.9.84: older than the last release v1.9.85).

@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static partial class HauntBot
 {
-    internal const string Version = "1.9.86";
+    internal const string Version = "1.9.87";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -99,14 +99,14 @@ static partial class HauntBot
         new[] { "cam_lens", "Camera: Sikke's face at the camera lens (waits for them to watch one)" },
         new[] { "sk_mann", "Sikke takes a mannequin's place behind them (waits for one within 3 m)" },   // 1.9.82
         new[] { "phone", "The phone: their desk phone rings, anything can happen when they answer" },   // 1.9.84
+        new[] { "sk_chair", "Sikke sits in a chair they aren't looking at (gone when they look)" },   // 1.9.87
         new[] { "random", "Random scare" },
     };
     // NEW tag (user 2026-12-10): THE one list of spooks that are new, id -> version it was added. Discord, the window and
     // the phone app (PhInfo "new") all read it. Release rule (docs/NEW-SPOOKS.md): scripts/check-new-spooks.ps1 flags
     // entries older than the previous release; remove those, add the spooks this build adds.
     internal static readonly Dictionary<string, string> NewSpooks = new Dictionary<string, string> {
-        { "sk_mann", "1.9.82" },
-        { "phone", "1.9.84" },
+        { "sk_chair", "1.9.87" },
     };
     internal static bool IsNew(string id) { return id != null && NewSpooks.ContainsKey(id); }
     // Discord can't colour text: a yellow square + *NEW* (asterisks shown as typed in buttons/lists; escaped in messages)
@@ -128,7 +128,7 @@ static partial class HauntBot
         { "chase", 10 }, { "lockdown", 15 }, { "clear_cd", 10 },
         { "sk_shock", 12 }, { "sk_peek", 4 }, { "sk_dont", 2 }, { "sk_window", 5 }, { "sk_behind", 3 }, { "sk_closer", 7 },   // 1.9.57 Sikke
         { "sk_screen", 4 }, { "sk_creep", 8 }, { "sk_hide", 11 }, { "sk_field", 12 }, { "sk_copy", 10 },
-        { "cam_watcher", 3 }, { "cam_lens", 5 }, { "sk_mann", 4 }, { "phone", 5 } };   // 1.9.74 camera spooks
+        { "cam_watcher", 3 }, { "cam_lens", 5 }, { "sk_mann", 4 }, { "phone", 5 }, { "sk_chair", 4 } };   // 1.9.74 camera spooks
 
     static Dictionary<string, int> Prices()
     {

@@ -56,19 +56,41 @@ M.DEFS = {
     { key = "sk_mn_wait", label = "Sikke mannequin: waits for that up to (s)", kind = "num", def = 600, min = 60, max = 1800, step = 60 },
     { key = "sk_mn_stay", label = "Sikke mannequin: back to a mannequin if not noticed in (s)", kind = "num", def = 90, min = 10, max = 300, step = 10 },
     { key = "sk_mn_vol", label = "Sikke mannequin: 'Shock it' volume", kind = "num", def = 2.2, min = 0.5, max = 4, step = 0.1 },
+    -- 1.9.87 Sikke in a chair (F7 > Debug > Scare tuning > Sikke in a chair)
+    { key = "sk_ch_pose", label = "Sikke chair: pose (0 = random, 1-3 = that one)", kind = "num", def = 0, min = 0, max = 3, step = 1 },
+    { key = "sk_ch_fwd", label = "Sikke chair: forward/back on the seat (cm)", kind = "num", def = 0, min = -60, max = 60, step = 1 },
+    { key = "sk_ch_side", label = "Sikke chair: right/left on the seat (cm)", kind = "num", def = 0, min = -60, max = 60, step = 1 },
+    { key = "sk_ch_up", label = "Sikke chair: up/down on the seat (cm)", kind = "num", def = 0, min = -60, max = 60, step = 1 },
+    { key = "sk_ch_tilt", label = "Sikke chair: tilt (deg)", kind = "num", def = 0, min = -45, max = 45, step = 1 },
+    { key = "sk_ch_yaw", label = "Sikke chair: rotation (deg)", kind = "num", def = 0, min = -180, max = 180, step = 5 },
+    { key = "sk_ch_spin", label = "Sikke chair: spin (deg)", kind = "num", def = 0, min = -45, max = 45, step = 1 },
+    { key = "sk_ch_fov", label = "Sikke chair: only chairs more than this far off your view (deg)", kind = "num", def = 70, min = 40, max = 120, step = 5 },
+    { key = "sk_ch_look", label = "Sikke chair: looked at within (deg of view centre)", kind = "num", def = 30, min = 10, max = 60, step = 5 },
+    { key = "sk_ch_look_s", label = "Sikke chair: looked at for (s) before he goes", kind = "num", def = 0.25, min = 0, max = 2, step = 0.05 },
+    { key = "sk_ch_min_m", label = "Sikke chair: nearest chair (m)", kind = "num", def = 1.5, min = 0.5, max = 10, step = 0.5 },
+    { key = "sk_ch_max_m", label = "Sikke chair: farthest chair (m)", kind = "num", def = 40, min = 5, max = 200, step = 5 },
+    { key = "sk_ch_wait", label = "Sikke chair: stays up to (s) if never looked at", kind = "num", def = 600, min = 60, max = 1800, step = 60 },
+    { key = "sk_ch_find_s", label = "Sikke chair: waits up to (s) for you to look away from every chair", kind = "num", def = 60, min = 5, max = 300, step = 5 },
+    { key = "sk_ch_flick_s", label = "Sikke chair: lights flicker for (s)", kind = "num", def = 0.8, min = 0.2, max = 3, step = 0.1 },
+    { key = "sk_ch_dark_s", label = "Sikke chair: dark for (s) before the lights come back", kind = "num", def = 1.5, min = 0.5, max = 5, step = 0.1 },
+    { key = "sk_ch_vol", label = "Sikke chair: 'no' volume", kind = "num", def = 1.3, min = 0.3, max = 4, step = 0.1 },
     { key = "sk_box_m",  label = "Sikke big: 'don't' at power box within (m)", kind = "num", def = 5, min = 1, max = 10, step = 0.5 },
 }
 -- Scares (numbers continue after fnaf.lua's). sk_shock is a big scare, never random.
 M.ORDER = { "sk_shock", "sk_peek", "sk_dont", "sk_window", "sk_behind", "sk_closer", "sk_screen", "sk_creep", "sk_hide", "sk_field", "sk_copy" }
 -- 1.9.82: numbered after the camera spooks (main.lua), so scares 108/109 keep their numbers
 M.ORDER2 = { "sk_mann" }
+-- 1.9.87: numbered after the phone (main.lua), so scare 111 keeps its number
+M.ORDER3 = { "sk_chair" }
 M.LABEL = { sk_shock = "Sikke: get a SHOCK", sk_peek = "Sikke: peek", sk_dont = "Sikke: don't do it", sk_window = "Sikke: window",
     sk_behind = "Sikke: behind you", sk_closer = "Sikke: closer every time", sk_screen = "Sikke: behind you at a screen", sk_creep = "Sikke: behind you, then closer",
-    sk_hide = "Hide and Sikke", sk_field = "Sikke: field trip", sk_copy = "Sikke: copycat", sk_mann = "Sikke: the mannequin behind you" }
+    sk_hide = "Hide and Sikke", sk_field = "Sikke: field trip", sk_copy = "Sikke: copycat", sk_mann = "Sikke: the mannequin behind you",
+    sk_chair = "Sikke: sits in a chair" }
 M.BOT_NAME = { sk_shock = "Sikke: Get a SHOCK (big)", sk_peek = "Sikke peeks: What?", sk_dont = "Sikke: no don't do it", sk_window = "Sikke at the window",
     sk_behind = "Sikke behind you: Heeere", sk_closer = "Sikke: closer every time you look away", sk_screen = "Sikke behind you at the computer",
     sk_creep = "Sikke behind you, then closer and closer",
-    sk_hide = "Hide and Sikke (big)", sk_field = "Sikke: field trip (big, outside)", sk_copy = "Sikke: copycat", sk_mann = "Sikke: takes a mannequin's place behind you" }
+    sk_hide = "Hide and Sikke (big)", sk_field = "Sikke: field trip (big, outside)", sk_copy = "Sikke: copycat", sk_mann = "Sikke: takes a mannequin's place behind you",
+    sk_chair = "Sikke sits in a chair (gone when they look)" }
 M.NOT_RANDOM = { sk_shock = true, sk_hide = true, sk_field = true }
 M.TESTS = {
     { id = "sk_voice_right", label = "Sikke voice: 'What?' 6 m to your right", fx = "sikke" },
@@ -85,6 +107,7 @@ M.TESTS = {
     { id = "sk_t_field", label = "Sikke: field trip (big, stand OUTSIDE)", fx = "sk_field" },
     { id = "sk_t_copy", label = "Sikke: copycat (switch lights on / open doors)", fx = "sk_copy" },
     { id = "sk_t_mann", label = "Sikke: mannequin behind you (needs a mannequin; stand with it 1-3 m behind you)", fx = "sk_mann" },
+    { id = "sk_t_chair", label = "Sikke: sits in a chair you aren't looking at (look at him: gone)", fx = "sk_chair" },
     { id = "sk_t_shock", label = "Sikke: get a SHOCK (big, needs base power on)", fx = "sk_shock" },
 }
 
@@ -535,7 +558,7 @@ local function body_poof(b, why, at, was_seen)
         local yaw = 0
         pcall(function() yaw = b.a:K2_GetActorRotation().Yaw end)
         local rx, ry = -math.sin(math.rad(yaw)), math.cos(math.rad(yaw))
-        local pts = at and { { 0, 0 }, { -18, 10 }, { 18, 10 }, { -12, -15 }, { 12, -15 }, { 0, 25 } }
+        local pts = b.poof_pts or at and { { 0, 0 }, { -18, 10 }, { 18, 10 }, { -12, -15 }, { 12, -15 }, { 0, 25 } }
             or { { 0, 160 }, { 0, 130 }, { -25, 125 }, { 25, 125 }, { -32, 100 }, { 32, 100 }, { 0, 100 }, { -12, 70 }, { 12, 70 }, { -12, 30 }, { 12, 30 } }
         local base = at or l
         local fx = H.asset(DUST)
@@ -544,7 +567,7 @@ local function body_poof(b, why, at, was_seen)
                 or { X = base.X + rx * q[1], Y = base.Y + ry * q[1], Z = base.Z + q[2] }
             pcall(function() H.gps():SpawnEmitterAtLocation(H.player(), fx, p, { Pitch = 0, Yaw = 0, Roll = 0 }, { X = 1, Y = 1, Z = 1 }, true, 0, true) end)
         end
-        local head = at or { X = l.X, Y = l.Y, Z = l.Z + 150 }
+        local head = at or { X = l.X, Y = l.Y, Z = l.Z + (b.poof_pts and 80 or 150) }
         -- the scare sound only when seen, and not twice: skipped if a pulse just played (spotted -> gone)
         if (was_seen or seen(head, 60)) and os.clock() - hallu_t > 1.5 then
             hallu_t = os.clock()
@@ -2236,7 +2259,291 @@ local function mann_run(fixed)
     return true, string.format("Sikke waits to take a mannequin's place (up to %.0f min)", wait_s / 60)
 end
 
+-------------------------------------------------------------------------------- Sikke in a chair (1.9.87)
+-- User 2026-12-10: Sikke sits in a chair the player isn't looking at (the player's room first, then the next room,
+-- and so on), in one of 3 sitting poses (Mixamo Male Sitting Pose 1-3), until the player looks at him; then he is
+-- gone in the shadow smoke with one random "no". Lit room (or flashlight on): the lights flicker and he goes in the
+-- dark they leave.
+-- Game (dumps): every seat is a sitBox_C (ChildActor of prop_sitChair/Couch/Bench..., prop_seat, prop_kt_chair).
+-- mainPlayer.sit(actor, comp, place) -> recallSit puts the player at place transform * comp_sitting.location
+-- (0,0,60) and turns him to the sitBox's rotation: sitBox location = the seat, its +X = the way a sitter faces. The
+-- sit clips are baked with their pivot on the seat point under the hips (bake.py, seat_mm), so the body goes on the
+-- sitBox with the sitBox's yaw. Rooms = the game's light groups (trigger_lightRoot_C, a lamp in clear sight).
+local CH = { gen = 0, b = nil }
+local CH_SKIP = { prop_sitSwingSeat_C = "swing", prop_FloatieRing_sit_C = "floatie", prop_FloatieRing_sit1_C = "floatie",
+    prop_FloatieRing_sit2_C = "floatie", prop_sled_C = "sled", combineHarvester_C = "harvester" }
+local CH_POSES = { "sit1", "sit2", "sit3" }
+local function cname(o) local ok, n = pcall(function() return o:GetClass():GetFName():ToString() end); return ok and n or "?" end
+local function ch_restore(why)
+    if CH.groups then groups_set(CH.groups, true); CH.groups = nil end
+    if CH.flash then flash_release(why); CH.flash = nil end
+end
+local function ch_cleanup(why)
+    CH.gen = CH.gen + 1
+    CH.armed = nil
+    if CH.b then body_kill(CH.b, why) end
+    CH.b = nil
+    ch_restore(why)
+end
+-- every lamp with its light group (rooms)
+local function room_lamps()
+    local out = {}
+    for _, lr in ipairs(FindAllOf("trigger_lightRoot_C") or {}) do
+        if H.valid(lr) then
+            pcall(function()
+                for i = 1, lr.lights:GetArrayNum() do
+                    local l = lr.lights[i]
+                    if H.valid(l) then local w = l:K2_GetActorLocation(); out[#out + 1] = { lr = lr, p = { X = w.X, Y = w.Y, Z = w.Z } } end
+                end
+            end)
+        end
+    end
+    return out
+end
+-- the room of point p: the light group of the nearest lamp (within 15 m) in clear sight of p
+local function room_of(p, L)
+    local near = {}
+    for _, l in ipairs(L) do local d = H.dist(p, l.p); if d < 1500 then near[#near + 1] = { l = l, d = d } end end
+    table.sort(near, function(x, y) return x.d < y.d end)
+    for i = 1, math.min(5, #near) do
+        local l = near[i].l
+        if clear_to(p, { X = l.p.X, Y = l.p.Y, Z = l.p.Z - 25 }, 60) then return l.lr end
+    end
+end
+local function seat_of(sb)
+    local ok, l, r = pcall(function() return sb:K2_GetActorLocation(), sb:K2_GetActorRotation() end)
+    if ok and l and r then return { X = l.X, Y = l.Y, Z = l.Z }, r.Yaw end
+end
+-- where the body goes: on the seat, plus the F7 offsets (forward/back, right/left along the seat, up/down)
+local function ch_place(seat, yaw)
+    local cy, sy = math.cos(math.rad(yaw)), math.sin(math.rad(yaw))
+    return { X = seat.X + cy * S.sk_ch_fwd - sy * S.sk_ch_side, Y = seat.Y + sy * S.sk_ch_fwd + cy * S.sk_ch_side, Z = seat.Z + S.sk_ch_up }
+end
+local function ch_pts(at, yaw)   -- head, chest, knees (for "is he seen")
+    local cy, sy = math.cos(math.rad(yaw)), math.sin(math.rad(yaw))
+    return { { X = at.X, Y = at.Y, Z = at.Z + 80 }, { X = at.X, Y = at.Y, Z = at.Z + 50 }, { X = at.X + cy * 35, Y = at.Y + sy * 35, Z = at.Z + 15 } }
+end
+local function ch_visible(c, pts, deg)
+    for _, q in ipairs(pts) do if aim_off(q) <= deg and clear_to(c, q, 45) then return true end end
+    return false
+end
+-- every usable seat, sorted: the player's room first, then by walking distance (navmesh), i.e. the next room and so on
+local function ch_candidates(c)
+    local P = H.player()
+    local mine = nil
+    pcall(function() mine = P.sitPlace end)
+    local L = room_lamps()
+    local proom = room_of(c, L)
+    local feet = { X = c.X, Y = c.Y, Z = H.feet_z() }
+    local list, skipped = {}, { swing = 0, tipped = 0, near = 0, far = 0, taken = 0 }
+    for _, sb in ipairs(FindAllOf("sitBox_C") or {}) do
+        if H.valid(sb) then
+            local par = nil
+            pcall(function() par = sb:GetParentActor() end)
+            local pc = par and H.valid(par) and cname(par) or "none"
+            local seat, yaw = seat_of(sb)
+            local up = 1
+            pcall(function() up = sb:GetActorUpVector().Z end)
+            if not seat then
+            elseif CH_SKIP[pc] then skipped.swing = skipped.swing + 1
+            elseif up < 0.8 then skipped.tipped = skipped.tipped + 1
+            elseif mine and H.valid(mine) and mine:GetAddress() == sb:GetAddress() then skipped.taken = skipped.taken + 1
+            else
+                local hd = math.sqrt((seat.X - c.X) ^ 2 + (seat.Y - c.Y) ^ 2)
+                if hd < S.sk_ch_min_m * 100 then skipped.near = skipped.near + 1
+                elseif hd > S.sk_ch_max_m * 100 then skipped.far = skipped.far + 1
+                else list[#list + 1] = { sb = sb, par = par, pc = pc, seat = seat, yaw = yaw, hd = hd } end
+            end
+        end
+    end
+    for _, e in ipairs(list) do
+        local r = room_of({ X = e.seat.X, Y = e.seat.Y, Z = e.seat.Z + 80 }, L)
+        e.room = r
+        if proom and r then e.same = proom:GetAddress() == r:GetAddress()
+        else e.same = e.hd < 1000 and clear_to(c, { X = e.seat.X, Y = e.seat.Y, Z = e.seat.Z + 80 }, 45) end
+    end
+    -- walking distance for the nearest 16 (the game's AI route: NavigationSystemV1.FindPathToLocationSynchronously)
+    table.sort(list, function(x, y) return x.hd < y.hd end)
+    if NAV == nil then nav_proj(feet) end
+    for i, e in ipairs(list) do
+        e.walk = e.hd * 1.4
+        if i <= 16 and NAV then
+            local cy, sy = math.cos(math.rad(e.yaw)), math.sin(math.rad(e.yaw))
+            local pts = nav_path(feet, { X = e.seat.X + cy * 60, Y = e.seat.Y + sy * 60, Z = e.seat.Z - 40 })
+            if pts then
+                local w = 0
+                for k = 2, #pts do w = w + H.dist(pts[k - 1], pts[k]) end
+                e.walk, e.nav = w, true
+            end
+        end
+    end
+    table.sort(list, function(x, y)
+        if x.same ~= y.same then return x.same end
+        return x.walk < y.walk
+    end)
+    return list, skipped, proom ~= nil
+end
+local function ch_unseen(c, e)
+    local at = ch_place(e.seat, e.yaw)
+    return not ch_visible(c, ch_pts(at, e.yaw), S.sk_ch_fov)
+end
+-- seen: lit rooms near him / the player flicker (and the flashlight if it is on), he goes in the dark with a "no"
+local function ch_vanish(b, at, why, gen)
+    local head = { X = at.X, Y = at.Y, Z = at.Z + 80 }
+    local c = cam_rot()
+    local L = room_lamps()
+    local gs, seen_g = {}, {}
+    for _, l in ipairs(L) do
+        local lr = l.lr
+        local ok, on = pcall(function() return lr.isActive and lr.hasPower end)
+        if ok and on and not seen_g[lr:GetAddress()] then
+            local lp = { X = l.p.X, Y = l.p.Y, Z = l.p.Z - 25 }
+            if (H.dist(head, lp) < 1200 and clear_to(head, lp, 60)) or (c and H.dist(c, lp) < 1200 and clear_to(c, lp, 60)) then
+                seen_g[lr:GetAddress()] = true; gs[#gs + 1] = lr
+            end
+        end
+    end
+    local fl = flashlight_on()
+    local function gone()
+        if CH.gen ~= gen then return end
+        M.say(NO[math.random(#NO)], head, S.sk_ch_vol, false)
+        body_poof(b, "chair: " .. why, nil, true)
+        CH.b = nil
+    end
+    if #gs == 0 and not fl then
+        log("chair: seen (" .. why .. "), no light on near him or the player and no flashlight: gone in the smoke with a 'no'")
+        gone()
+        H.after(S.sk_ch_dark_s + 2, function() if CH.gen == gen then ch_cleanup("done") end end)
+        return
+    end
+    log(string.format("chair: seen (%s): %d lit light group(s) near him/the player%s flicker %.1f s, he goes in the dark (%.1f s)",
+        why, #gs, fl and " + the flashlight" or "", S.sk_ch_flick_s, S.sk_ch_dark_s))
+    CH.groups = gs
+    local P = H.player()
+    if fl then FL.gen = FL.gen + 1; FL.held = true; CH.flash = true end
+    local t_dark = os.clock() + S.sk_ch_flick_s
+    local on = true
+    local function flick()
+        if CH.gen ~= gen then return end
+        if os.clock() < t_dark then
+            on = not on
+            groups_set(gs, on)
+            if fl then pcall(function() P.light_R:SetVisibility(on, false) end) end
+            H.after(on and rnd(0.04, 0.12) or rnd(0.05, 0.18), flick)
+            return
+        end
+        groups_set(gs, false)
+        if fl then pcall(function() P.light_R:SetVisibility(false, false) end) end
+        H.after(0.1, gone)
+        local t_back = os.clock() + S.sk_ch_dark_s
+        local function hold()   -- the flashlight toggle code only acts on a key press: keep it dark until the end
+            if CH.gen ~= gen then return end
+            if os.clock() >= t_back then ch_restore("dark time over"); log("chair: lights back, over"); ch_cleanup("done"); return end
+            if fl then pcall(function() P.light_R:SetVisibility(false, false) end) end
+            H.after(0.1, hold)
+        end
+        hold()
+    end
+    flick()
+end
+local function chair_run(fixed)
+    if CH.b or CH.armed then return false, "Sikke already sits in a chair" end
+    local c = cam_rot()
+    if not c then return false, "no camera" end
+    local list, sk, rooms_ok = ch_candidates(c)
+    local why_none = string.format("no seat %.1f-%.0f m away (skipped: %d swing/floatie/sled, %d tipped over, %d too near, %d too far, %d the player's)",
+        S.sk_ch_min_m, S.sk_ch_max_m, sk.swing, sk.tipped, sk.near, sk.far, sk.taken)
+    if #list == 0 then log("chair: refused, " .. why_none); return false, why_none end
+    CH.gen = CH.gen + 1
+    CH.armed = true
+    local gen, t0 = CH.gen, os.clock()
+    local function alive() return CH.gen == gen end
+    local nsame = 0
+    for _, e in ipairs(list) do if e.same then nsame = nsame + 1 end end
+    log(string.format("chair: %d seats (%d in the player's room; rooms from light groups: %s), nearest walk %.1f m", #list, nsame, rooms_ok and "yes" or "player's room unknown", list[1].walk / 100))
+    local function sit(e)
+        local pose = S.sk_ch_pose >= 1 and S.sk_ch_pose <= 3 and CH_POSES[math.floor(S.sk_ch_pose)] or CH_POSES[math.random(#CH_POSES)]
+        local yaw = e.yaw + S.sk_ch_yaw
+        local at = ch_place(e.seat, e.yaw)
+        local b, bwhy = M.body_spawn(at, yaw, { pose }, "chair")
+        if not b then return false, bwhy end
+        b.poof_pts = { { 0, 85 }, { 0, 65 }, { -22, 60 }, { 22, 60 }, { -25, 40 }, { 25, 40 }, { 0, 40 }, { -12, 15 }, { 12, 15 }, { -12, -20 }, { 12, -20 } }
+        if S.sk_ch_tilt ~= 0 or S.sk_ch_spin ~= 0 then pcall(function() b.a:K2_SetActorRotation({ Pitch = S.sk_ch_tilt, Yaw = yaw, Roll = S.sk_ch_spin }, false) end) end
+        show(b, b.first[pose])
+        CH.b, CH.e, CH.armed = b, e, nil
+        local fz = floor_trace({ X = e.seat.X, Y = e.seat.Y, Z = e.seat.Z - 10 })
+        log(string.format("chair: Sikke sits on %s (%s) at %.0f,%.0f,%.0f yaw %.0f, seat %s above the floor, %.1f m away (walk %.1f m%s), %s, pose %s, offsets fwd %d side %d up %d yaw %d tilt %d spin %d",
+            e.pc, e.same and "player's room" or "other room", at.X, at.Y, at.Z, yaw, fz and string.format("%.0f cm", e.seat.Z - fz) or "?",
+            e.hd / 100, e.walk / 100, e.nav and ", navmesh" or ", straight x1.4", string.format("%.0f deg off view", aim_off({ X = at.X, Y = at.Y, Z = at.Z + 80 })),
+            pose, S.sk_ch_fwd, S.sk_ch_side, S.sk_ch_up, S.sk_ch_yaw, S.sk_ch_tilt, S.sk_ch_spin))
+        return true
+    end
+    local look_t = nil
+    local function watch()
+        if not alive() then return end
+        local b, e = CH.b, CH.e
+        if not b or b.dead then return end
+        local cc = cam_rot()
+        if not cc then H.after(0.2, watch); return end
+        if not H.valid(e.sb) then log("chair: the seat is gone"); body_poof(b, "chair: seat gone", nil, false); CH.b = nil; ch_cleanup("seat gone"); return end
+        -- the chair was moved or knocked over: follow it / leave
+        local seat, syaw = seat_of(e.sb)
+        local up = 1
+        pcall(function() up = e.sb:GetActorUpVector().Z end)
+        if up < 0.8 then log("chair: the chair tipped over"); body_poof(b, "chair: tipped", nil, false); CH.b = nil; ch_cleanup("chair tipped"); return end
+        if seat and (H.dist(seat, e.seat) > 5 or math.abs(((syaw - e.yaw + 540) % 360) - 180) > 3) then
+            e.seat, e.yaw = seat, syaw
+            local at = ch_place(seat, syaw)
+            pcall(function() b.a:K2_SetActorLocationAndRotation(at, { Pitch = S.sk_ch_tilt, Yaw = syaw + S.sk_ch_yaw, Roll = S.sk_ch_spin }, false, {}, true) end)
+        end
+        local at = ch_place(e.seat, e.yaw)
+        local hd = math.sqrt((cc.X - at.X) ^ 2 + (cc.Y - at.Y) ^ 2)
+        local P, mine = H.player(), nil
+        pcall(function() mine = P.sitPlace end)
+        if mine and H.valid(mine) and mine:GetAddress() == e.sb:GetAddress() then ch_vanish(b, at, "the player sat in his chair", gen); return end
+        if ch_visible(cc, ch_pts(at, e.yaw), S.sk_ch_look) or hd < 100 then
+            look_t = look_t or os.clock()
+            if os.clock() - look_t >= S.sk_ch_look_s or hd < 100 then
+                ch_vanish(b, at, string.format("looked at from %.1f m, %.0f deg off view", hd / 100, aim_off({ X = at.X, Y = at.Y, Z = at.Z + 80 })), gen)
+                return
+            end
+        else look_t = nil end
+        if os.clock() - t0 > S.sk_ch_wait and aim_off({ X = at.X, Y = at.Y, Z = at.Z + 80 }) > S.sk_ch_fov then
+            log(string.format("chair: never looked at in %.0f s, gone unseen", S.sk_ch_wait)); ch_cleanup("time"); return
+        end
+        H.after(0.05, watch)
+    end
+    -- wait (up to sk_ch_find_s) for a seat out of view: the first in the order that the player can't see now
+    local function find()
+        if not alive() then return end
+        local cc = cam_rot()
+        if cc then
+            for _, e in ipairs(list) do
+                if ch_unseen(cc, e) then
+                    local ok, w = sit(e)
+                    if ok then watch() else CH.armed = nil; log("chair: body failed: " .. tostring(w)) end
+                    return
+                end
+            end
+        end
+        if os.clock() - t0 > S.sk_ch_find_s then CH.armed = nil; log(string.format("chair: every seat stayed in view for %.0f s, gave up", S.sk_ch_find_s)); return end
+        H.after(0.5, find)
+    end
+    for _, e in ipairs(list) do
+        if ch_unseen(c, e) then
+            local ok, w = sit(e)
+            if not ok then CH.armed = nil; return false, "body: " .. tostring(w) end
+            watch()
+            return true, "Sikke sits in a chair the player isn't looking at"
+        end
+    end
+    log("chair: every seat is in view right now, waiting for the player to look away")
+    H.after(0.5, find)
+    return true, "Sikke waits for the player to look away from the chairs"
+end
+
 M.EFFECTS = {
+    sk_chair  = { cost = 4,  cd = 900,  stop = function(why) ch_cleanup(why or "stop") end, run = function(_, fixed) return chair_run(fixed) end },   -- 1.9.87
     sk_mann   = { cost = 4,  cd = 900,  stop = function(why) mn_cleanup(why or "stop") end, run = function(_, fixed) return mann_run(fixed) end },
     sk_shock  = { cost = 12, cd = 2400, stop = function(why) big_cleanup(why or "stop") end, run = function(_, fixed) return shock_run(fixed) end },
     sk_peek   = { cost = 4,  cd = 900,  stop = function() PK.gen = PK.gen + 1 end, run = function(a, fixed) return peek_run(fixed, a and a.hold) end },
@@ -2257,6 +2564,7 @@ function M.stop(why)
     if HS.b or HS.groups then hs_cleanup(why or "stop") end
     if FT.b then ft_cleanup(why or "stop") end
     if MN.b or MN.m or MN.armed then mn_cleanup(why or "stop") end
+    if CH.b or CH.armed or CH.groups or CH.flash then ch_cleanup(why or "stop") end   -- 1.9.87
     lights_kill_all()
     flash_release(why or "stop")
     for i = #BODIES, 1, -1 do body_kill(BODIES[i], why or "stop") end

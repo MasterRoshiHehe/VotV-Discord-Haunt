@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.86"
+local VERSION = "haunt 1.9.87"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -240,6 +240,9 @@ if HAUNT_SIKKE and HAUNT_SIKKE.ORDER2 then   -- 1.9.82 later Sikke spooks, after
 end
 if HAUNT_PHONE then   -- 1.9.84 the phone, after every earlier number
     for _, n in ipairs(HAUNT_PHONE.ORDER) do SCARE_ORDER[#SCARE_ORDER + 1] = n; SCARE_LABEL[n] = HAUNT_PHONE.LABEL[n] end
+end
+if HAUNT_SIKKE and HAUNT_SIKKE.ORDER3 then   -- 1.9.87 Sikke in a chair, after the phone (numbers stay put)
+    for _, n in ipairs(HAUNT_SIKKE.ORDER3) do SCARE_ORDER[#SCARE_ORDER + 1] = n; SCARE_LABEL[n] = HAUNT_SIKKE.LABEL[n] end
 end
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
@@ -3921,6 +3924,7 @@ function FM.page_of(d)
     elseif k:find("^pain_") then return "c_pain"   -- 1.9.75
     elseif k:find("^radar_") then return "t_radar"   -- 1.9.73
     elseif k:find("^ph_") then return "t_phone"   -- 1.9.84
+    elseif k:find("^sk_ch_") then return "t_chair"   -- 1.9.87
     elseif k:find("^tease_") then return "t_tease"
     elseif k:find("^nightfall") then return "t_night"
     elseif k:find("^fn_") then return "t_fnaf"   -- 1.9.38 FNAF scares
@@ -4098,6 +4102,7 @@ function FM.build()
     page("t_fnaf", "FNAF scares", true)
     page("t_radar", "Radar dots", true)   -- 1.9.73
     page("t_phone", "Phone spook", true)   -- 1.9.84
+    page("t_chair", "Sikke in a chair", true)   -- 1.9.87
     page("t_other", "Other", true)
     -- top page: PANIC first, then the three categories
     add("top", { panic = true, label = "PANIC: stop and turn everything off" })
@@ -4113,7 +4118,7 @@ function FM.build()
     link("debug", "tune", "Scare tuning")
     for _, id in ipairs({ "sc_a", "sc_b", "sc_c", "sc_e", "sc_d" }) do link("scares", id, P[id].title) end
     for _, id in ipairs({ "c_heat", "c_stakes", "c_house", "c_caught", "c_pause", "c_pain" }) do link("cons", id, P[id].title) end
-    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_fnaf", "t_radar", "t_phone", "t_other" }) do link("tune", id, P[id].title) end
+    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_fnaf", "t_radar", "t_phone", "t_chair", "t_other" }) do link("tune", id, P[id].title) end
     for _, d in ipairs(DEFS) do add(FM.page_of(d), { def = d }) end
     add("debug", { stress = "all", label = "Stress test: every scare once, one by one" })
     add("debug", { stress = "big", label = "Stress test: scares 29-38 twice" })
