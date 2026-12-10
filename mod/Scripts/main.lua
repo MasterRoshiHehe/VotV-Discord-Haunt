@@ -4066,6 +4066,53 @@ function FM.fill_tests()
     for _, pg in pairs(P) do if pg.sel > #pg.rows then pg.sel = #pg.rows end end
 end
 
+-- Pages for other local mods (user 2026-12-10: JeepFix settings in F7). A mod writes <id>_menu.txt (title=..., then
+-- key|label|kind|default|min|max|step per row) into %LOCALAPPDATA%\VotV\ at its start; Haunt shows the rows on a
+-- top-page link and writes the values to <id>_settings.txt (key=value), which that mod re-reads by itself. No file,
+-- no page, so players without the mod see nothing.
+FM.EXT = { "jeepfix" }
+FM.ext = {}
+function FM.ext_load(id)
+    local f = io.open(base .. id .. "_menu.txt", "r")
+    if not f then return nil end
+    local m = { id = id, title = id, rows = {}, vals = {} }
+    for line in f:read("*a"):gmatch("[^\r\n]+") do
+        local t = line:match("^title=(.+)$")
+        if t then m.title = t
+        elseif not line:find("^#") then
+            local k, label, kind, def, mn, mx, st = line:match("^([%w_]+)|([^|]*)|(%a+)|([%-%d%.]+)|([%-%d%.]+)|([%-%d%.]+)|([%-%d%.]+)")
+            if k then m.rows[#m.rows + 1] = { key = k, label = label, kind = kind, def = tonumber(def), min = tonumber(mn), max = tonumber(mx), step = tonumber(st) } end
+        end
+    end
+    f:close()
+    return #m.rows > 0 and m or nil
+end
+function FM.ext_read(m)
+    for _, d in ipairs(m.rows) do m.vals[d.key] = d.def end
+    local f = io.open(base .. m.id .. "_settings.txt", "r")
+    if not f then return end
+    for line in f:read("*a"):gmatch("[^\r\n]+") do
+        local k, v = line:match("^%s*([%w_]+)%s*=%s*([%-%d%.]+)")
+        if k and m.vals[k] ~= nil and tonumber(v) then m.vals[k] = tonumber(v) end
+    end
+    f:close()
+end
+function FM.ext_write(m)
+    local out = { "# " .. m.title .. " settings (written by Haunt's F7 menu)" }
+    for _, d in ipairs(m.rows) do out[#out + 1] = d.key .. "=" .. fmt(m.vals[d.key]) end
+    local f = io.open(base .. m.id .. "_settings.txt", "w")
+    if f then f:write(table.concat(out, "\n") .. "\n"); f:close() else log("menu: could not write " .. m.id .. "_settings.txt") end
+end
+function FM.ext_change(r, dirn)
+    local m, d = r.ext, r.extdef
+    local v = m.vals[d.key]
+    if d.kind == "tog" then v = (v ~= 0) and 0 or 1
+    else v = math.max(d.min, math.min(d.max, math.floor((v + dirn * d.step) * 100 + 0.5) / 100)) end
+    m.vals[d.key] = v
+    FM.ext_write(m)
+    log("menu: " .. m.id .. " " .. d.key .. "=" .. fmt(v))
+end
+
 function FM.build()
     local P = {}
     local function page(id, title, parent) P[id] = { id = id, title = title, rows = {}, sel = 1 }; if parent then P[id].rows[1] = { back = true } end end
@@ -4112,6 +4159,15 @@ function FM.build()
     link("top", "budget", "Spook Points")
     link("top", "discord", "Discord bot")
     link("top", "audio", "Audio")
+    for _, id in ipairs(FM.EXT) do
+        local ok, m = pcall(FM.ext_load, id)
+        if ok and m then
+            FM.ext[id] = m
+            page("x_" .. id, m.title, true)
+            for _, d in ipairs(m.rows) do add("x_" .. id, { ext = m, extdef = d }) end
+            link("top", "x_" .. id, m.title)
+        end
+    end
     link("top", "debug", "Debug [SPOILERS]")
     link("discord", "friends", "Friend bonuses (free scare, streak, missions, pots)")
     link("debug", "tests", "Tests")
@@ -4163,6 +4219,9 @@ function FM.row_text(m)
         if not name then name = t.label elseif same > 1 then name = name .. " (" .. t.label .. ")" end
         local c = m.cost or FM.test_cost(t)
         return "Test: " .. name .. (c and ("   - " .. c .. (c == 1 and " pt" or " pts")) or "")
+    elseif m.ext then
+        local d, v = m.extdef, m.ext.vals[m.extdef.key] or m.extdef.def
+        return d.label .. ":  " .. (d.kind == "tog" and (v ~= 0 and "ON" or "off") or fmt(v))
     elseif m.back then return "<  Back"
     elseif m.go then return m.label .. "  >" end
     return m.label
@@ -4213,6 +4272,7 @@ function FM.toggle()
     if not FM.pages then FM.build() end
     FM.open = not FM.open
     if FM.open then local ok, e = pcall(FM.fill_tests); if not ok then log("menu: test pages by price failed: " .. tostring(e)) end end
+    if FM.open then for _, m in pairs(FM.ext) do pcall(FM.ext_read, m) end end
     if FM.open then FM.draw(); log("flat menu opened on page " .. FM.cur().title)
     elseif valid(FM.widget) then FM.widget:SetVisibility(1); log("flat menu closed") end   -- 1 = Collapsed
 end
@@ -4228,17 +4288,18 @@ end
 -- Right: open a page or raise a value (never fires a button). Left: lower a value, else go back.
 function FM.right()
     local m = FM.row()
-    if m.go then FM.go(m.go) elseif m.back then FM.back() elseif m.def then FM.change(m.def, 1) end
+    if m.go then FM.go(m.go) elseif m.back then FM.back() elseif m.def then FM.change(m.def, 1) elseif m.ext then FM.ext_change(m, 1) end
 end
 function FM.left()
     local m = FM.row()
-    if m.def then FM.change(m.def, -1) else FM.back() end
+    if m.def then FM.change(m.def, -1) elseif m.ext then FM.ext_change(m, -1) else FM.back() end
 end
 function FM.press()
     local m = FM.row()
     if m.go then FM.go(m.go)
     elseif m.back then FM.back()
     elseif m.def then FM.change(m.def, 1)
+    elseif m.ext then FM.ext_change(m, 1)
     elseif m.test then run_test(m.test.id)
     elseif m.stress then stress(m.stress)
     elseif m.panic then local n = #HELD.list; HELD.list = {}; panic(n) end
