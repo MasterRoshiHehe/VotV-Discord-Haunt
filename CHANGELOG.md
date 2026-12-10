@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.86
+- **HauntBot answers commands while your game is closed.** With "Start with the game" on, HauntBot used to wait in the tray *disconnected* until
+  the game started, so a friend's /haunt (or any command) got Discord's "The application did not respond". Now it connects to Discord as soon as it
+  starts and stays connected: friends get "the game is not running" (the menu still opens, Spook Points still refill). Press Stop to go offline;
+  it then stays offline until you press Start.
+
 ## 1.9.85
 - **Haunt Companion: phone notifications, also while the app is closed.** Switch each one on or off on the You page > Phone notifications:
   a player starts their game; discounts begin (off at first: the heat meter can switch them often); team events (fear pots, votes, rituals);

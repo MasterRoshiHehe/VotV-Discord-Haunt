@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static partial class HauntBot
 {
-    internal const string Version = "1.9.85";
+    internal const string Version = "1.9.86";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -562,8 +562,10 @@ static partial class HauntBot
     }
 
     // 1.9.13 "Start with the game": a visible Windows startup entry (HKCU Run, shown in Task Manager > Startup apps)
-    // runs "HauntBot.exe --tray". Tray mode waits hidden, connects to Discord only while the game runs.
+    // runs "HauntBot.exe --tray". Tray mode waits hidden and stays connected to Discord (1.9.86: also while the game is closed, so commands get an answer).
     public static bool StartWithGame = false, Tray = false, StartupNew = false;
+    // 1.9.86: true after the user pressed Stop (window or phone); tray mode then doesn't reconnect on its own
+    public static bool UserStopped = false;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     internal static void ApplyStartup()
     {
@@ -943,7 +945,7 @@ static partial class HauntBot
             "\r\n# show_discounts=0: Pick a scare shows base prices (before big-scare and heat discounts)\r\nshow_discounts=" + (ShowSales ? 1 : 0) +
             "\r\n# update_check=1: ask github.com for the newest version at start and every 6 hours (nothing about you is sent)\r\nupdate_check=" + (CheckUpdates ? 1 : 0) +
             "\r\n# mod_folder: the Haunt mod's folder in your mod manager profile (empty = found automatically)\r\nmod_folder=" + ModDir +
-            "\r\n# start_with_game=1: a Windows startup entry starts HauntBot hidden in the tray; it connects only while the game runs\r\nstart_with_game=" + (StartWithGame ? 1 : 0) +
+            "\r\n# start_with_game=1: a Windows startup entry starts HauntBot hidden in the tray; it stays connected to Discord (answers \"game not running\" while the game is closed)\r\nstart_with_game=" + (StartWithGame ? 1 : 0) +
             "\r\n# several players, one bot: player = this PC's player name; player_id = this PC's fixed id (renaming keeps it, so friends never see the old name)\r\nplayer=" + PlayerName + "\r\nplayer_id=" + pid +
             "\r\n# max_delay: longest delay friends may give a scare, in seconds (at most 840)\r\nmax_delay=" + maxDelay + "\r\nqueue_per_friend=" + perFriend + "\r\n# voice_channel=<channel id>: only soundboard sounds played in that voice channel (empty = any)\r\nvoice_channel=" + voiceChannel + "\r\n");
     }
@@ -4185,26 +4187,30 @@ class HauntForm : Form
         base.SetVisibleCore(value);
     }
     internal void ShowMe() { Show(); WindowState = FormWindowState.Normal; Activate(); }
-    // tray mode: connect when the game starts, disconnect and hide when it closes (checked every 5 s)
+    // tray mode (checked every 5 s). 1.9.86: HauntBot stays connected to Discord while the game is closed. Before, it
+    // disconnected, so nobody answered friends' commands and Discord showed "The application did not respond"
+    // (2026-12-10, /haunt at 14:44 and 14:46 with the game closed). Connected, it answers "the game is not running".
     void GameWatch()
     {
         bool g = false;
         try { g = HauntBot.GameRunning(); } catch { }
+        if (!HauntBot.Running && !HauntBot.UserStopped && HauntBot.HasToken)
+        {
+            HauntBot.Log("Tray mode: connecting to Discord so friends' commands get an answer, also while the game is closed.");
+            HauntBot.Start();
+        }
         if (g && !autoOn)
         {
             autoOn = true;
-            if (!HauntBot.HasToken) return;
-            HauntBot.Log("Voices of the Void started: HauntBot connects to Discord.");
-            HauntBot.Start();
+            HauntBot.Log("Voices of the Void started.");
             tray.Text = "HauntBot: game running";
         }
         else if (!g && autoOn)
         {
             autoOn = false;
-            HauntBot.Log("Voices of the Void closed: HauntBot disconnected and waits in the tray.");
-            if (HauntBot.Running) HauntBot.Stop();
+            HauntBot.Log("Voices of the Void closed: HauntBot stays connected and tells friends the game is not running.");
             Hide();
-            tray.Text = "HauntBot: waiting for Voices of the Void";
+            tray.Text = "HauntBot: on, game closed";
         }
     }
     readonly Label updText;
@@ -4297,8 +4303,8 @@ class HauntForm : Form
         // 2 connect
         var p2 = Step("2   Connect to Discord", 254, 150);
         status = L(p2, "Not connected", 10, 32, 526, 22, Dim, F(10.5f, FontStyle.Bold));
-        btnStart = B(p2, "Start", 10, 58, 90, Ecto, (s, e) => HauntBot.Start());
-        btnStop = B(p2, "Stop", 106, 58, 90, Line, (s, e) => HauntBot.Stop());
+        btnStart = B(p2, "Start", 10, 58, 90, Ecto, (s, e) => { HauntBot.UserStopped = false; HauntBot.Start(); });
+        btnStop = B(p2, "Stop", 106, 58, 90, Line, (s, e) => { HauntBot.UserStopped = true; HauntBot.Stop(); });
         btnInvite = B(p2, "Add the bot to my server", 202, 58, 200, Purple, (s, e) => { string u = HauntBot.InviteUrl(); if (u != null) HauntBot.OpenUrl(u); });
         L(p2, "Then in Discord: Server Settings > Roles > Create Role named '" + HauntBot.Role + "', give it to your friends.", 10, 94, 530, 20, Dim, F(8.5f, FontStyle.Regular));
         // several players, one bot (optional): see docs/MULTIPLAYER.md
@@ -4354,7 +4360,7 @@ class HauntForm : Form
             HauntBot.StartWithGame = chkGame.Checked;
             try { HauntBot.SaveConfig(); } catch { }
             HauntBot.ApplyStartup();
-            HauntBot.Log(chkGame.Checked ? "Start with the game on: HauntBot starts hidden in the tray when Windows starts (Task Manager > Startup apps > HauntBot) and connects to Discord only while Voices of the Void runs."
+            HauntBot.Log(chkGame.Checked ? "Start with the game on: HauntBot starts hidden in the tray when Windows starts (Task Manager > Startup apps > HauntBot) and stays connected to Discord, so friends get an answer also while the game is closed."
                                          : "Start with the game off: the Windows startup entry is removed. Start HauntBot yourself when you play.");
         };
         Controls.Add(chkGame);
@@ -4412,15 +4418,15 @@ class HauntForm : Form
             var menu = new ContextMenuStrip();
             menu.Items.Add("Open HauntBot", null, (s, e) => ShowMe());
             menu.Items.Add("Quit HauntBot", null, (s, e) => { quitting = true; Close(); });
-            tray = new NotifyIcon { Icon = Icon ?? SystemIcons.Application, Text = "HauntBot: waiting for Voices of the Void", ContextMenuStrip = menu, Visible = true };
+            tray = new NotifyIcon { Icon = Icon ?? SystemIcons.Application, Text = "HauntBot: on, game closed", ContextMenuStrip = menu, Visible = true };
             tray.DoubleClick += (s, e) => ShowMe();
             FormClosing += (s, e) => { if (!quitting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
             int watch = 0;
             poll.Tick += (s, e) => { if (watch++ % 5 == 0) GameWatch(); };
-            HauntBot.Log("HauntBot started with Windows: it waits in the tray and connects only while Voices of the Void runs.");
+            HauntBot.Log("HauntBot started with Windows: it waits in the tray, connected to Discord, so friends get an answer also while the game is closed.");
         }
         if (HauntBot.StartupNew && HauntBot.StartWithGame)
-            HauntBot.Log("'Start with the game' is on: HauntBot was already in Windows startup and keeps that (Task Manager > Startup apps > HauntBot); it waits hidden in the tray and only connects to Discord while the game runs. Untick 'Start with the game' to remove it.");
+            HauntBot.Log("'Start with the game' is on: HauntBot was already in Windows startup and keeps that (Task Manager > Startup apps > HauntBot); it waits hidden in the tray, connected to Discord. Untick 'Start with the game' to remove it.");
         FormClosing += (s, e) => { if (e.Cancel) return; mainClosing = true; if (live != null && !live.IsDisposed) live.Close(); HauntBot.LogLine -= AddLog; HauntBot.Stop(); if (tray != null) tray.Visible = false; };
         Shown += (s, e) =>
         {

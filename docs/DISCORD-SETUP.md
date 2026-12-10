@@ -22,8 +22,8 @@ game. Friends need nothing but Discord.
 1. Start the game (r2modman **Start modded**), load your save.
 2. Turn **Haunt mod** on: F7 in flat play, or VR menu (hold left grip + B) > Haunt > Haunt mod.
 3. Start `HauntBot.exe` and leave its window open. Close it to stop all Discord scares.
-   "Start with the game" (ticked by default) makes HauntBot start hidden in the tray with Windows and connect only
-   while the game runs, so you only do this once. Untick it to remove the Windows startup entry.
+   "Start with the game" (ticked by default) makes HauntBot start hidden in the tray with Windows and stay connected to Discord
+   (friends get "the game is not running" while you don't play), so you only do this once. Untick it to remove the Windows startup entry.
 
 ## Friends
 
