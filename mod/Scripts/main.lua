@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.83"
+local VERSION = "haunt 1.9.84"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -184,6 +184,17 @@ do
         print("[Haunt] camera.lua not loaded: " .. tostring(m) .. "\n")
     end
 end
+-- 1.9.84 the phone spook (phone.lua, docs/PHONE.md): the control room desk phone rings, outcomes when they answer.
+do
+    local ok, m = pcall(dofile, (debug.getinfo(1, "S").source:match("^@(.*[\\/])") or "") .. "phone.lua")
+    if ok and type(m) == "table" then
+        HAUNT_PHONE = m
+        for _, d in ipairs(m.DEFS) do DEFS[#DEFS + 1] = d end
+    else
+        HAUNT_PHONE = nil
+        print("[Haunt] phone.lua not loaded: " .. tostring(m) .. "\n")
+    end
+end
 -- One on/off per scare type (fx_<name>), all on by default. Order = scare numbers in surprise mode.
 local SCARE_ORDER = { "sound", "flicker", "door", "spawn", "figure", "ghost", "sting", "breath", "stalker", "switch",
                       "power", "throw", "knock", "email", "hunt", "soundboard", "voice", "lights_out", "trip", "flashlight_flicker",
@@ -226,6 +237,9 @@ if HAUNT_CAM and HAUNT_CAM.ORDER then   -- 1.9.74 camera spooks continue the num
 end
 if HAUNT_SIKKE and HAUNT_SIKKE.ORDER2 then   -- 1.9.82 later Sikke spooks, after the camera ones (numbers stay put)
     for _, n in ipairs(HAUNT_SIKKE.ORDER2) do SCARE_ORDER[#SCARE_ORDER + 1] = n; SCARE_LABEL[n] = HAUNT_SIKKE.LABEL[n] end
+end
+if HAUNT_PHONE then   -- 1.9.84 the phone, after every earlier number
+    for _, n in ipairs(HAUNT_PHONE.ORDER) do SCARE_ORDER[#SCARE_ORDER + 1] = n; SCARE_LABEL[n] = HAUNT_PHONE.LABEL[n] end
 end
 for i, n in ipairs(SCARE_ORDER) do
     DEFS[#DEFS + 1] = { key = "fx_" .. n, label = "Scare " .. i .. ": " .. SCARE_LABEL[n], kind = "tog", def = 1, scare = i }
@@ -419,7 +433,6 @@ local STING = INS .. "scare2_Cue.scare2_Cue"
 local HEART = FX .. "heartbeat1.heartbeat1"
 local KNOCK = FX .. "metalDoorKnock_Cue.metalDoorKnock_Cue"
 local DOORHIT = FX .. "physics/impact/doorImpact_Cue.doorImpact_Cue"
-local BELLS = { FX .. "doorbell1.doorbell1", FX .. "doorbell2.doorbell2", FX .. "doorbell3.doorbell3", FX .. "doorbell4.doorbell4" }
 local SPARK = FX .. "sparkSh_Cue.sparkSh_Cue"
 local ATT_NEAR = "/Game/audio/misc/att_default_noAO.att_default_noAO"
 local ATT_FAR = "/Game/audio/misc/att_far_noAO.att_far_noAO"
@@ -870,7 +883,7 @@ local function fx_door()
     d:doorOpen(false); return true, string.format("opened a door %.0f m away", dd / 100)
 end
 
--- Knocking or the doorbell at a door (any door_C within 30 m, it only plays sounds there).
+-- Knocking at a door (any door_C within 30 m, it only plays sounds there). 1.9.84: no doorbell any more (user 2026-12-10).
 FXF.knock = function(fixed)
     local cam = camera()
     if not cam then return false, "no camera" end
@@ -880,11 +893,7 @@ FXF.knock = function(fixed)
     end
     if not best then return false, "no door within 30 m" end
     local at = loc(best)
-    local kind = fixed and 1 or math.random(1, 3)
-    if kind == 3 then
-        play_at(BELLS[math.random(#BELLS)], at, 1, fixed)
-        return true, string.format("doorbell at a door %.0f m away", bd / 100)
-    end
+    local kind = fixed and 1 or math.random(1, 2)
     local n = fixed and 3 or math.random(2, 4)
     local path = kind == 1 and KNOCK or DOORHIT
     for i = 0, n - 1 do after(0.05 + i * rnd(0.3, 0.55), function() play_at(path, at, 1, fixed) end) end
@@ -2970,6 +2979,53 @@ if HAUNT_CAM then
         spawn_facing = function(...) return spawn_facing(...) end, figure_setup = function(...) return figure_setup(...) end }, EFFECTS)
     if not okc then log("camera.lua init failed: " .. tostring(ec)); HAUNT_CAM = nil end
 end
+-- 1.9.84 the phone (phone.lua). run_free: a scare run by the phone itself (no charge, no cooldown; its own rules
+-- still refuse it), as fnaf payoffs call scares.
+if HAUNT_PHONE then
+    local CTRL = { noise_tap = true, noise_unleash = true, noise_end = true, lurker_now = true, lurker_end = true, phone = true, phone_info = true }
+    local function free_ok(n)
+        local e = EFFECTS[n]
+        if not e or CTRL[n] or DISCORD_ONLY[n] or (e.cost or 0) <= 0 or e.plain then return false end
+        if n:find("^tease_") or n:find("^payoff_") or n:find("^spook_") or n:find("^noise_") or n:find("_t_") or n:find("^radar_") then return false end
+        if S["fx_" .. n] == nil or S["fx_" .. n] == 0 then return false end
+        return true
+    end
+    local okp, ep = pcall(HAUNT_PHONE.init, { S = S, log = log, valid = valid, asset = asset, camera = camera, around = around, gps = gps, player = player,
+        after = after, feet_z = feet_z, dist = dist, loc = loc, gamemode = gamemode, play_at = play_at, blocked = blocked,
+        spawn_facing = function(...) return spawn_facing(...) end, figure_setup = function(...) return figure_setup(...) end,
+        lamps_set = lamps_set, lights_busy = function() return lights_busy end, lights_take = function(g) lights_busy = g end,
+        lights_restore = function(why) lights_restore(why) end,
+        power_busy = function() return power_busy ~= nil end,
+        power_cut = function(t)   -- as fnaf.lua's: only the light channel, rooms saved; its timer restores only its own cut
+            local g = gamemode()
+            if not g then return false, "no gamemode" end
+            if power_busy ~= nil then return false, "power is already cut" end
+            if not g.usesp_light then return false, "base lights are already switched off on the power panel" end
+            local rooms = {}
+            for _, lr in ipairs(FindAllOf("trigger_lightRoot_C") or {}) do if valid(lr) then rooms[#rooms + 1] = { lr, lr.isActive } end end
+            local mine = { light = true, rooms = rooms }
+            power_busy = mine
+            FXF.panel_light(g, false)
+            after(t, function() if power_busy == mine then power_restore("timer") end end)
+            return true, string.format("base lights power cut for %.0f s (%d rooms saved)", t, #rooms), mine
+        end,
+        email = function(topic, text, from) return fx_email(topic, text, from) end, breath = function() return fx_breath(false) end,
+        knock = function() return FXF.knock(false) end, stalker = function() return FXF.stalker(false) end, sting = function() return fx_sting() end,
+        pool_only = function(n) return MORE ~= nil and MORE.POOL[n] == true end, free_ok = free_ok,
+        run_free = function(n, why)
+            if not free_ok(n) then return false, n .. " is off or not a scare" end
+            local b = blocked()
+            if b then return false, b end
+            local ok, done, msg = pcall(EFFECTS[n].run, {}, false)
+            if not ok then log("ERROR in " .. n .. " (" .. tostring(why) .. "): " .. tostring(done)); return false, "error" end
+            if done then log(string.format("%s ran %s for free: %s", tostring(why), n, tostring(msg))) end
+            return done, msg
+        end }, EFFECTS)
+    if not okp then log("phone.lua init failed: " .. tostring(ep)); HAUNT_PHONE = nil end
+end
+if not HAUNT_PHONE and not EFFECTS.phone then
+    EFFECTS.phone = { cost = 0, cd = 0, run = function() return false, "not usable now: phone.lua did not start (see haunt.log)" end }
+end
 if not HAUNT_CAM then
     for _, n in ipairs({ "cam_watcher", "cam_lens" }) do
         if not EFFECTS[n] then EFFECTS[n] = { cost = 0, cd = 0, run = function() return false, "not usable now: camera.lua did not start (see haunt.log)" end } end
@@ -3445,6 +3501,7 @@ local function restore_all(why, dream)   -- dream (1.9.62): keep the heat and wa
     if INTERF then INTERF.stop(why) end
     if HAUNT_SIKKE then pcall(HAUNT_SIKKE.stop, why) end
     if HAUNT_CAM then pcall(HAUNT_CAM.stop, why) end   -- 1.9.74
+    if HAUNT_PHONE then pcall(HAUNT_PHONE.stop, why) end   -- 1.9.84
     hunt_busy = false
     stalker_busy = false
     remote_until = 0
@@ -3565,6 +3622,7 @@ if FXF.nightfall then for _, t in ipairs(FXF.nightfall.TESTS) do TESTS[#TESTS + 
 if FXF.fnaf then for _, t in ipairs(FXF.fnaf.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.38 FNAF test buttons
 if HAUNT_SIKKE then for _, t in ipairs(HAUNT_SIKKE.TESTS) do TESTS[#TESTS + 1] = t end end   -- Sikke voice test
 if HAUNT_CAM then for _, t in ipairs(HAUNT_CAM.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.74 camera spooks
+if HAUNT_PHONE then for _, t in ipairs(HAUNT_PHONE.TESTS) do TESTS[#TESTS + 1] = t end end   -- 1.9.84 the phone
 
 -- Stress test (crash audit 1.9.1): test scares back to back, 1 s apart once the one before is done (big scares and
 -- hunts finish first, at most 120 s each). PANIC stops it. Results go to haunt.log as "stress k/n: ...".
@@ -3789,6 +3847,7 @@ local function write_status()
     if FXF.fnaf then pcall(FXF.fnaf.status, f) end   -- 1.9.38 FNAF scares
     if HAUNT_SIKKE then pcall(HAUNT_SIKKE.status, f) end
     if HAUNT_CAM then pcall(HAUNT_CAM.status, f) end   -- 1.9.74 cameras=<n> <on>, feed=, armed_cam=
+    if HAUNT_PHONE then pcall(HAUNT_PHONE.status, f) end   -- 1.9.84 phone=<outcome> <s left>
     if FXF.where then pcall(FXF.where.update, player, gamemode, gps); pcall(FXF.where.status, f) end   -- 1.9.56 time, place, activity
     f:write("pot_discount=" .. S.pot_discount .. "\npot_min=" .. S.pot_min .. "\nqueue_min=" .. S.queue_min .. "\n")   -- HauntBot's pots (1.9.7)
     for i, h in ipairs(HELD.list) do   -- held_<n>=<scare> <seconds waited> <who>
@@ -3861,6 +3920,7 @@ function FM.page_of(d)
     elseif k:find("^pause_") then return "c_pause"   -- 1.9.63
     elseif k:find("^pain_") then return "c_pain"   -- 1.9.75
     elseif k:find("^radar_") then return "t_radar"   -- 1.9.73
+    elseif k:find("^ph_") then return "t_phone"   -- 1.9.84
     elseif k:find("^tease_") then return "t_tease"
     elseif k:find("^nightfall") then return "t_night"
     elseif k:find("^fn_") then return "t_fnaf"   -- 1.9.38 FNAF scares
@@ -3885,7 +3945,7 @@ FM.BOT_NAME = {
     switch = "Light switch flips off",
     power = "Power cut",
     throw = "Throw a nearby item",
-    knock = "Knocking or the doorbell",
+    knock = "Knocking at a door",
     email = "Creepy email",
     hunt = "HUNT (the big one)",
     lights_out = "Lights out (whole base)",
@@ -3961,6 +4021,7 @@ FM.BOT_NAME = {
 if HAUNT_FNAF then for k, v in pairs(HAUNT_FNAF.BOT_NAME) do FM.BOT_NAME[k] = v end end   -- 1.9.38
 if HAUNT_SIKKE and HAUNT_SIKKE.BOT_NAME then for k, v in pairs(HAUNT_SIKKE.BOT_NAME) do FM.BOT_NAME[k] = v end end
 if HAUNT_CAM and HAUNT_CAM.BOT_NAME then for k, v in pairs(HAUNT_CAM.BOT_NAME) do FM.BOT_NAME[k] = v end end   -- 1.9.74
+if HAUNT_PHONE and HAUNT_PHONE.BOT_NAME then for k, v in pairs(HAUNT_PHONE.BOT_NAME) do FM.BOT_NAME[k] = v end end   -- 1.9.84
 -- Test pages by Spook Points price (user 2026-12-04). Price = the live EFFECTS[fx].cost (the same number
 -- haunt_status.txt gives HauntBot; tease prices follow tease_cost), so the pages are filled again on every F7 open.
 FM.COST_PAGES = { { 1, 1, "1 point" }, { 2, 2, "2 points" }, { 3, 3, "3 points" }, { 4, 5, "4-5 points" },
@@ -4036,6 +4097,7 @@ function FM.build()
     page("t_night", "Nightfall", true)
     page("t_fnaf", "FNAF scares", true)
     page("t_radar", "Radar dots", true)   -- 1.9.73
+    page("t_phone", "Phone spook", true)   -- 1.9.84
     page("t_other", "Other", true)
     -- top page: PANIC first, then the three categories
     add("top", { panic = true, label = "PANIC: stop and turn everything off" })
@@ -4051,7 +4113,7 @@ function FM.build()
     link("debug", "tune", "Scare tuning")
     for _, id in ipairs({ "sc_a", "sc_b", "sc_c", "sc_e", "sc_d" }) do link("scares", id, P[id].title) end
     for _, id in ipairs({ "c_heat", "c_stakes", "c_house", "c_caught", "c_pause", "c_pain" }) do link("cons", id, P[id].title) end
-    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_fnaf", "t_radar", "t_other" }) do link("tune", id, P[id].title) end
+    for _, id in ipairs({ "t_lights", "t_details", "t_42", "t_react", "t_tease", "t_night", "t_fnaf", "t_radar", "t_phone", "t_other" }) do link("tune", id, P[id].title) end
     for _, d in ipairs(DEFS) do add(FM.page_of(d), { def = d }) end
     add("debug", { stress = "all", label = "Stress test: every scare once, one by one" })
     add("debug", { stress = "big", label = "Stress test: scares 29-38 twice" })
@@ -4260,6 +4322,7 @@ local function forget_world(why)
     if INTERF then pcall(INTERF.stop, why) end
     if HAUNT_SIKKE then pcall(HAUNT_SIKKE.stop, why) end
     if HAUNT_CAM then pcall(HAUNT_CAM.stop, why) end   -- 1.9.74
+    if HAUNT_PHONE then pcall(HAUNT_PHONE.stop, why) end   -- 1.9.84
     if FXF.where then pcall(FXF.where.forget) end
     for _, e in pairs(EFFECTS) do if rawget(e, "stop") then pcall(e.stop, why, true) end end   -- 44-46
     hunt_busy, stalker_busy, remote_until = false, false, 0
@@ -4288,7 +4351,7 @@ function FXF.dream_tick()
         D.on, D.t, D.n = true, os.clock(), D.n + 1
         if S.dream_guard == 0 then log("dream started: dream guard is off (dream_guard=0), running scares not stopped"); return end
         local busy = hunt_busy or stalker_busy or big_running() or lights_busy or power_busy or flash_busy or trip_busy
-            or (INTERF and INTERF.busy()) or (MORE and MORE.busy()) or (FXF.fnaf and FXF.fnaf.busy()) or (HAUNT_SIKKE and HAUNT_SIKKE.busy())
+            or (INTERF and INTERF.busy()) or (MORE and MORE.busy()) or (FXF.fnaf and FXF.fnaf.busy()) or (HAUNT_SIKKE and HAUNT_SIKKE.busy()) or (HAUNT_PHONE and HAUNT_PHONE.busy())
         D.parked = timers; timers = {}
         stress_gen = stress_gen + 1
         if busy then BON.refund("dream") end

@@ -32,6 +32,7 @@ object C {
     val Bg = Color(0xFF0C0812); val Card = Color(0xFF181022); val Line = Color(0xFF462864)
     val Text = Color(0xFFE1D7EB); val Dim = Color(0xFF9687AA); val Purple = Color(0xFFA050DC)
     val Eye = Color(0xFFEB285A); val Ecto = Color(0xFF6EDCAA); val Cyan = Color(0xFF5AC8EB)
+    val NewYellow = Color(0xFFFFEB00)   // NEW tag (user 2026-12-10), same as the window's NewYellow
     val Gold = Color(0xFFFFC83C); val SaleBg = Color(0xFF301A48); val SaleLine = Color(0xFFBE7DF0)
     val Box = Color(0xFF08050C); val Log = Color(0xFF06040A); val Hover = Color(0xFF2D1941)
     val Green = Color(0xFF50E66E); val Footer = Color(0xFF6E5F82); val Red = Color(0xFFC8141E)

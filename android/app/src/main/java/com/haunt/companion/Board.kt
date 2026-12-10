@@ -160,14 +160,14 @@ fun PickScreen(vm: AppVm) {
                 Chip(tierName(k) + if (k == Int.MAX_VALUE) "" else "  ($n)", q.isBlank() && tier == k) { tier = k; vm.pickTier = k; q = "" }
             }
         }
-        data class Row2(val header: String?, val id: String = "", val label: String = "", val price: Int = 0)
+        data class Row2(val header: String?, val id: String = "", val label: String = "", val price: Int = 0, val fresh: Boolean = false)
         val rows = remember(q, tier, bt, sales) {
             val out = mutableListOf<Row2>()
             if (q.isNotBlank()) {
                 val hits = bt.flatMap { t -> t.items.map { it to Search.score(q, it.label, it.id) } }.filter { it.second > 0 }
                     .sortedWith(compareByDescending<Pair<Scare, Int>> { it.second }.thenBy { it.first.price })
                 out += Row2(if (hits.isEmpty()) "Nothing matches \"" + q.trim() + "\"." else hits.size.toString() + " found in all prices")
-                hits.forEach { out += Row2(null, it.first.id, it.first.label, it.first.price) }
+                hits.forEach { out += Row2(null, it.first.id, it.first.label, it.first.price, it.first.fresh) }
                 if (Search.score(q, "Random scare", "random") > 0) out += Row2(null, "random", "Random scare (varies)", -1)
             } else if (tier == Int.MAX_VALUE) { out += Row2("Random scare"); out += Row2(null, "random", "Random scare (varies)", -1) }
             else {
@@ -175,7 +175,7 @@ fun PickScreen(vm: AppVm) {
                 for (t in bt) {
                     if (tier != Int.MIN_VALUE && t.price != tier) continue
                     out += Row2(tierName(t.price) + if (t.price >= 13) "  (pool spooks: friends chip in with a fear pot)" else "")
-                    t.items.forEach { out += Row2(null, it.id, it.label, t.price) }
+                    t.items.forEach { out += Row2(null, it.id, it.label, t.price, it.fresh) }
                 }
             }
             out.toList()
@@ -193,6 +193,7 @@ fun PickScreen(vm: AppVm) {
                         .border(1.dp, if (picked) C.Eye else if (off > 0) C.SaleLine else if (pooled) C.Line else C.Purple)
                         .clickable { vm.pickId = r.id; vm.pickLabel = text; vm.sub = null }.padding(horizontal = 12.dp, vertical = 12.dp)) {
                         Text(buildAnnotatedString {
+                            if (r.fresh) withStyle(SpanStyle(color = C.NewYellow, fontWeight = FontWeight.Bold)) { append("*NEW* ") }
                             append(text)
                             if (off > 0) withStyle(SpanStyle(color = C.Gold, fontWeight = FontWeight.Bold)) { append("  ($off% cheaper!)") }
                         }, color = if (picked) C.Eye else C.Text, fontSize = 15.sp)

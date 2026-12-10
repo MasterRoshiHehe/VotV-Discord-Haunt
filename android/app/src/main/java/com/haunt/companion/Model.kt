@@ -3,7 +3,7 @@ package com.haunt.companion
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Scare(val id: String, val label: String, val price: Int)
+data class Scare(val id: String, val label: String, val price: Int, val fresh: Boolean = false)   // fresh = NEW tag (HauntBot NewSpooks)
 data class Tier(val price: Int, val items: List<Scare>)
 
 // What one HauntBot says about its player (q "info")
@@ -23,22 +23,23 @@ data class Info(
 
 fun strList(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
 
-private fun tiers(o: JSONObject?): List<Tier> {
+private fun tiers(o: JSONObject?, fresh: Set<String> = emptySet()): List<Tier> {
     val t = o?.optJSONArray("t") ?: return emptyList()
     return (0 until t.length()).map { i ->
         val x = t.getJSONObject(i); val p = x.optInt("price", -1); val it = x.optJSONArray("items") ?: JSONArray()
-        Tier(p, (0 until it.length()).map { j -> val a = it.getJSONArray(j); Scare(a.getString(0), a.getString(1), p) })
+        Tier(p, (0 until it.length()).map { j -> val a = it.getJSONArray(j); Scare(a.getString(0), a.getString(1), p, a.getString(0) in fresh) })
     }
 }
 
 fun parseInfo(gate: String, o: JSONObject): Info {
     val b = o.optJSONObject("base")
+    val fresh = strList(o.optJSONArray("new")).toSet()   // NEW tag: spooks new in the player's HauntBot build
     return Info(gate, o.optString("pid"), o.optString("name"), o.optString("player"), o.optBoolean("multi"), o.optString("ver"), o.optBoolean("running"),
         o.optString("state"), o.optBoolean("game"), o.optBoolean("enabled"), o.optBoolean("allow_discord", true), o.optString("modver"),
         o.optBoolean("me"), o.optBoolean("owner"), o.optBoolean("notify"), o.optString("role", "Haunter"), o.optInt("max_delay", 600),
         o.optInt("per_friend", 3), o.optInt("cooldown", 10), o.optString("skip_max", "5"), o.optInt("voice_seconds", 10), o.optInt("clip_mb", 8),
         strList(o.optJSONArray("email_from")), strList(o.optJSONArray("help")), strList(o.optJSONArray("pooled")).toSet(), strList(o.optJSONArray("no_pot")).toSet(),
-        tiers(o.optJSONObject("tiers")), tiers(o.optJSONObject("base_tiers")), b?.keys()?.asSequence()?.associateWith { b.optInt(it) } ?: emptyMap(),
+        tiers(o.optJSONObject("tiers"), fresh), tiers(o.optJSONObject("base_tiers"), fresh), b?.keys()?.asSequence()?.associateWith { b.optInt(it) } ?: emptyMap(),
         strList(o.optJSONArray("others")), o.optString("bot"))
 }
 

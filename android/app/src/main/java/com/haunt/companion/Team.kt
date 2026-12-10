@@ -122,6 +122,6 @@ fun ScareFinder(all: List<Scare>, picked: List<Scare>, suggest: List<Scare> = em
             .sortedWith(compareByDescending<Pair<Scare, Int>> { it.second }.thenBy { it.first.price }).take(8).map { it.first }
     }
     FlowRow(Modifier.padding(top = 6.dp)) {
-        for (s in (picked + hits).distinct()) Chip(s.label + " (" + pts(s.price) + ")", s in picked) { onPick(s) }
+        for (s in (picked + hits).distinct()) Chip(s.label + " (" + pts(s.price) + ")", s in picked, fresh = s.fresh) { onPick(s) }
     }
 }

@@ -37,7 +37,6 @@ local STEP_IN = FX .. "physics/footsteps/foot_def_Cue.foot_def_Cue"
 local STEP_OUT = FX .. "physics/footsteps/foot_grass_Cue.foot_grass_Cue"
 local KNOCK = FX .. "metalDoorKnock_Cue.metalDoorKnock_Cue"
 local DOORHIT = FX .. "physics/impact/doorImpact_Cue.doorImpact_Cue"
-local BELLS = { FX .. "doorbell1.doorbell1", FX .. "doorbell2.doorbell2", FX .. "doorbell3.doorbell3", FX .. "doorbell4.doorbell4" }
 local ATT_NEAR = "/Game/audio/misc/att_default_noAO.att_default_noAO"
 local ATT_FAR = "/Game/audio/misc/att_far_noAO.att_far_noAO"
 local ROT0 = { Pitch = 0, Yaw = 0, Roll = 0 }
@@ -436,11 +435,11 @@ local function mimic_run(fixed)
 end
 
 -------------------------------------------------------------------------------- 13 knock
--- 2-4 knocks (or a door hit, or the doorbell) at the nearest door_C 1.5-30 m away. Up to 25 s after:
+-- 2-4 knocks (or a door hit; 1.9.84 no doorbell, user 2026-12-10) at the nearest door_C 1.5-30 m away. Up to 25 s after:
 --   walk to it   (within 2.5 m, or 3 m closer) it stops dead; one soft knock up close (40 %)
 --   open it      (isOpened turns true) nothing there; steps running off behind it (30 %)
 --   flashlight   switched on: knocking stops; one last knock 2-4 s later (50 %)
---   ignored      another round 4-7 s later, 30 % louder each, 3 rounds (bell: 2); round 3 can be a bang (40 %)
+--   ignored      another round 4-7 s later, 30 % louder each, 3 rounds; round 3 can be a bang (40 %)
 local KN = { gen = 0, on = false }
 local function knock_stop(why, forget, keep)
     KN.gen = KN.gen + 1
@@ -462,18 +461,16 @@ local function knock_run(fixed)
     local gen, door, at = KN.gen, best, H.loc(best)
     local st = { q = {} }
     sense(st, at)
-    local kind = fixed and 1 or math.random(1, 3)
+    local kind = fixed and 1 or math.random(1, 2)
     local opened0 = false
     pcall(function() opened0 = door.isOpened == true end)
-    local round, rounds_max, t0, next_round, d_round = 0, kind == 3 and 2 or 3, os.clock(), 0, bd
+    local round, rounds_max, t0, next_round, d_round = 0, 3, os.clock(), 0, bd
     local done, tail = {}, false
     local function finish(why) if KN.gen == gen then knock_stop(why, nil, true) end end
     local function play_round(s)
         round = round + 1
         local louder = 1 + 0.3 * (round - 1)
-        if kind == 3 then
-            spawn(BELLS[math.random(#BELLS)], at, louder)
-        else
+        do
             local bang = round == 3 and chance(0.4)
             local path = (bang or kind == 2) and DOORHIT or KNOCK
             local n = bang and 3 or (fixed and 3 or math.random(2, 4))
@@ -482,7 +479,7 @@ local function knock_run(fixed)
         end
         d_round = s and s.d or d_round
         next_round = os.clock() + 1.8 + rnd(4, 7)
-        log(string.format("knock: round %d (%s) at a door %.0f m away, volume x%.1f", round, kind == 3 and "bell" or "knocks", d_round / 100, louder))
+        log(string.format("knock: round %d (%s) at a door %.0f m away, volume x%.1f", round, "knocks", d_round / 100, louder))
     end
     play_round(nil)
     local function tick()
@@ -527,7 +524,7 @@ local function knock_run(fixed)
         H.after(0.2, tick)
     end
     H.after(0.2, tick)
-    return true, string.format("knock (reactive): %s at a door %.0f m away; louder if ignored, stops if they come", kind == 3 and "doorbell" or "knocks", bd / 100)
+    return true, string.format("knock (reactive): %s at a door %.0f m away; louder if ignored, stops if they come", "knocks", bd / 100)
 end
 
 -------------------------------------------------------------------------------- 1 sound

@@ -163,9 +163,16 @@ fun PageTop(vm: AppVm, title: String, extra: @Composable RowScope.() -> Unit = {
 }
 
 @Composable
-fun Chip(text: String, on: Boolean, enabled: Boolean = true, sale: Boolean = false, onClick: () -> Unit) {
+fun Chip(text: String, on: Boolean, enabled: Boolean = true, sale: Boolean = false, fresh: Boolean = false, onClick: () -> Unit) {
+    // NEW tag: yellow *NEW* first (fresh, or a Discord button label that starts with HauntBot's NewMark)
+    val mark = "\uD83D\uDFE8 *NEW* "
+    val isNew = fresh || text.startsWith(mark)
+    val body = if (text.startsWith(mark)) text.substring(mark.length) else text
     Box(Modifier.padding(end = 6.dp, bottom = 6.dp).background(if (sale) C.SaleBg else C.Card)
         .border(1.dp, if (on) C.Eye else if (sale) C.SaleLine else C.Line).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp)) {
-        Text(text, color = if (!enabled) C.Footer else if (on) C.Eye else C.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text(androidx.compose.ui.text.buildAnnotatedString {
+            if (isNew) { pushStyle(androidx.compose.ui.text.SpanStyle(color = C.NewYellow)); append("*NEW* "); pop() }
+            append(body)
+        }, color = if (!enabled) C.Footer else if (on) C.Eye else C.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
     }
 }

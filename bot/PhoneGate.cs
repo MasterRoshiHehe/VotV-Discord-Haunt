@@ -439,7 +439,7 @@ static partial class HauntBot
             { "modver", m.ContainsKey("version") ? m["version"] : "" },
             { "me", IsMe(uid) }, { "owner", PhOwner(uid) }, { "notify", KvFile(NotifyFile, null, null).ContainsKey(uid) },
             { "role", roleName }, { "max_delay", maxDelay }, { "per_friend", perFriend }, { "cooldown", cooldown }, { "skip_max", SkipMax() }, { "voice_seconds", vs }, { "clip_mb", maxClipMb },
-            { "email_from", EmailFrom }, { "help", HauntHelp.Titles }, { "pooled", Pooled }, { "no_pot", NoPot },
+            { "email_from", EmailFrom }, { "help", HauntHelp.Titles }, { "pooled", Pooled }, { "no_pot", NoPot }, { "new", NewSpooks.Keys.ToArray() },
             { "tiers", PhTier(BoardTiers(null, true)) }, { "base_tiers", PhTier(BoardTiers(null, false)) },
             { "base", BoardBasePrices(null).ToDictionary(kv => kv.Key, kv => (object)kv.Value) },
             { "others", OnlinePlayers().Where(r => !IsMine(r)).Select(r => (object)r.Name).ToArray() },

@@ -32,6 +32,7 @@ through #haunt-bus to the chosen player's HauntBot (each friend there pays from 
 | Button panel | /haunt-panel | (the board is the app's panel) | n/a |
 | Alerts by DM | /haunt-notify | No | Discord only (DMs) |
 | "This is me" (no alerts about my own game) | /haunt-iam | Hint in the log if not linked (1.9.33) | Discord only (needs the Discord account) |
+| Yellow *NEW* on new spooks (1.9.84, docs/NEW-SPOOKS.md) | 🟨 *NEW* in choices, buttons, search and pot lists | Pick a scare page (yellow) | Android: Pick a scare + pot/vote lists (yellow) |
 
 ## Who gets notified (1.9.33 check)
 Only two things send a notification, both as DMs to friends who typed /haunt-notify on:True:

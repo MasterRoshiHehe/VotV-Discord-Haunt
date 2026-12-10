@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static partial class HauntBot
 {
-    internal const string Version = "1.9.83";
+    internal const string Version = "1.9.84";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -57,7 +57,7 @@ static partial class HauntBot
         new[] { "sting", "Jump sting" }, new[] { "breath", "Breath in their ear" },
         new[] { "stalker", "Footsteps walk up behind them" }, new[] { "switch", "Light switch flips off" },
         new[] { "power", "Power cut" }, new[] { "throw", "Throw a nearby item" },
-        new[] { "knock", "Knocking or the doorbell" }, new[] { "email", "Creepy email" },
+        new[] { "knock", "Knocking at a door" }, new[] { "email", "Creepy email" },
         new[] { "hunt", "HUNT (the big one)" }, new[] { "lights_out", "Lights out (whole base)" },
         new[] { "trip", "Trip them over" }, new[] { "flashlight_flicker", "Flicker their flashlight" },
         new[] { "tip", "Knock an item off a shelf" }, new[] { "moved", "Move an item while they look away" },
@@ -98,8 +98,21 @@ static partial class HauntBot
         new[] { "cam_watcher", "Camera: a figure stares into their security camera (waits for them to watch one)" },   // 1.9.74
         new[] { "cam_lens", "Camera: Sikke's face at the camera lens (waits for them to watch one)" },
         new[] { "sk_mann", "Sikke takes a mannequin's place behind them (waits for one within 3 m)" },   // 1.9.82
+        new[] { "phone", "The phone: their desk phone rings, anything can happen when they answer" },   // 1.9.84
         new[] { "random", "Random scare" },
     };
+    // NEW tag (user 2026-12-10): THE one list of spooks that are new, id -> version it was added. Discord, the window and
+    // the phone app (PhInfo "new") all read it. Release rule (docs/NEW-SPOOKS.md): scripts/check-new-spooks.ps1 flags
+    // entries older than the previous release; remove those, add the spooks this build adds.
+    internal static readonly Dictionary<string, string> NewSpooks = new Dictionary<string, string> {
+        { "sk_mann", "1.9.82" },
+        { "phone", "1.9.84" },
+    };
+    internal static bool IsNew(string id) { return id != null && NewSpooks.ContainsKey(id); }
+    // Discord can't colour text: a yellow square + *NEW* (asterisks shown as typed in buttons/lists; escaped in messages)
+    internal const string NewMark = "\U0001F7E8 *NEW* ", NewMarkMd = "\U0001F7E8 **\\*NEW\\*** ";
+    internal static string DName(string id, string name) { return IsNew(id) ? NewMark + name : name; }
+    static string Cap(string s, int n) { return s.Length > n ? s.Substring(0, n) : s; }
     // Prices (Spook Points) as in the Haunt mod's EFFECTS table; the running game's own values come from
     // haunt_status.txt (cost_<id>=n) and win over these.
     // The game's email senders (enum_emailChars, fixed in the game: no free names), index = value sent to the mod.
@@ -115,7 +128,7 @@ static partial class HauntBot
         { "chase", 10 }, { "lockdown", 15 }, { "clear_cd", 10 },
         { "sk_shock", 12 }, { "sk_peek", 4 }, { "sk_dont", 2 }, { "sk_window", 5 }, { "sk_behind", 3 }, { "sk_closer", 7 },   // 1.9.57 Sikke
         { "sk_screen", 4 }, { "sk_creep", 8 }, { "sk_hide", 11 }, { "sk_field", 12 }, { "sk_copy", 10 },
-        { "cam_watcher", 3 }, { "cam_lens", 5 }, { "sk_mann", 4 } };   // 1.9.74 camera spooks
+        { "cam_watcher", 3 }, { "cam_lens", 5 }, { "sk_mann", 4 }, { "phone", 5 } };   // 1.9.74 camera spooks
 
     static Dictionary<string, int> Prices()
     {
@@ -2061,7 +2074,7 @@ static partial class HauntBot
         var comps = new List<object>();
         if (pick.Count > 0)
             comps.Add(Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Cut("fxs:" + tg, 100) }, { "placeholder", "Pick a scare to send it now" },
-                { "options", pick.Take(25).Select(h => (object)new Dictionary<string, object> { { "label", Cut(h.Name, 100) }, { "value", h.Id }, { "description", Cut(HitPrice(h), 100) } }).ToArray() } }));
+                { "options", pick.Take(25).Select(h => (object)new Dictionary<string, object> { { "label", Cut(DName(h.Id, h.Name), 100) }, { "value", h.Id }, { "description", Cut(HitPrice(h), 100) } }).ToArray() } }));
         var themes = new List<object> { new Dictionary<string, object> { { "label", "All scares" }, { "value", "all" } } };
         themes.AddRange(SearchThemes.Select(t => (object)new Dictionary<string, object> { { "label", t[1] }, { "value", t[0] } }));
         themes.Add(new Dictionary<string, object> { { "label", "Discounted now" }, { "value", "sale" } });
@@ -2088,7 +2101,7 @@ static partial class HauntBot
         int shown = 0;
         foreach (var h in hits)
         {
-            string l = "\n• **" + h.Name + "**: " + HitPrice(h);
+            string l = "\n• " + (IsNew(h.Id) ? NewMarkMd : "") + "**" + h.Name + "**: " + HitPrice(h);
             if (shown == 25 || sb.Length + l.Length > 1750) break;
             sb.Append(l); shown++;
         }
@@ -2144,7 +2157,7 @@ static partial class HauntBot
             int shown = 0;
             foreach (var h in hits)
             {
-                string l = "\n• **" + h.Name + "**: " + HitPrice(h);
+                string l = "\n• " + (IsNew(h.Id) ? NewMarkMd : "") + "**" + h.Name + "**: " + HitPrice(h);
                 if (shown == 25 || sb.Length + l.Length > 1800) break;
                 sb.Append(l); shown++;
             }
@@ -2318,8 +2331,8 @@ static partial class HauntBot
         string ntf; bool on = KvFile(NotifyFile, null, null).TryGetValue(uid ?? "", out ntf);
         sb.Append("\n• Fear pot: pick one scare, friends chip in. Fear vote: 2 or 3 scares, friends back one. Ritual: friends press Join within 30 s for a free big scare.");
         sb.Append("\n• DM alerts when a pot or vote opens: **" + (on ? "on" : "off") + "**.");
-        var potOpts = MenuPotList(false).Select(s => (object)new Dictionary<string, object> { { "label", Cut(s[1], 100) }, { "value", s[0] }, { "description", Cut((s[2] == "-1" ? "price varies" : Pts(int.Parse(s[2]))) + (Pooled.Contains(s[0]) ? ", pot only" : ""), 100) } }).ToArray();
-        var voteOpts = MenuPotList(true).Select(s => (object)new Dictionary<string, object> { { "label", Cut(s[1], 100) }, { "value", s[0] }, { "description", s[2] == "-1" ? "price varies" : Pts(int.Parse(s[2])) } }).ToArray();
+        var potOpts = MenuPotList(false).Select(s => (object)new Dictionary<string, object> { { "label", Cut(DName(s[0], s[1]), 100) }, { "value", s[0] }, { "description", Cut((s[2] == "-1" ? "price varies" : Pts(int.Parse(s[2]))) + (Pooled.Contains(s[0]) ? ", pot only" : ""), 100) } }).ToArray();
+        var voteOpts = MenuPotList(true).Select(s => (object)new Dictionary<string, object> { { "label", Cut(DName(s[0], s[1]), 100) }, { "value", s[0] }, { "description", s[2] == "-1" ? "price varies" : Pts(int.Parse(s[2])) } }).ToArray();
         return Card(sb.ToString(),
             Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Hm("pot", tg) }, { "placeholder", "Open a fear pot for..." }, { "options", potOpts } }),
             Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Hm("vote", tg) }, { "placeholder", "Open a fear vote: pick 2 or 3 scares" }, { "min_values", 2 }, { "max_values", Math.Min(3, voteOpts.Length) }, { "options", voteOpts } }),
@@ -2514,7 +2527,7 @@ static partial class HauntBot
             if (desc.Length > 100) desc = desc.Substring(0, 97) + "...";
             spooks.Add(new Dictionary<string, object> { { "name", t.Key }, { "description", desc }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "type" }, { "description", "Which scare" }, { "type", 3 }, { "required", true },
-                    { "choices", t.Value.Select(x => (object)new Dictionary<string, object> { { "name", x[1].Length > 100 ? x[1].Substring(0, 100) : x[1] }, { "value", x[0] } }).ToArray() } },
+                    { "choices", t.Value.Select(x => (object)new Dictionary<string, object> { { "name", Cap(DName(x[0], x[1]), 100) }, { "value", x[0] } }).ToArray() } },
                     multi ? PlayerOption(false, " (empty = the player you picked last time)") : null, DelayOption()) } });
         }
         // 1.9.33 (user: hard to find a scare now that they are split by price): /spook searches every price at once
@@ -2668,7 +2681,7 @@ static partial class HauntBot
                 hits.RemoveAll(x => x[0] == "random");
                 hits = hits.Skip(Math.Max(0, hits.Count - 25)).ToList();
             }
-            var choices = hits.Take(25).Select(x => (object)new Dictionary<string, object> { { "name", x[1] }, { "value", x[0] } }).ToArray();
+            var choices = hits.Take(25).Select(x => (object)new Dictionary<string, object> { { "name", Cap(DName(x[0], x[1]), 100) }, { "value", x[0] } }).ToArray();
             TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 8 }, { "data", new Dictionary<string, object> { { "choices", choices } } } }));
             return;
         }
@@ -3059,7 +3072,7 @@ static partial class HauntBot
         for (int i = 0; i < priced.Count; i += 5)   // Discord: at most 5 buttons per row, 5 rows per message
         {
             var buttons = priced.Skip(i).Take(5).Select(s => (object)new Dictionary<string, object> {
-                { "type", 2 }, { "style", s[0] == "hunt" ? 4 : s[0] == "random" ? 1 : 2 }, { "label", s[1] }, { "custom_id", "fx:" + s[0] + (target != null ? ":" + target : "") } }).ToArray();
+                { "type", 2 }, { "style", s[0] == "hunt" ? 4 : s[0] == "random" ? 1 : 2 }, { "label", Cap(DName(s[0], s[1]), 80) }, { "custom_id", "fx:" + s[0] + (target != null ? ":" + target : "") } }).ToArray();
             rows.Add(new Dictionary<string, object> { { "type", 1 }, { "components", buttons } });
         }
         var more = rows.Skip(5).ToList();
@@ -4127,6 +4140,7 @@ class HauntForm : Form
     static readonly Color Bg = Color.FromArgb(12, 8, 18), Card = Color.FromArgb(24, 16, 34), Line = Color.FromArgb(70, 40, 100);
     static readonly Color CText = Color.FromArgb(225, 215, 235), Dim = Color.FromArgb(150, 135, 170), Purple = Color.FromArgb(160, 80, 220);
     static readonly Color Eye = Color.FromArgb(235, 40, 90), Ecto = Color.FromArgb(110, 220, 170), Cyan = Color.FromArgb(90, 200, 235);
+    static readonly Color NewYellow = Color.FromArgb(255, 235, 0);   // NEW tag (user 2026-12-10): yellow *NEW* before new spooks
     static readonly Color Gold = Color.FromArgb(255, 200, 60), SaleBg = Color.FromArgb(48, 26, 72), SaleLine = Color.FromArgb(190, 125, 240);   // 1.9.69 discounted scares (1.9.72 user: box = default box a bit brighter, purple; trim brighter purple; gold text)
 
     readonly Label title, status, game, tokenMsg, waiting;
@@ -4849,14 +4863,15 @@ class HauntForm : Form
             int bc, off = 0;
             if (sales && c > 0 && boardBase != null && boardBase.TryGetValue(id, out bc) && bc > c) off = (int)Math.Round((bc - c) * 100.0 / bc);
             string tag = off > 0 ? "(" + off + "% cheaper!)" : "";
-            int h = Math.Max(34, PickWords(null, text, tag, bf, bw - 16, Color.Empty) + 14);
+            bool nw = HauntBot.IsNew(id);
+            int h = Math.Max(34, PickWords(null, text, tag, bf, bw - 16, Color.Empty, 0, 0, nw) + 14);
             var b = new Button { Text = "", Width = bw, Height = h, FlatStyle = FlatStyle.Flat, Font = bf, ForeColor = id == boardPickId ? Eye : CText, BackColor = off > 0 ? SaleBg : Card,
-                                 Cursor = Cursors.Hand, Margin = new Padding(2), TextAlign = ContentAlignment.MiddleLeft, Tag = new[] { text, tag } };
+                                 Cursor = Cursors.Hand, Margin = new Padding(2), TextAlign = ContentAlignment.MiddleLeft, Tag = new[] { text, tag, nw ? "1" : "" } };
             b.Paint += (s, e) =>
             {
                 var bb = (Button)s; var tt = (string[])bb.Tag;
-                int th = PickWords(null, tt[0], tt[1], bb.Font, bb.Width - 16, Color.Empty);
-                PickWords(e.Graphics, tt[0], tt[1], bb.Font, bb.Width - 16, bb.ForeColor, 8, Math.Max(0, (bb.Height - th) / 2));   // 1.9.71: TextRenderer ignores transforms
+                int th = PickWords(null, tt[0], tt[1], bb.Font, bb.Width - 16, Color.Empty, 0, 0, tt[2] != "");
+                PickWords(e.Graphics, tt[0], tt[1], bb.Font, bb.Width - 16, bb.ForeColor, 8, Math.Max(0, (bb.Height - th) / 2), tt[2] != "");   // 1.9.71: TextRenderer ignores transforms
             };
             b.FlatAppearance.BorderColor = id == boardPickId ? Eye : off > 0 ? SaleLine : HauntBot.Pooled.Contains(id) ? Line : Purple;
             b.FlatAppearance.MouseOverBackColor = off > 0 ? Color.FromArgb(66, 36, 98) : Color.FromArgb(45, 25, 65);
@@ -4892,7 +4907,7 @@ class HauntForm : Form
     }
     // 1.9.69: draws (g != null) or measures a scare button's text word by word, wrapped to width w; the tag
     // ("(X% cheaper!)") follows the points in gold. Returns the height.
-    static int PickWords(Graphics g, string text, string tag, Font f, int w, Color fore, int ox = 0, int oy = 0)
+    static int PickWords(Graphics g, string text, string tag, Font f, int w, Color fore, int ox = 0, int oy = 0, bool isNew = false)
     {
         var flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         var big = new Size(int.MaxValue, int.MaxValue);
@@ -4901,6 +4916,7 @@ class HauntForm : Form
         int y = 0;
         string line = "";   // 1.9.71: each word's x = width of the line so far + a real space (gaps were about two spaces wide)
         var words = new List<KeyValuePair<string, bool>>();
+        if (isNew) words.Add(new KeyValuePair<string, bool>("*NEW*", true));   // drawn bold in NewYellow below
         foreach (var s in text.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) words.Add(new KeyValuePair<string, bool>(s, false));
         if (tag != "") foreach (var s in tag.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) words.Add(new KeyValuePair<string, bool>(s, true));
         using (var bold = new Font(f, FontStyle.Bold))
@@ -4910,7 +4926,7 @@ class HauntForm : Form
                 int ww = TextRenderer.MeasureText(wd.Key, ft, big, flags).Width;
                 int x = line == "" ? 0 : mw(line + " " + wd.Key) - mw(wd.Key);
                 if (line != "" && x + ww > w) { y += lh; line = ""; x = 0; }
-                if (g != null) TextRenderer.DrawText(g, wd.Key, ft, new Point(ox + x, oy + y), wd.Value ? Gold : fore, flags);
+                if (g != null) TextRenderer.DrawText(g, wd.Key, ft, new Point(ox + x, oy + y), wd.Value ? (isNew && wd.Key == "*NEW*" && line == "" && y == 0 ? NewYellow : Gold) : fore, flags);
                 line = line == "" ? wd.Key : line + " " + wd.Key;
             }
         return y + lh;

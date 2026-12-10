@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $lua = Join-Path $root 'mod\Scripts\main.lua'
 $ver = ([regex]::Match((Get-Content $lua -Raw), 'VERSION = "haunt ([0-9.]+)"')).Groups[1].Value
+try { & (Join-Path $PSScriptRoot 'check-new-spooks.ps1') } catch { Write-Warning "NEW tag check failed: $_" }   # warning only (docs/NEW-SPOOKS.md)
 if (-not $ver) { throw 'version not found in main.lua' }
 $dist = Join-Path $root 'dist'
 $stage = Join-Path $dist 'stage'

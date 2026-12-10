@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.84
+- **New spook (5 points): the phone.** The red phone on the signal desk rings for 30-90 s. Click it to answer (or don't). What happens is rolled each time: it can't be answered at all; a shock from the receiver (Pain, never kills); Sikke says a muffled "hello", then maybe one of his spooks; the power goes; the room light goes off; it rings only while you're away and stops when you open the door to it; the base alarm goes off; a creepy email; you pass out asleep; breathing on the line; knocking at a door 10 s later; it won't stop ringing, gets faster, then silence and something behind you; footsteps walk up behind you; ignore it and you get a "missed call" email; very rarely $1-100; even more rarely a random scare of any price (the pricier, the rarer). Sometimes the room lights also flicker with every ring. F7 > Debug > Scare tuning > Phone spook has every chance and length.
+- **Knocking (scare 13) no longer rings the doorbell**, only knocks or bangs on the door.
+- **New spooks are tagged:** a spook that is new in this version shows a yellow *NEW* before its name in Discord (a yellow square, since Discord can't colour text), in the HauntBot window's Pick a scare page and in the Haunt Companion app. New now: Sikke takes a mannequin's place, the phone.
+
 ## 1.9.83
 - **HauntBot: the menu is now /haunt, the top command in Discord's list.** Discord sorts a bot's commands A to Z and
   doesn't let bots choose the order, so the menu got the name that comes first. /discounts is now /haunt-discounts
