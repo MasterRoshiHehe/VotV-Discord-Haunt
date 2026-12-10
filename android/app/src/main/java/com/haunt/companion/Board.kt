@@ -140,7 +140,7 @@ fun PickScreen(vm: AppVm) {
     var q by remember { mutableStateOf(vm.pickQuery) }
     var tier by remember { mutableStateOf(vm.pickTier) }
     Column(Modifier.fillMaxSize()) {
-        PageTop(vm, "Pick a scare")
+        PageTop(vm, "Pick a scare") { vm.pointsText()?.let { Text(it, color = C.Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(end = 8.dp)) } }
         Column(Modifier.padding(horizontal = 12.dp)) {
             HCheck("Show discounts (off = base prices)", vm.showSales, C.Gold) { vm.changeShowSales(it) }
             HField(q, { q = it }, null, "type a word: light, door, steps... (searches all prices)",

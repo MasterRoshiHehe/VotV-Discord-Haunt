@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.91
+- **Your Spook Points at the top.** The HauntBot window shows "Spook Points 4/10" in gold in the title row of the Player board
+  (between "Player board" and "How to") and of the Pick a scare page, so you see it while you browse scares. The phone app shows it
+  in the top bar of the Haunt tab and on its Pick a scare page. It updates live (every second in the window), the same number as
+  "Your Spook Points here" in the info box, which stays. It is empty when no player is picked, for Everyone, and for your own game.
+- **NEW tags:** Sikke in a chair is not new any more (it was new in 1.9.87 to 1.9.89).
+
 ## 1.9.90
 - **Sikke at the camera lens fixed.** He only ever shows on the camera now, never in the room (his light only lights him).
   He used to stay on the camera for up to 11 minutes: Haunt never noticed you were watching that camera, so his scream

@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.89"
+local VERSION = "haunt 1.9.91"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -4070,7 +4070,7 @@ end
 -- key|label|kind|default|min|max|step per row) into %LOCALAPPDATA%\VotV\ at its start; Haunt shows the rows on a
 -- top-page link and writes the values to <id>_settings.txt (key=value), which that mod re-reads by itself. No file,
 -- no page, so players without the mod see nothing.
-FM.EXT = { "jeepfix" }
+FM.EXT = { "jeepfix", "seasonweeks" }
 FM.ext = {}
 function FM.ext_load(id)
     local f = io.open(base .. id .. "_menu.txt", "r")
@@ -4099,12 +4099,25 @@ function FM.ext_read(m)
 end
 function FM.ext_write(m)
     local out = { "# " .. m.title .. " settings (written by Haunt's F7 menu)" }
-    for _, d in ipairs(m.rows) do out[#out + 1] = d.key .. "=" .. fmt(m.vals[d.key]) end
+    for _, d in ipairs(m.rows) do if d.kind ~= "info" then out[#out + 1] = d.key .. "=" .. fmt(m.vals[d.key]) end end
     local f = io.open(base .. m.id .. "_settings.txt", "w")
     if f then f:write(table.concat(out, "\n") .. "\n"); f:close() else log("menu: could not write " .. m.id .. "_settings.txt") end
 end
+-- Read-only rows (kind "info", 2026-12-10 SeasonWeeks current season): text from <id>_status.txt (key=text),
+-- read on every redraw so it is live while the menu is open.
+function FM.ext_info(m, key)
+    local f = io.open(base .. m.id .. "_status.txt", "r")
+    if not f then return "-" end
+    local txt = f:read("*a"); f:close()
+    for line in txt:gmatch("[^\r\n]+") do
+        local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
+        if k == key then return v end
+    end
+    return "-"
+end
 function FM.ext_change(r, dirn)
     local m, d = r.ext, r.extdef
+    if d.kind == "info" then return end
     local v = m.vals[d.key]
     if d.kind == "tog" then v = (v ~= 0) and 0 or 1
     else v = math.max(d.min, math.min(d.max, math.floor((v + dirn * d.step) * 100 + 0.5) / 100)) end
@@ -4221,6 +4234,7 @@ function FM.row_text(m)
         return "Test: " .. name .. (c and ("   - " .. c .. (c == 1 and " pt" or " pts")) or "")
     elseif m.ext then
         local d, v = m.extdef, m.ext.vals[m.extdef.key] or m.extdef.def
+        if d.kind == "info" then return d.label .. ":  " .. FM.ext_info(m.ext, d.key) end
         return d.label .. ":  " .. (d.kind == "tog" and (v ~= 0 and "ON" or "off") or fmt(v))
     elseif m.back then return "<  Back"
     elseif m.go then return m.label .. "  >" end

@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static partial class HauntBot
 {
-    internal const string Version = "1.9.89";
+    internal const string Version = "1.9.91";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -106,7 +106,6 @@ static partial class HauntBot
     // the phone app (PhInfo "new") all read it. Release rule (docs/NEW-SPOOKS.md): scripts/check-new-spooks.ps1 flags
     // entries older than the previous release; remove those, add the spooks this build adds.
     internal static readonly Dictionary<string, string> NewSpooks = new Dictionary<string, string> {
-        { "sk_chair", "1.9.87" },
     };
     internal static bool IsNew(string id) { return id != null && NewSpooks.ContainsKey(id); }
     // Discord can't colour text: a yellow square + *NEW* (asterisks shown as typed in buttons/lists; escaped in messages)
@@ -4604,6 +4603,7 @@ class HauntForm : Form
     int pickTier = int.MinValue;   // int.MinValue = all prices, int.MaxValue = random
     TextBox boardFind;
     Label boardFound, boardWaitText;
+    Label boardPts, pickPts;   // 1.9.91 (user 2026-12-10): Spook Points in the title row, live, same number as the info box
     ComboBox boardDelay, mailFrom;
     static readonly int[] BoardDelays = { 0, 30, 60, 90, 120, 180, 300, 600 };
     class BoardWait { public DateTime Due; public string Who, Line, What; }
@@ -4714,6 +4714,7 @@ class HauntForm : Form
         board = new Panel { Left = 0, Top = 0, Width = ClientSize.Width, Height = ClientSize.Height, BackColor = Bg, Visible = false };
         Controls.Add(board);
         L(board, "Player board", 16, 8, 400, 40, Eye, F(20, FontStyle.Bold));
+        boardPts = L(board, "", 214, 18, 352, 28, Gold, F(13, FontStyle.Bold)); boardPts.TextAlign = ContentAlignment.MiddleCenter; boardPts.BringToFront();
         B(board, "Back", 684, 14, 100, Purple, (s, e) => ShowBoard(false));
         B(board, "How to", 576, 14, 100, Ecto, (s, e) => ShowHelp(true));
         boardMe = new CheckBox { Text = "Show me too", Left = 18, Top = 52, Width = 200, ForeColor = CText, BackColor = Color.Transparent };
@@ -4837,6 +4838,7 @@ class HauntForm : Form
         pick = new Panel { Left = 0, Top = 0, Width = ClientSize.Width, Height = ClientSize.Height, BackColor = Bg, Visible = false };
         Controls.Add(pick);
         L(pick, "Pick a scare", 16, 8, 400, 40, Eye, F(20, FontStyle.Bold));
+        pickPts = L(pick, boardPts != null ? boardPts.Text : "", 196, 18, 200, 28, Gold, F(13, FontStyle.Bold)); pickPts.TextAlign = ContentAlignment.MiddleCenter; pickPts.BringToFront();
         B(pick, "Back", 684, 14, 100, Purple, (s, e) => pick.Visible = false);
         // 1.9.69 (user 2026-12-08): debug switch, off = every scare at its base price (tiers too); autosaves
         pickSales = new CheckBox { Text = "Show discounts (off = base prices)", Left = 400, Top = 20, Width = 270, ForeColor = Gold, BackColor = Color.Transparent, Checked = HauntBot.ShowSales, Font = F(9.5f, FontStyle.Bold) };
@@ -5028,6 +5030,12 @@ class HauntForm : Form
         }
         text = text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
         if (boardInfo.Text != text) SetTextKeepScroll(boardInfo, text);
+        // 1.9.91: the info box's own "Your Spook Points (here:) N/M" shown big in the title rows (board + Pick a scare);
+        // read from the same text so both always agree; empty when the box has none (nobody picked, Everyone, own game)
+        var pm = System.Text.RegularExpressions.Regex.Match(text, @"Your Spook Points(?: here:)? (\d+)/(\d+)");
+        string pts = pm.Success ? "Spook Points " + pm.Groups[1].Value + "/" + pm.Groups[2].Value : "";
+        if (boardPts.Text != pts) boardPts.Text = pts;
+        if (pickPts != null && pickPts.Text != pts) pickPts.Text = pts;
     }
 
     static string RemoteText(HauntBot.Remote r)

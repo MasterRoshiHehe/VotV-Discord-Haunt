@@ -152,6 +152,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val a = relay.ask(g, "status", JSONObject().put("self", if (i?.owner == true) "1" else "0"), gate = s, first = true).firstOrNull()?.data ?: return
         if (selected == s) statusText = (i?.let { inf -> header(inf) } ?: "") + a.optString("text")
     }
+    // 1.9.91 (user 2026-12-10): "Spook Points 4/10" in the title row (Haunt tab, Pick a scare), read from the info box's own
+    // "Your Spook Points (here:) N/M" line so both always agree; null when the box has none (no player, Everyone, own game)
+    fun pointsText(): String? = Regex("""Your Spook Points(?: here:)? (\d+)/(\d+)""").find(statusText)?.let { "Spook Points " + it.groupValues[1] + "/" + it.groupValues[2] }
     private fun header(i: Info) = i.name + "   (mod " + i.modVer.ifEmpty { "?" } + ", HauntBot " + i.ver + ")" +
         (if (!i.running) "\nHauntBot is stopped on this PC: scares are not received." else "") + "\n\n"
     suspend fun refreshPots() {

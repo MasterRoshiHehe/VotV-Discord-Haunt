@@ -49,5 +49,26 @@ wr("jeepfix_settings.txt", "seat_down=44\n")
 FM.toggle()
 check("re-read on open", FM.row_text(FM.pages["x_jeepfix"].rows[4]) == "Driver view: down (cm):  44")
 check("draw text ok", pcall(FM.text))
+
+-- SeasonWeeks 1.0.1: read-only "info" row with live text from seasonweeks_status.txt (user 2026-12-10)
+wr("seasonweeks_menu.txt", table.concat({ "title=Seasons (SeasonWeeks)", "season|Current season|info|0|0|0|0",
+    "enabled|Seasons follow in-game weeks|tog|1|0|1|1", "days_per_season|In-game days per season|num|7|1|60|1" }, "\n") .. "\n")
+wr("seasonweeks_settings.txt", "enabled=1\ndays_per_season=7\n")
+os.remove(W.base .. "seasonweeks_status.txt")
+FM.EXT = { "jeepfix", "seasonweeks" }
+FM.pages = nil; FM.ext = {}
+if FM.open then FM.toggle() end
+FM.toggle()
+local _, sl = find_link("Seasons (SeasonWeeks)")
+check("season link", sl ~= nil)
+FM.go("x_seasonweeks"); local sp = FM.cur()
+check("info no file", FM.row_text(sp.rows[2]) == "Current season:  -", FM.row_text(sp.rows[2]))
+wr("seasonweeks_status.txt", "season=Winter (day 15, winter ends after day 21)\n")
+check("info live", FM.row_text(sp.rows[2]) == "Current season:  Winter (day 15, winter ends after day 21)", FM.row_text(sp.rows[2]))
+sp.sel = 2; FM.press(); FM.right(); FM.left()
+check("info not editable, still on page", FM.cur() == sp and not (rd("seasonweeks_settings.txt") or ""):find("\nseason=", 1, true))
+sp.sel = 4; FM.right()
+check("other row still saves", (rd("seasonweeks_settings.txt") or ""):find("days_per_season=8", 1, true) ~= nil and not (rd("seasonweeks_settings.txt") or ""):find("\nseason=", 1, true))
+check("draw text ok 2", pcall(FM.text))
 P(string.format("t_ext: %d passed, %d failed", passes, fails))
 if fails > 0 then os.exit(1) end

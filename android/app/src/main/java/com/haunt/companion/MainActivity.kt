@@ -119,6 +119,7 @@ fun TopBar(vm: AppVm) {
             Spacer(Modifier.width(8.dp))
             FlickerTitle("Haunt", 28)
             Spacer(Modifier.weight(1f))
+            if (vm.activeTab == 0) vm.pointsText()?.let { Text(it, color = C.Gold, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1); Spacer(Modifier.weight(1f)) }
             Text(if (connected) "Connected" else state, color = if (connected) C.Ecto else C.Dim, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 190.dp))
         }
