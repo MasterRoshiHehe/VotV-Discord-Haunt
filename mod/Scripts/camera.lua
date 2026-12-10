@@ -37,6 +37,8 @@ M.DEFS = {
     { key = "cam_lens_s", label = "Sikke at the lens: face shows for (s) before the feed dies", kind = "num", def = 2.5, min = 0.5, max = 10, step = 0.5 },
     { key = "cam_cut_s", label = "Sikke at the lens: feed dead for (s)", kind = "num", def = 4, min = 1, max = 20, step = 1 },
     { key = "cam_lens_light", label = "Sikke at the lens: light on his face (0 = none)", kind = "num", def = 500, min = 0, max = 5000, step = 100 },
+    { key = "cam_lens_away_s", label = "Sikke at the lens: gone when they look away from that camera for (s)", kind = "num", def = 1.5, min = 0.5, max = 10, step = 0.5 },
+    { key = "cam_lens_max_s", label = "Sikke at the lens: gone after at most (s), whatever happens", kind = "num", def = 20, min = 5, max = 60, step = 5 },
     { key = "cam_vol", label = "Camera spooks: sound from the screen volume", kind = "num", def = 1, min = 0, max = 3, step = 0.1 },
 }
 M.ORDER = { "cam_watcher", "cam_lens" }
@@ -55,6 +57,15 @@ local FIGURE = "/Game/objects/npc/npc_insanity_genericFigure.npc_insanity_generi
 local STATIC = "/Game/audio/newsounds/effects/sparksZaps/spark_pofinStatic_Cue.spark_pofinStatic_Cue"
 
 local function valid(x) return H.valid(x) end
+-- 1.9.90: same UObject? UE4SS hands out a new Lua object on every property read, so "f.cam == cam" was never true in
+-- game: the lens tick never saw the player watching, never screamed/cut the feed, and only ended after the armed time
+-- (cam_wait_min + 1 min, 11 min). Compare addresses like the rest of Haunt (fnaf.lua, main.lua).
+local function same(a, b)
+    if a == nil or b == nil then return false end
+    if a == b then return true end
+    local ok, r = pcall(function() return a:GetAddress() == b:GetAddress() end)
+    return ok and r or false
+end
 local function cname(a) local n = "?"; pcall(function() n = a:GetClass():GetFName():ToString() end); return n end
 local function rnd(a, b) return a + math.random() * (b - a) end
 local function v3(v) return { X = v.X, Y = v.Y, Z = v.Z } end
@@ -208,6 +219,7 @@ local function arm(id, args, fixed, start)
     local wait = (args and args.test) and 180 or S.cam_wait_min * 60
     local real
     if args and args.real ~= nil then real = args.real else real = math.random(100) <= S.cam_real_pct end
+    if id == "cam_lens" then real = false end   -- user 2026-12-10: Sikke at the lens shows ONLY on the camera, never in the room
     M.gen = M.gen + 1
     R = { id = id, gen = M.gen, real = real, state = "armed", t0 = os.clock(), till = os.clock() + wait }
     local gen = M.gen
@@ -279,7 +291,7 @@ watcher_start = function(fd, gen)
         local function poll2()
             if not R or R.gen ~= gen or R.state ~= "armed" then return end
             local f = feed()
-            if f and f.cam ~= bad then R.state = "running"; R.cam = f.cam; local ok, e = pcall(watcher_start, f, gen); if not ok then finish("start error: " .. tostring(e)) end; return end
+            if f and not same(f.cam, bad) then R.state = "running"; R.cam = f.cam; local ok, e = pcall(watcher_start, f, gen); if not ok then finish("start error: " .. tostring(e)) end; return end
             if os.clock() >= R.till then finish("armed time over, no camera with a usable view"); return end
             H.after(0.5, poll2)
         end
@@ -305,7 +317,7 @@ watcher_start = function(fd, gen)
         local eye = H.camera()
         if eye and H.dist(eye, feet) < S.cam_near_m * 100 then finish(string.format("the player came within %.0f m", S.cam_near_m)); return end
         local f = feed()
-        if f and f.cam == cam then
+        if f and same(f.cam, cam) then
             shown = shown + 0.25; away = 0
             if shown >= S.cam_fig_s then finish(string.format("on the feed for %.0f s", shown)); return end
         else
@@ -347,19 +359,28 @@ local function lens_start(fd, gen)
         if not R.real then n = hide_from_player(b.a); R.hidden = true end
         if S.cam_lens_light > 0 then
             R.lt = light_at({ X = face.X - L.f.X * 25, Y = face.Y - L.f.Y * 25, Z = face.Z - L.f.Z * 25 + 10 }, S.cam_lens_light, 180)
+            -- 1.9.90: the light lit the wall by the camera in the room too (a glow with nobody there). Lighting channel 1
+            -- only: it lights Sikke's body (channels 0 + 1) and nothing else.
+            local lc_ok = pcall(function() R.lt.PointLightComponent:SetLightingChannels(false, true, false) end)
+            local bc_ok = pcall(function() b.comp:SetLightingChannels(true, true, false) end)
+            if not (lc_ok and bc_ok) then log(string.format("cam_lens: lighting channels light %s body %s", tostring(lc_ok), tostring(bc_ok))) end
         end
         HAUNT_SIKKE.body_play(b, "idle", true)
         cam_set(cam, true, "lens flicker")
         log(string.format("cam_lens: face %.0f cm in front of %s, %s, %s (%d meshes hidden)", S.cam_lens_cm, cam_name(cam), high and "hanging from above" or "standing",
             R.real and "REALLY there" or "camera only", n))
         local said = false
-        local t = 0
+        local t, away, born = 0, 0, os.clock()
         local function tick()
             if not R or R.gen ~= gen then return end
+            -- 1.9.90 sane ends: hard cap, the player walks up to the camera, or they stop watching that camera
+            if os.clock() - born > S.cam_lens_max_s then finish(string.format("on the camera %.0f s, time is up", S.cam_lens_max_s)); return end
+            local eye = H.camera()
+            if eye and H.dist(eye, L.at) < S.cam_near_m * 100 then finish(string.format("the player came within %.0f m of the camera", S.cam_near_m)); return end
             local f = feed()
-            local watching = f and f.cam == cam
+            local watching = f and same(f.cam, cam)
             if watching then
-                t = t + 0.2
+                t = t + 0.2; away = 0
                 if not said and t >= 0.6 then said = true; pcall(HAUNT_SIKKE.say, "look_at_you", (f.screen and valid(f.screen)) and H.loc(f.screen) or H.camera(), 0.7 * S.cam_vol, false) end
                 if t >= S.cam_lens_s then
                     HAUNT_SIKKE.body_play(b, "scream", false)
@@ -373,9 +394,12 @@ local function lens_start(fd, gen)
                     end)
                     return
                 end
-            elseif t > 0 or os.clock() - R.t0 > S.cam_wait_min * 60 + 60 then
-                finish("they left the feed before the end")
-                return
+            else
+                away = away + 0.2
+                if away >= S.cam_lens_away_s then
+                    finish(string.format("they were off that camera %.1f s (%.1f s watched, now: %s)", away, t, feed_text(f)))
+                    return
+                end
             end
             H.after(0.2, tick)
         end

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.90
+- **Sikke at the camera lens fixed.** He only ever shows on the camera now, never in the room (his light only lights him).
+  He used to stay on the camera for up to 11 minutes: Haunt never noticed you were watching that camera, so his scream
+  and the dead feed never came. Now: watch him 2.5 s and he screams and the feed dies; look away from that camera for
+  1.5 s, or walk up to the camera, and he is gone; 20 s at most. F7 > Debug > Scare tuning > Other has both times.
+- **Figure on the camera feed** (same cause): it now goes when you leave that camera, as it was meant to.
+
 ## 1.9.89
 - **PANIC no longer turns Haunt off.** It stops every running scare and sound at once, drops scares that were waiting
   (asleep/paused) and puts lights and power back. Haunt and random scares stay on, so you don't have to switch them back on in F7.

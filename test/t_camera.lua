@@ -73,6 +73,26 @@ ok,msg = E.cam_lens.run({test=true, real=false}, true); check(ok, msg)
 watching = true; run(1.5); check(cam1.active==true, "camera back on after flicker")
 run(3); check(cam1.active==false, "feed cut")
 run(5); check(cam1.active==true, "camera back on after cut")
+-- 3b (1.9.90) UE4SS gives a NEW Lua object per property read: "==" never matched -> no cut, he stayed 11 min
+cam1.GetAddress = function() return 0x1234 end
+local real_ui_cam = ui.cam; ui.cam = nil
+setmetatable(ui, {__index=function(_,k) if k=="cam" then return setmetatable({GetAddress=function() return 0x1234 end}, {__index=cam1, __newindex=cam1}) end end})
+spawned = {}; logs = {}
+ok,msg = E.cam_lens.run({test=true, real=true}, true); check(ok, msg)
+watching = true; run(1.5)
+local camonly = false; for _,l in ipairs(logs) do if l:find("cam_lens: face") and l:find("camera only") then camonly = true end end
+check(camonly, "lens is camera-only even when the roll says real")
+run(3); check(cam1.active==false, "feed cut with fresh wrapper objects (address compare)")
+run(5); check(M.busy()==false and cam1.active==true, "over + camera back on")
+-- 3c looked away right after he appeared: gone within cam_lens_away_s, not 11 min
+spawned = {}; logs = {}
+ok,msg = E.cam_lens.run({test=true}, true); watching = true; run(0.7); watching = false; run(2.2)
+local gone = false; for _,l in ipairs(logs) do if l:find("body_kill") then gone = true end end; check(gone and M.busy()==false, "gone 1.5 s after they left that camera")
+-- 3d never-ending watch is capped
+S.cam_lens_s = 99; spawned = {}
+ok,msg = E.cam_lens.run({test=true}, true); watching = true; run(21.5); check(M.busy()==false, "hard cap cam_lens_max_s 20 s")
+S.cam_lens_s = 2.5; watching = false
+setmetatable(ui, nil); ui.cam = real_ui_cam
 -- 4 stop mid-cut restores the camera
 ok,msg = E.cam_lens.run({test=true}, true); run(3.2); M.stop("PANIC"); check(cam1.active==true, "PANIC restores the camera")
 -- 5 never watched -> blink
