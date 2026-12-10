@@ -23,3 +23,7 @@ build shows a yellow **\*NEW\*** before its name.
      `-Keep N` widens that to N earlier releases if the user asks for longer.
    - **UNKNOWN** (id not in `Scares`) and **FUTURE** (version newer than this build): fix the entry.
 3. Mention added/removed tags in the CHANGELOG line of the release.
+
+## Exceptions
+
+- 1.9.84 (user 2026-12-10): sk_mann (1.9.82) kept NEW once, so the check flags it STALE in 1.9.84 on purpose. Remove it at the next release.
