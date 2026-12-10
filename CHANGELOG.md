@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.88
+- **Discord: browse scares by price again.** The /haunt Pick a scare card (and /haunt-search, /haunt-discounts) has a "Browse by price" list,
+  the same choices as the HauntBot window's Pick a scare price buttons: All prices, Teases / other, 0 points, 1 point, 2 points ... (with how many
+  scares each), Random scare. Pick a price and the card shows only the scares of that price, with their discounts and cooldowns as before.
+
 ## 1.9.87
 - **New spook (4 points): Sikke sits in a chair.** He sits in a chair, couch or bench you aren't looking at: in your room if there is one,
   else the next room, and so on. He sits in one of 3 poses (random) and stays until you look at him. Then he is gone in the shadow smoke

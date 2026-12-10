@@ -25,7 +25,9 @@ class T {
     Check("offline note", c.Contains("not running"));
     Check("door found", c.Contains("**") && c.ToLower().Contains("door"));
     var comps = (object[])card["components"];
-    Check("3 rows", comps.Length == 3);
+    Check("4 rows", comps.Length == 4);
+    var prc = (Dictionary<string, object>)((object[])((Dictionary<string, object>)comps[1])["components"])[0];
+    Check("price list 2nd row", (string)prc["custom_id"] == "pot:hm:prc:" && (string)prc["placeholder"] == "Browse by price");
     var sel = (Dictionary<string, object>)((object[])((Dictionary<string, object>)comps[0])["components"])[0];
     Check("pick list cid", (string)sel["custom_id"] == "fxs:");
     var opts = (object[])sel["options"];
@@ -64,6 +66,27 @@ class T {
     var modal = (Dictionary<string, object>)Call("SearchModal", new object[] { "Bob" });
     Check("modal cid", (string)modal["custom_id"] == "hsm:Bob");
     Check("json ok", js.Serialize(modal).Length > 0 && js.Serialize(dc).Length > 0);
+    // 1.9.88 price list: All prices first, then cheapest up, Random scare last; picking a price shows only that price
+    card = (Dictionary<string, object>)Call("SearchCardAt", new object[] { null, null, 0, false, null, null, 3 });
+    c = (string)card["content"];
+    var crow = (object[])card["components"];
+    var po = ((object[])((Dictionary<string, object>)((object[])((Dictionary<string, object>)crow[1])["components"])[0])["options"]).Cast<Dictionary<string, object>>().ToList();
+    Check("tier first All", ((string)po[0]["label"]).StartsWith("All prices  (") && (string)po[0]["value"] == "all");
+    Check("tier last Random", (string)po.Last()["label"] == "Random scare" && (string)po.Last()["value"] == "random");
+    var nums = po.Skip(1).Take(po.Count - 2).Select(o => int.Parse((string)o["value"])).ToList();
+    Check("tiers ascending", nums.SequenceEqual(nums.OrderBy(x => x)) && nums.Count >= 5);
+    Check("tier 3 selected", po.Any(o => (string)o["value"] == "3" && (bool)o["default"]) && po.Count(o => (bool)o["default"]) == 1);
+    Check("tier counts sum", int.Parse(((string)po[0]["label"]).Split('(')[1].TrimEnd(')')) == po.Skip(1).Take(po.Count - 2).Sum(o => int.Parse(((string)o["label"]).Split('(')[1].TrimEnd(')'))));
+    Check("tier 3 header", c.Contains("for 3 points"));
+    Check("tier 3 has mannequin", c.Contains("3 pts (was 7, 57% cheaper!)"));
+    Check("tier 3 no 1pt", !c.Contains(": 1 pt\n") && !c.Contains(": 2 pts"));
+    var tp = (object[])((Dictionary<string, object>)((object[])((Dictionary<string, object>)crow[0])["components"])[0])["options"];
+    Check("tier 3 picks all 3 pts", tp.Length > 0 && tp.All(o => ((string)((Dictionary<string, object>)o)["description"]).StartsWith("3 pts")));
+    card = (Dictionary<string, object>)Call("SearchCardAt", new object[] { null, null, 0, false, null, null, int.MaxValue });
+    tp = (object[])((Dictionary<string, object>)((object[])((Dictionary<string, object>)((object[])card["components"])[0])["components"])[0])["options"];
+    Check("random tier", tp.Length == 1 && (string)((Dictionary<string, object>)tp[0])["value"] == "random");
+    Check("tier names", (string)Call("PriceTierName", new object[] { 1 }) == "1 point" && (string)Call("PriceTierName", new object[] { -1 }) == "Teases / other");
+    Check("json tier", js.Serialize(card).Length > 0);
     File.Delete(st);
     Console.WriteLine("RESULT: " + passes + " passed, " + fails + " failed");
   }

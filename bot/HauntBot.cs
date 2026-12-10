@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static partial class HauntBot
 {
-    internal const string Version = "1.9.87";
+    internal const string Version = "1.9.88";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -2077,12 +2077,39 @@ static partial class HauntBot
     static string Cut(string s, int n) { return s == null ? "" : s.Length <= n ? s : s.Substring(0, n - 3) + "..."; }
     static Dictionary<string, object> Row(params object[] c) { return new Dictionary<string, object> { { "type", 1 }, { "components", c } }; }
     // pick list (sends the scare: fxs:<player>), theme list, buttons. tg = player name or "".
-    static List<object> SearchComps(List<Hit> pick, string tg, bool discounts)
+    // 1.9.88 (user 2026-12-10: "no way to sort the spooks by price as before"): a price list like the desktop Pick a scare
+    // panel's price buttons (and /spook1../spook10): All prices (n), 1 point (n), 2 points (n) ..., Teases / other (n),
+    // Random scare. Same names and order as the window (TierName). Tier key = the scare's price now (-1 = price unknown).
+    internal const int TierAll = int.MinValue, TierRandom = int.MaxValue;
+    internal static string PriceTierName(int k) { return k == TierAll ? "All prices" : k == TierRandom ? "Random scare" : k < 0 ? "Teases / other" : k + (k == 1 ? " point" : " points"); }
+    internal static List<KeyValuePair<int, int>> PriceTiers(List<Hit> all)
+    {
+        return all.Where(h => h.Id != "random").GroupBy(h => h.Cost < 0 ? -1 : h.Cost).OrderBy(g => g.Key)
+            .Select(g => new KeyValuePair<int, int>(g.Key, g.Count())).ToList();
+    }
+    static object PriceSelect(List<Hit> all, string tg, int tier)
+    {
+        var t = PriceTiers(all);
+        var keys = new List<KeyValuePair<int, int>> { new KeyValuePair<int, int>(TierAll, t.Sum(x => x.Value)) };
+        keys.AddRange(t);
+        keys.Add(new KeyValuePair<int, int>(TierRandom, 1));
+        var opts = keys.Take(25).Select(k => (object)new Dictionary<string, object> { { "label", PriceTierName(k.Key) + (k.Key == TierRandom ? "" : "  (" + k.Value + ")") },
+            { "value", k.Key == TierAll ? "all" : k.Key == TierRandom ? "random" : k.Key.ToString() }, { "default", tier != TierAll && k.Key == tier } }).ToArray();
+        return Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Hm("prc", tg) }, { "placeholder", "Browse by price" }, { "options", opts } });
+    }
+    static List<Hit> AllHits()
+    {
+        long age;
+        var m = ReadStatus(out age);
+        return SearchHits(null, null, 0, false, Prices(), BoardBasePrices(null), age <= PriceFreshSeconds ? m : null, age);
+    }
+    static List<object> SearchComps(List<Hit> pick, string tg, bool discounts, int tier = TierAll)
     {
         var comps = new List<object>();
         if (pick.Count > 0)
             comps.Add(Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Cut("fxs:" + tg, 100) }, { "placeholder", "Pick a scare to send it now" },
                 { "options", pick.Take(25).Select(h => (object)new Dictionary<string, object> { { "label", Cut(DName(h.Id, h.Name), 100) }, { "value", h.Id }, { "description", Cut(HitPrice(h), 100) } }).ToArray() } }));
+        comps.Add(PriceSelect(AllHits(), tg, tier));   // 1.9.88 price list, above the themes
         var themes = new List<object> { new Dictionary<string, object> { { "label", "All scares" }, { "value", "all" } } };
         themes.AddRange(SearchThemes.Select(t => (object)new Dictionary<string, object> { { "label", t[1] }, { "value", t[0] } }));
         themes.Add(new Dictionary<string, object> { { "label", "Discounted now" }, { "value", "sale" } });
@@ -2092,11 +2119,19 @@ static partial class HauntBot
     }
     internal static Dictionary<string, object> SearchCard(string q, string theme, int maxPrice, bool saleOnly, string target, string uid = null)
     {
+        return SearchCardAt(q, theme, maxPrice, saleOnly, target, uid, TierAll);
+    }
+    // 1.9.88 tier: TierAll, TierRandom, -1 (teases / other) or a price; the scares of that price only (sorted by name)
+    internal static Dictionary<string, object> SearchCardAt(string q, string theme, int maxPrice, bool saleOnly, string target, string uid, int tier)
+    {
         long age;
         var m = ReadStatus(out age);
         bool live = age <= PriceFreshSeconds;
         var hits = SearchHits(q, theme, maxPrice, saleOnly, Prices(), BoardBasePrices(null), live ? m : null, age);
+        if (tier == TierRandom) hits = hits.Where(h => h.Id == "random").ToList();
+        else if (tier != TierAll) hits = hits.Where(h => h.Id != "random" && (h.Cost < 0 ? -1 : h.Cost) == tier).ToList();
         var what = new List<string>();
+        if (tier != TierAll) what.Add(PriceTierName(tier).ToLowerInvariant());
         if (!string.IsNullOrWhiteSpace(q)) what.Add("\"" + q.Trim() + "\"");
         var th = SearchThemes.FirstOrDefault(x => x[0] == theme);
         if (th != null) what.Add(th[1].ToLowerInvariant());
@@ -2116,7 +2151,7 @@ static partial class HauntBot
         if (shown < hits.Count) sb.Append("\n...and " + (hits.Count - shown) + " more. Add a word, a theme or a max price.");
         string so = MenuSendText(uid);   // 1.9.81 send options from /haunt-menu
         if (shown > 0) sb.Append(so != "" ? "\nPick one below to send it. " + so : "\nPick one below to send it now. Delay or skip: Send options in /haunt.");
-        return new Dictionary<string, object> { { "content", sb.ToString() }, { "components", SearchComps(hits.Take(shown).ToList(), target ?? "", false).ToArray() } };
+        return new Dictionary<string, object> { { "content", sb.ToString() }, { "components", SearchComps(hits.Take(shown).ToList(), target ?? "", false, tier).ToArray() } };
     }
     internal static Dictionary<string, object> DiscountCard(string target, string uid)
     {
@@ -2408,6 +2443,12 @@ static partial class HauntBot
             case "open": TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", WithFlags(MenuHome(tgt, uid, admin), 64) } })); return true;
             case "home": case "who": show(MenuHome(tgt, uid, admin)); return true;
             case "pick": { var c = SearchCard(null, null, 0, false, tgt, uid); c["embeds"] = new object[0]; show(c); return true; }
+            case "prc":   // 1.9.88 price list of the search card
+            {
+                int k = TierAll;
+                if (val == "random") k = TierRandom; else if (val != null && val != "all" && !int.TryParse(val, out k)) k = TierAll;
+                var c = SearchCardAt(null, null, 0, false, tgt, uid, k); c["embeds"] = new object[0]; show(c); return true;
+            }
             case "disc": { var c = DiscountCard(tgt, uid); c["embeds"] = new object[0]; show(c); return true; }
             case "stat": show(MenuStatus(tgt, uid)); return true;
             case "cncl":

@@ -47,7 +47,7 @@ class T {
     Directory.CreateDirectory(dir);
     string st = Path.Combine(dir, "haunt_status.txt");
     long now = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
-    Check("version", (string)hb.GetField("Version", F).GetValue(null) == "1.9.83");
+    Check("version", (string)hb.GetField("Version", F).GetValue(null) == "1.9.88");
     // offline
     File.Delete(st);
     var h = Cd("MenuHome", new object[] { null, "42", false, null });

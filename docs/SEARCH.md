@@ -42,3 +42,9 @@ gbk/gub this server), who (player list, picked player's HauntBot answers), post 
 the menu for whoever presses), panic -> panicgo (confirm). Role/block/admin checks = the slash commands'. Send options
 live in memory per friend (until HauntBot restarts) and apply to fxs: picks (menu and /haunt-search).
 Tests: test/t_menu.cs (34 checks: Discord limits per card, ids, points, discounts, mission, send options, pot lists).
+
+## 1.9.88 Browse by price (2026-12-10)
+User: Discord card had no way to sort/browse scares by price like /spook1../spook10 and the window's Pick a scare price buttons.
+Added a "Browse by price" list (row 2, above themes; id pot:hm:prc:<player>, value all / random / price) with the window's tier names
+and order (All prices (n), Teases / other (n), 0 points ... 12 points, Random scare). SearchCardAt(..., tier) filters to that price.
+Pool-only scares stay out of the Discord lists as before (they need /haunt-pot). Tests: t_search 40, t_menu 34, t_bot 21, t_new 10, t_alerts 18.
