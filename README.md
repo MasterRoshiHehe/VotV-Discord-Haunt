@@ -44,8 +44,8 @@ times. Every scare is time-limited, never hurts you, never touches story events 
 - **Phone app (Haunt Companion, optional, off by default).** Friends can scare you from an Android phone only if
   you tick *Phone app* in HauntBot's window (button *Phone app*). Then HauntBot keeps one outgoing connection to the
   Haunt relay (`haunt-relay.votvhaunt.workers.dev`, a small open-source program in `relay/` on Cloudflare) and
-  answers phone commands exactly like Discord's slash commands: same role check, blocks, prices, cooldowns and
-  PANIC. Your bot token never leaves your PC. The relay key in `%LOCALAPPDATA%\VotV\haunt_phone.txt` only lets
+  answers phone commands exactly like Discord's slash commands: same role check, blocks, prices and cooldowns
+  (no PANIC: only the player can press it). Your bot token never leaves your PC. The relay key in `%LOCALAPPDATA%\VotV\haunt_phone.txt` only lets
   HauntBot join that relay. Phones log in with Discord (only your name and server list, scopes `identify guilds`);
   the relay keeps no Discord token. Controlling *your own* HauntBot from the phone (the *Your PC* page) needs a
   6-digit code shown in your HauntBot window. The app (`android/`) is built by GitHub from this repository and
@@ -91,7 +91,7 @@ Both menus edit the same file. The main switches:
 | Spook Points wallet / seconds per point / max per minute | 10 / 600 / 6 | Stops friends from spamming you. Big scares cost more. Every friend has one wallet for every player they haunt, kept across restarts (1.9.36). |
 | Scare 1..27 | on | Turn single scare types off. |
 | Discord soundboard / voice clips | on | Friends' soundboard sounds and voice clips play from a random spot around you. |
-| PANIC | | Stops everything at once, puts lights and power back, turns Haunt off. |
+| PANIC | | Stops every running and waiting scare at once and puts lights and power back. Haunt stays on. Only the player can press it (not from Discord). |
 
 Test buttons fire 3 seconds after you press them (time to close the menu) and skip the budget and cooldowns.
 

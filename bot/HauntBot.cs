@@ -1,6 +1,6 @@
 // HauntBot: the optional Discord companion of the Haunt mod for Voices of the Void.
 //
-// What it does: logs in to Discord as YOUR bot, adds the /spook1../spook10, /voice, /haunt-cancel, /haunt-panel, /haunt-status and /haunt-panic
+// What it does: logs in to Discord as YOUR bot, adds the /spook1../spook10, /voice, /haunt-cancel, /haunt-panel and /haunt-status
 // commands to your server, and when a friend with the Haunter role uses them, it appends one line such as
 // "fx flicker from=discord:Bob id=12" to %LOCALAPPDATA%\VotV\haunt_inbox.txt. The Haunt game mod reads that file;
 // the game mod itself has no network code. Replies come from %LOCALAPPDATA%\VotV\haunt_status.txt.
@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static partial class HauntBot
 {
-    internal const string Version = "1.9.88";
+    internal const string Version = "1.9.89";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -495,8 +495,8 @@ static partial class HauntBot
 
     // ---------------------------------------------------------------- 1.9.68 servers: mode and home, per PC
     // haunt_servers.txt: <server id>=<mode>|<home 1/0>|<name>. mode: friends (Haunter role; default), open (anyone in the
-    // server), off (nobody). Home servers: their admins have admin powers (scare without the role or cooldown, panel, PANIC,
-    // /haunt-block). Servers known at the first start of 1.9.68 are home; servers the bot joins later are not.
+    // server), off (nobody). Home servers: their admins have admin powers (scare without the role or cooldown, panel,
+    // /haunt-block). 1.9.89: no PANIC from Discord (user 2026-12-10), only the player presses it. Servers known at the first start of 1.9.68 are home; servers the bot joins later are not.
     static readonly string ServersFile = Path.Combine(Dir, "haunt_servers.txt");
     static bool serversFresh = !File.Exists(Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VotV"), "haunt_servers.txt"));
     static string[] ServerRow(string gid)
@@ -546,7 +546,7 @@ static partial class HauntBot
     {
         var r = ServerRow(gid) ?? new[] { "friends", "0", GName(gid) };
         KvFile(ServersFile, gid, r[0] + "|" + (home ? "1" : "0") + "|" + r[2]);
-        Log("Server '" + GName(gid) + "' " + (home ? "is a home server now: its admins can scare without the role, post the panel, PANIC and block." : "is no longer a home server: its admins are normal haunters there."));
+        Log("Server '" + GName(gid) + "' " + (home ? "is a home server now: its admins can scare without the role, post the panel and block." : "is no longer a home server: its admins are normal haunters there."));
     }
     internal static List<string[]> ServerList()   // { id, name, mode, home, role found }
     {
@@ -701,7 +701,7 @@ static partial class HauntBot
         return id == null ? null : "https://discord.com/oauth2/authorize?client_id=" + id + "&scope=bot%20applications.commands&permissions=0";
     }
 
-    public static void Panic() { WriteInbox("panic from=hauntbot"); ClearQueue("PANIC"); Log("PANIC sent: everything stopped and the Haunt mod turned off."); }
+    public static void Panic() { WriteInbox("panic from=hauntbot"); ClearQueue("PANIC"); Log("PANIC sent: every running and waiting scare stopped. The Haunt mod stays on."); }
 
     public static Dictionary<string, string> GameStatus(out long age) { return ReadStatus(out age); }
 
@@ -1307,12 +1307,10 @@ static partial class HauntBot
         long age;
         ReadStatus(out age);
         if (age > 15) return "The game is not running (or the Haunt mod is not loaded) right now.";
-        if (line == "panic")
+        if (line == "panic")   // 1.9.89 (user 2026-12-10): only the player presses PANIC, never another player's board
         {
-            WriteInbox("panic from=board:" + Safe(from));
-            ClearQueue("PANIC");
-            Log(from + " pressed PANIC on the player board.");
-            return "PANIC: everything stopped and the Haunt mod is off.";
+            Log(from + " tried PANIC from the player board: refused, only the player can press PANIC.");
+            return "PANIC is not available to friends. Only the player can press it.";
         }
         if (!Known(line.Split(' ')[0])) return "Not a scare I know.";
         int rid = Interlocked.Increment(ref requestId);
@@ -2326,7 +2324,7 @@ static partial class HauntBot
             rows.Add(Row(new Dictionary<string, object> { { "type", 3 }, { "custom_id", Hm("who", "") }, { "placeholder", "Haunting: " + (target ?? "pick a player") },
                 { "options", pl.Select(n => (object)new Dictionary<string, object> { { "label", Cut(n, 100) }, { "value", Cut(n, 100) }, { "default", target != null && n.Equals(target, StringComparison.OrdinalIgnoreCase) } }).ToArray() } }));
         }
-        if (admin) rows.Add(Row(Btn(2, "\U0001F4CC Post menu button here", Hm("post", tg)), Btn(4, "PANIC", Hm("panic", tg))));
+        if (admin) rows.Add(Row(Btn(2, "\U0001F4CC Post menu button here", Hm("post", tg))));   // 1.9.89 PANIC button removed
         return Card(sb.ToString(), rows.ToArray());
     }
 
@@ -2412,15 +2410,9 @@ static partial class HauntBot
             { "components", new object[] { field("subject", "Subject", "Subject line", 1, 80, true), field("text", "Text", "The email", 2, 1500, true), field("from", "From (empty = the player's menu setting)", "Who it looks like it's from", 1, 60, false) } } };
     }
 
-    static void DoPanic(string id, string tok, string uname, string gid, Dictionary<string, object> card = null)
-    {
-        WriteInbox("panic from=discord:" + Safe(uname) + Srv(gid));
-        ClearQueue("PANIC");
-        const string t = "PANIC sent: everything stopped and the Haunt mod is off. The player turns it back on in their Haunt menu.";
-        if (card != null) { card["content"] = Tag(t); TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 7 }, { "data", card } })); }
-        else Reply(id, tok, t, true);
-        Log(WhoAt(uname, gid) + " pressed PANIC.");
-    }
+    // 1.9.89 (user 2026-12-10, after a server admin's PANIC turned Haunt off): no PANIC from Discord. Old buttons and a
+    // left-over /haunt-panic only get this answer; nothing is sent to the game.
+    const string NoDiscordPanic = "PANIC is not in Discord any more: only the player can press it (Haunt menu F7 or the HauntBot app).";
 
     // the menu's buttons, lists and pop-up boxes. true = handled (or another player's). false with scare set = send it
     // through the normal path (email pop-up, send options on a pick).
@@ -2533,14 +2525,8 @@ static partial class HauntBot
                 LogSpoiler(uname + " posted the menu button.");
                 return true;
             case "panic":
-                if (!admin) { Fail(id, tok, "Only admins of the player's home server can use panic.", tgt); return true; }
-                show(Card("**PANIC** stops every scare and sound at once and turns the Haunt mod off" + (tgt != null ? " for " + tgt : "") + ". Sure?",
-                    HomeRow(tg, Btn(4, "Yes, PANIC", Hm("panicgo", tg)))));
-                return true;
-            case "panicgo":
-                if (!admin) { Fail(id, tok, "Only admins of the player's home server can use panic.", tgt); return true; }
-                if (BlockedFail(id, tok, uid, gid, tgt)) return true;
-                DoPanic(id, tok, uname, gid, Card("", HomeRow(tg)));
+            case "panicgo":   // 1.9.89 buttons on old menu cards
+                Fail(id, tok, NoDiscordPanic, tgt);
                 return true;
         }
         return true;
@@ -2626,11 +2612,10 @@ static partial class HauntBot
             new Dictionary<string, object> { { "name", "haunt-iam" }, { "description", "Tell HauntBot which player you are, so pots about your own game stay hidden from you" }, { "type", 1 },
                 { "options", Options(multi ? PlayerOption(true) : null) } },
             new Dictionary<string, object> { { "name", "haunt-ritual" }, { "description", "Start a ritual: friends press Join within 30 s to unlock one big scare (needs the " + roleName + " role)" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(true) : null) } },
-            new Dictionary<string, object> { { "name", "haunt-help" }, { "description", "How haunting works: Spook Points, scares, pots, votes, rituals, PANIC" }, { "type", 1 },
+            new Dictionary<string, object> { { "name", "haunt-help" }, { "description", "How haunting works: Spook Points, scares, pots, votes, rituals" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "page" }, { "description", "Which page (empty = Start here)" }, { "type", 3 }, { "required", false }, { "choices", HauntHelp.Choices() } }) } },
             new Dictionary<string, object> { { "name", "haunt" }, { "description", "Open the Haunt menu: pick scares, discounts, points, teamwork, how-to, all with buttons" }, { "type", 1 }, { "options", Options(multi ? PlayerOption(false) : null) } },   // 1.9.81
             new Dictionary<string, object> { { "name", "haunt-panel" }, { "description", "Post a button panel for scares in this channel (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(true) : null) } },
-            new Dictionary<string, object> { { "name", "haunt-panic" }, { "description", "Stop everything and turn the Haunt mod off (admins)" }, { "type", 1 }, { "default_member_permissions", "8" }, { "options", Options(multi ? PlayerOption(false) : null) } },
             new Dictionary<string, object> { { "name", "haunt-block" }, { "description", "Player or home-server admin: stop someone (or this whole server) from scaring the player" }, { "type", 1 },
                 { "options", Options(new Dictionary<string, object> { { "name", "user" }, { "description", "Who may no longer scare you" }, { "type", 6 }, { "required", false } },
                     new Dictionary<string, object> { { "name", "server" }, { "description", "True = block everyone in this server" }, { "type", 5 }, { "required", false } }) } },
@@ -2639,7 +2624,7 @@ static partial class HauntBot
                     new Dictionary<string, object> { { "name", "server" }, { "description", "True = unblock this server" }, { "type", 5 }, { "required", false } }) } },
         }).ToArray();
         Http("PUT", Api + "/applications/" + appId + "/guilds/" + gid + "/commands", Json.Serialize(cmds), true);
-        Log("Server '" + gname + "': commands /spook (search) /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /spook-tease /spook-payoff /spook-bundle /voice /haunt-email /haunt-cancel /haunt-status /haunt /haunt-search /haunt-discounts /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-panic /haunt-help /haunt-block /haunt-unblock ready" + (multi ? " for players " + (regPlayers.Count > 0 ? string.Join(", ", regPlayers) + " and " : "") + "everyone" : "") + ". " +
+        Log("Server '" + gname + "': commands /spook (search) /spook1-/spook" + Tiers(prices).Select(t => t.Key.Substring(5)).Where(k => k.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(0).Max() + " /spook-random /spook-tease /spook-payoff /spook-bundle /voice /haunt-email /haunt-cancel /haunt-status /haunt /haunt-search /haunt-discounts /haunt-ritual /haunt-pot /haunt-vote /haunt-notify /haunt-iam /haunt-panel /haunt-help /haunt-block /haunt-unblock ready" + (multi ? " for players " + (regPlayers.Count > 0 ? string.Join(", ", regPlayers) + " and " : "") + "everyone" : "") + ". " +
             (haunterRole.ContainsKey(gid) ? "'" + roleName + "' role found." : "No role named '" + roleName + "' yet: create it and give it to the friends who may scare you (admins of a home server always can; or set the server to Open in Servers and blocks)."));
     }
 
@@ -2860,10 +2845,9 @@ static partial class HauntBot
                 LogSpoiler(uname + " posted the scare panel.");
                 return;
             }
-            else if (name == "haunt-panic")
+            else if (name == "haunt-panic")   // 1.9.89 not registered any more; a cached old command gets this
             {
-                if (!admin) { Fail(id, tok, "Only admins of the player's home server can use panic.", target ?? "everyone"); return; }
-                DoPanic(id, tok, uname, gid);
+                Fail(id, tok, NoDiscordPanic, target ?? "everyone");
                 return;
             }
         }
@@ -4139,7 +4123,7 @@ static class HauntHelp
                 a("\u2022 The HauntBot app on your PC must run while you play.");
                 a("");
                 a("**PANIC**");
-                a("\u2022 /haunt-panic (server admins) or the PANIC button in the app stops every scare and sound at once and turns the Haunt mod off. The player turns it back on in their Haunt menu.");
+                a("\u2022 Only the player can press PANIC (Haunt menu F7, the HauntBot app or their phone). It stops every running and waiting scare and sound at once; the Haunt mod stays on.");
                 if (On("panic_refund")) a("\u2022 Points paid in the last minute come back.");
                 a("\u2022 If the player asks you to stop, stop.");
                 a("");
@@ -4153,14 +4137,14 @@ static class HauntHelp
                 a("**Player board** (button on the main window)");
                 a("\u2022 Shows every player who runs HauntBot right now: Haunt on or off, Spook Points, cooldowns, waiting scares.");
                 a("\u2022 Send scares (search box, price lists, random, teases), with a delay if you like.");
-                a("\u2022 Send an in-game email, cancel your waiting scares, PANIC.");
+                a("\u2022 Send an in-game email, cancel your waiting scares.");
                 a("\u2022 The board pays from its own Spook Points, like a Discord friend.");
                 a("");
                 a("**Discord only**");
                 a("\u2022 Fear pots, votes, rituals, voice clips, soundboard sounds, DM alerts (/haunt-notify) and /haunt-iam.");
                 a("");
                 a("**Main window**");
-                a("\u2022 Start/Stop connects to Discord. \"Surprise\" hides which scare a friend sent in the log. PANIC stops everything.");
+                a("\u2022 Start/Stop connects to Discord. \"Surprise\" hides which scare a friend sent in the log. PANIC stops every running and waiting scare (Haunt stays on).");
                 break;
         }
         return sb.ToString().TrimEnd();
@@ -4776,16 +4760,7 @@ class HauntForm : Form
             BoardSend(who, boardPickId + " skip=1", boardPickName + " (skip the wait)");
         });
         new ToolTip().SetToolTip(skb, "Send it even while on cooldown: +1 point per minute left (max " + HauntBot.SkipMax() + ")");
-        var pb = B(board, "PANIC", 698, 389, 86, Eye, (s, e) =>
-        {
-            string who = BoardTarget();
-            if (who == null) return;
-            if (MessageBox.Show("Stop everything and turn the Haunt mod off for " + who + "?", "PANIC", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-            BoardLog("PANIC to " + who + "..." + (boardWaits.Count > 0 ? " (your " + boardWaits.Count + " waiting scares are cancelled)" : ""));
-            boardWaits.Clear();
-            HauntBot.SendBoard(who, "panic");
-        });
-        pb.ForeColor = Eye;
+        // 1.9.89: no PANIC on the player board (only the player presses PANIC, in the main window)
 
         L(board, "Email subject:", 16, 434, 100, 22, Dim, F(9.5f, FontStyle.Regular));
         mailSubj = new TextBox { Left = 120, Top = 431, Width = 420, MaxLength = 80, BackColor = Color.FromArgb(8, 5, 12), ForeColor = Cyan, BorderStyle = BorderStyle.FixedSingle };
@@ -5212,7 +5187,7 @@ class ServersForm : Form
         top += 184;
         blockList = List("Blocked (friends: in every server; servers: everyone in it)", top, 120, "Who", 260, "Kind", 90, "Since", 190);
         Btn("Unblock", 580, top + 20, 120, Purple, (s, e) => { var k = Pick(blockList) as string; if (k != null) { HauntBot.Unblock(k); Fill(); } });
-        Controls.Add(new Label { Text = "Home = its admins can scare without the role, post the panel, PANIC and block. In Discord: /haunt-block user:@name (or server:True), /haunt-unblock.", Left = 10, Top = top + 146, Width = 690, Height = 18, ForeColor = Dim });
+        Controls.Add(new Label { Text = "Home = its admins can scare without the role, post the panel and block. In Discord: /haunt-block user:@name (or server:True), /haunt-unblock.", Left = 10, Top = top + 146, Width = 690, Height = 18, ForeColor = Dim });
         ClientSize = new Size(712, top + 172);
         tick = new System.Windows.Forms.Timer { Interval = 3000 };
         tick.Tick += (s, e) => Fill();

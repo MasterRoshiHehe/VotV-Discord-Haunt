@@ -576,7 +576,7 @@ static partial class HauntBot
             {
                 case "start": UserStopped = false; Start(); return done("Start pressed.");
                 case "stop": UserStopped = true; Stop(); return done("Stop pressed.");
-                case "panic": Panic(); return done("PANIC pressed: everything stopped and the Haunt mod is off.");
+                case "panic": Panic(); return done("PANIC pressed: every running and waiting scare stopped. Haunt stays on.");
                 case "mute":
                     if (!PhTick("chkMute", on)) SetGameSetting("mute_discord", on ? "1" : "0");
                     return done("Mute Discord during soundboard: " + (on ? "on" : "off") + ".");

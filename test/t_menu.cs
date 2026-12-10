@@ -47,7 +47,7 @@ class T {
     Directory.CreateDirectory(dir);
     string st = Path.Combine(dir, "haunt_status.txt");
     long now = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
-    Check("version", (string)hb.GetField("Version", F).GetValue(null) == "1.9.88");
+    Check("version", (string)hb.GetField("Version", F).GetValue(null) == "1.9.89");
     // offline
     File.Delete(st);
     var h = Cd("MenuHome", new object[] { null, "42", false, null });
@@ -57,13 +57,13 @@ class T {
     Check("no admin row", !ids.Contains("pot:hm:panic:") && !ids.Contains("pot:hm:post:"));
     h = Cd("MenuHome", new object[] { null, "42", true, null });
     Valid(h, "home admin");
-    Check("admin row", ids.Contains("pot:hm:panic:") && ids.Contains("pot:hm:post:"));
+    Check("admin row", ids.Contains("pot:hm:post:") && !ids.Contains("pot:hm:panic"));   // 1.9.89 no Discord PANIC
     // multi: player list, target carried in every id
     hb.GetField("Multi", F).SetValue(null, true);
     h = Cd("MenuHome", new object[] { "everyone", "42", true, null });
     Check("multi valid", Valid(h, "home multi"));
     Check("multi player list", ids.Contains("pot:hm:who:"));
-    Check("multi target ids", ids.Contains("pot:hm:pick:everyone") && ids.Contains("pot:hm:panic:everyone"));
+    Check("multi target ids", ids.Contains("pot:hm:pick:everyone") && ids.Contains("pot:hm:post:everyone"));
     hb.GetField("Multi", F).SetValue(null, false);
     // live: points, discounts, mission
     File.WriteAllText(st, "time=" + now + "\nenabled=1\nbudget_max=10\npool_u42=7\nprice_rule=4 50 75\ncost_mannequin=3\nbase_mannequin=7\ncost_knock=1\nbase_knock=1\nmission=x|" + (now + 300) + "|2|sit|sit at the computer\nmission_free=4\n");

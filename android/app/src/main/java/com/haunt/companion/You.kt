@@ -203,7 +203,7 @@ fun PcScreen(vm: AppVm) {
             Dim("Files on the PC: " + h.optString("files"), Modifier.padding(vertical = 8.dp), size = 11, color = C.Footer)
         }
     }
-    if (panicAsk) Confirm("PANIC", "Stop everything and turn the Haunt mod off on your PC?", "PANIC", onYes = { panicAsk = false; vm.hostDo(g ?: "", "panic") }, onNo = { panicAsk = false })
+    if (panicAsk) Confirm("PANIC", "Stop every running and waiting scare on your PC? Haunt stays on.", "PANIC", onYes = { panicAsk = false; vm.hostDo(g ?: "", "panic") }, onNo = { panicAsk = false })
 }
 
 // ---------------------------------------------------------------------------------------- Servers and blocks
@@ -233,7 +233,7 @@ fun ServersScreen(vm: AppVm) {
                         HButton("Block server", C.Eye, textColor = C.Eye) { ask = Triple("Block", "Block the whole server '$nm'? Nobody there can scare your game.") { vm.hostDo(g, "block", "", JSONObject().put("key", "g$id").put("name", nm)) } }
                     }
                 }
-                Dim("Home = its admins can scare without the role, post the panel, PANIC and block.", size = 12)
+                Dim("Home = its admins can scare without the role, post the panel and block.", size = 12)
             }
             Spacer(Modifier.height(8.dp))
             Panel("Tried to scare you lately (only on this PC, since HauntBot started)") {

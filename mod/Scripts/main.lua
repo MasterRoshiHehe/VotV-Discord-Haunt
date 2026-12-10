@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.88"
+local VERSION = "haunt 1.9.89"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -3524,14 +3524,14 @@ local function restore_all(why, dream)   -- dream (1.9.62): keep the heat and wa
 end
 
 local stress_gen = 0   -- bumped by PANIC / level change: a running stress test stops
-local function panic()
+local function panic(held)
+    held = held or 0
     stress_gen = stress_gen + 1
     BON.refund()
     restore_all("panic")
-    S.enabled = 0; S.random = 0
-    save_settings()
-    status = "PANIC: everything off"
-    log("panic: everything stopped, Haunt mod and random scares turned off")
+    -- 1.9.89 (user 2026-12-10): PANIC stops what is running and waiting, it no longer turns Haunt or random scares off
+    status = "PANIC: everything stopped"
+    log(string.format("panic: every running scare and sound stopped, %d waiting scare(s) dropped; Haunt mod stays on (enabled=%d random=%d)", held, S.enabled, S.random))
 end
 
 -- Random scare: any scare type that is on, never the same type twice in a row (sounds pick their own kind).
@@ -3765,7 +3765,9 @@ local function command(line)
         if w[i] == "skip=1" then skip = true; table.remove(w, i) end   -- 1.9.65 skip the wait
     end
     if w[1] == "test" then run_test(w[2])
-    elseif w[1] == "panic" then if from ~= "inbox" then log("PANIC from " .. from .. via_of(srv)) end; panic()
+    elseif w[1] == "panic" and (from:match("^discord:") or from:match("^board:")) then   -- 1.9.89 only the player presses PANIC
+        log("PANIC from " .. from .. via_of(srv) .. " ignored: only the player can press PANIC")
+    elseif w[1] == "panic" then if from ~= "inbox" then log("PANIC from " .. from .. via_of(srv)) end; local n = #HELD.list; HELD.list = {}; panic(n)
     elseif w[1] == "stress" then stress(w[2] or "all", w[3])
     elseif w[1] == "reload" then settings_text = nil; load_settings(true)
     elseif w[1] == "drop" and w[2] then   -- 1.9.67 HauntBot blocked a friend (u<id>) or a server (g<id>): drop their held scares
@@ -4105,7 +4107,7 @@ function FM.build()
     page("t_chair", "Sikke in a chair", true)   -- 1.9.87
     page("t_other", "Other", true)
     -- top page: PANIC first, then the three categories
-    add("top", { panic = true, label = "PANIC: stop and turn everything off" })
+    add("top", { panic = true, label = "PANIC: stop every running scare" })
     link("top", "main", "Haunt settings")
     link("top", "budget", "Spook Points")
     link("top", "discord", "Discord bot")
@@ -4239,7 +4241,7 @@ function FM.press()
     elseif m.def then FM.change(m.def, 1)
     elseif m.test then run_test(m.test.id)
     elseif m.stress then stress(m.stress)
-    elseif m.panic then panic() end
+    elseif m.panic then local n = #HELD.list; HELD.list = {}; panic(n) end
 end
 
 -- Keys are read on the game thread (PlayerController.IsInputKeyDown every 50 ms, edge = press). RegisterKeyBind ran

@@ -251,13 +251,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         command("haunt-email", o, "Email to " + targetName(), gateFor())
     }
     fun cancelWaiting() = command("haunt-cancel", emptyList(), "Cancel waiting")
-    fun panic() {
-        val s = selected ?: run { note("Pick a player first."); return }
-        val i = infos[s]
-        if (i != null && i.owner) { hostDo(s, "panic"); return }   // your own PC: PANIC like the window's button
-        val p = playerOpt() ?: return
-        command("haunt-panic", p, "PANIC to " + targetName(), gateFor())
-    }
+    // 1.9.89: no PANIC for other players (only the player, on the You page for their own PC)
     fun openPot(id: String, gate: String) { val i = infos[gate] ?: return; command("haunt-pot", listOf(opt("type", id)) + (i.target?.let { listOf(opt("player", it)) } ?: emptyList()), "Fear pot for " + i.name, gate) }
     fun openVote(ids: List<String>, gate: String) {
         val i = infos[gate] ?: return

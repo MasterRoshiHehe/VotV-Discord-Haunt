@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.89
+- **PANIC no longer turns Haunt off.** It stops every running scare and sound at once, drops scares that were waiting
+  (asleep/paused) and puts lights and power back. Haunt and random scares stay on, so you don't have to switch them back on in F7.
+- **No PANIC from Discord.** Only you can press PANIC: Haunt menu (F7) or the HauntBot app (window or phone, your own PC).
+  /haunt-panic is gone, the /haunt menu has no PANIC button, and the player board (window and phone app) has no PANIC
+  for other players. A PANIC sent by an older HauntBot or board is ignored by the mod (logged in haunt.log).
+
 ## 1.9.88
 - **Discord: browse scares by price again.** The /haunt Pick a scare card (and /haunt-search, /haunt-discounts) has a "Browse by price" list,
   the same choices as the HauntBot window's Pick a scare price buttons: All prices, Teases / other, 0 points, 1 point, 2 points ... (with how many

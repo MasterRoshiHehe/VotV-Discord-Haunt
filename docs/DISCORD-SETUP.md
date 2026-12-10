@@ -63,7 +63,7 @@ game. Friends need nothing but Discord.
   Spook Points (same size and refill for everyone); cooldowns per scare are shared.
 - Each friend can scare once every 10 seconds (change `cooldown=` in `haunt_discord.txt`). Spook Points,
   cooldowns and "max per minute" in the player's menu still apply to everyone.
-- Admins only: `/haunt-panel`, `/haunt-panic` (stops everything and turns Haunt off).
+- Admins only: `/haunt-panel`. (No PANIC in Discord since 1.9.89: only the player presses it, in F7 or the HauntBot app.)
 
 ## Stop it / remove it
 

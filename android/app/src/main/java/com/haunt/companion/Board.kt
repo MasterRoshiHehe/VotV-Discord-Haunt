@@ -34,7 +34,6 @@ import kotlin.math.roundToInt
 @Composable
 fun BoardScreen(vm: AppVm) {
     val gates by vm.relay.gates.collectAsState()
-    var panicAsk by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf("") }
     var mailOpen by remember { mutableStateOf(false) }
     var subj by remember { mutableStateOf("") }
@@ -78,7 +77,6 @@ fun BoardScreen(vm: AppVm) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             HButton("Send scare", C.Ecto, Modifier.weight(1.2f)) { vm.pickId?.let { vm.sendScare(it, vm.pickLabel, vm.delaySecs, false) } ?: vm.note("Pick a scare first.") }
             HButton("Skip wait", C.Ecto, Modifier.weight(1f)) { vm.pickId?.let { vm.sendScare(it, vm.pickLabel, vm.delaySecs, true) } ?: vm.note("Pick a scare first.") }
-            HButton("PANIC", C.Eye, Modifier.weight(1f), textColor = C.Eye) { if (vm.selected == null) vm.note("Pick a player first.") else panicAsk = true }
         }
         Dim("Skip wait: send it even while on cooldown, +1 point per minute left (max " + (info?.skipMax ?: "5") + ").", Modifier.padding(top = 4.dp), size = 12)
         Spacer(Modifier.height(10.dp))
@@ -109,8 +107,6 @@ fun BoardScreen(vm: AppVm) {
         Feed(vm)
         Spacer(Modifier.height(16.dp))
     }
-    if (panicAsk) Confirm("PANIC", "Stop everything and turn the Haunt mod off for " + (vm.targetName() ?: "?") + "?", "PANIC",
-        onYes = { panicAsk = false; vm.panic() }, onNo = { panicAsk = false })
 }
 
 // The answers log: HauntBot's replies (with their buttons) and short local notes, newest first
