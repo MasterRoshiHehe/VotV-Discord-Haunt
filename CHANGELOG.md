@@ -13,6 +13,12 @@
   and the dead feed never came. Now: watch him 2.5 s and he screams and the feed dies; look away from that camera for
   1.5 s, or walk up to the camera, and he is gone; 20 s at most. F7 > Debug > Scare tuning > Other has both times.
 - **Figure on the camera feed** (same cause): it now goes when you leave that camera, as it was meant to.
+- **Sikke at the camera lens: 6 random endings.** Each time he picks one: (1) he screams and the feed dies; (2) he just stares,
+  and if you then walk to that camera within 2 minutes a Sikke spook starts there, bigger the calmer you are (heat meter);
+  (3) his back is to the camera and he slowly turns round to face you, then screams; (4) with 2+ cameras: every camera
+  you switch to that is nearer to you has him on it, and on the nearest one the feed dies and he says "hello" right
+  behind you; (5) the picture freezes with him in it: look away and back and he is right at the lens; (6) one static
+  blip, he is gone, and a door near you bangs. Each ending can be switched off in F7 > Debug > Scare tuning > Other.
 
 ## 1.9.89
 - **PANIC no longer turns Haunt off.** It stops every running scare and sound at once, drops scares that were waiting

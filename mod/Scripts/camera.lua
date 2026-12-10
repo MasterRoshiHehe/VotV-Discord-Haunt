@@ -39,6 +39,22 @@ M.DEFS = {
     { key = "cam_lens_light", label = "Sikke at the lens: light on his face (0 = none)", kind = "num", def = 500, min = 0, max = 5000, step = 100 },
     { key = "cam_lens_away_s", label = "Sikke at the lens: gone when they look away from that camera for (s)", kind = "num", def = 1.5, min = 0.5, max = 10, step = 0.5 },
     { key = "cam_lens_max_s", label = "Sikke at the lens: gone after at most (s), whatever happens", kind = "num", def = 20, min = 5, max = 60, step = 5 },
+    { key = "cam_o_scream", label = "Sikke at the lens outcome: scream + dead feed", kind = "tog", def = 1 },
+    { key = "cam_o_heat", label = "Sikke at the lens outcome: go to the camera = Sikke spook by heat", kind = "tog", def = 1 },
+    { key = "cam_o_turn", label = "Sikke at the lens outcome: turns round to face you", kind = "tog", def = 1 },
+    { key = "cam_o_hop", label = "Sikke at the lens outcome: hops to cameras nearer you (2+ cameras)", kind = "tog", def = 1 },
+    { key = "cam_o_freeze", label = "Sikke at the lens outcome: frozen picture, he moves", kind = "tog", def = 1 },
+    { key = "cam_o_blink", label = "Sikke at the lens outcome: gone in a blink + door bangs", kind = "tog", def = 1 },
+    { key = "cam_go_s", label = "Sikke heat outcome: time to walk to the camera (s)", kind = "num", def = 120, min = 20, max = 600, step = 10 },
+    { key = "cam_turn_s", label = "Sikke turn outcome: turning takes (s)", kind = "num", def = 3, min = 0.5, max = 10, step = 0.5 },
+    { key = "cam_hop_max", label = "Sikke hop outcome: most hops", kind = "num", def = 3, min = 1, max = 8, step = 1 },
+    { key = "cam_hop_max_s", label = "Sikke hop outcome: gone after at most (s)", kind = "num", def = 60, min = 10, max = 180, step = 5 },
+    { key = "cam_hop_away_s", label = "Sikke hop outcome: gone when no camera is open for (s)", kind = "num", def = 6, min = 1, max = 30, step = 1 },
+    { key = "cam_frz_s", label = "Sikke freeze outcome: picture freezes after (s)", kind = "num", def = 2, min = 0.5, max = 10, step = 0.5 },
+    { key = "cam_frz_back_s", label = "Sikke freeze outcome: wait for them to look back (s)", kind = "num", def = 15, min = 3, max = 60, step = 1 },
+    { key = "cam_frz_far_cm", label = "Sikke freeze outcome: first spot from the camera (cm)", kind = "num", def = 250, min = 80, max = 800, step = 10 },
+    { key = "cam_blink_s", label = "Sikke blink outcome: gone after (s) on screen", kind = "num", def = 1.5, min = 0.3, max = 10, step = 0.1 },
+    { key = "cam_blink_door_s", label = "Sikke blink outcome: door bangs after (s)", kind = "num", def = 2, min = 0, max = 15, step = 0.5 },
     { key = "cam_vol", label = "Camera spooks: sound from the screen volume", kind = "num", def = 1, min = 0, max = 3, step = 0.1 },
 }
 M.ORDER = { "cam_watcher", "cam_lens" }
@@ -50,7 +66,13 @@ M.TESTS = {
     { id = "cam_t_ghost", label = "camera: invisible figure 3 m in front of you for 30 s (see it only on a camera)", fx = "cam_ghost", free = true },
     { id = "cam_t_watcher", label = "camera: figure on the feed (open a camera within 3 min)", fx = "cam_watcher", args = { test = true } },
     { id = "cam_t_watcher_real", label = "camera: figure on the feed, REALLY there", fx = "cam_watcher", args = { test = true, real = true }, free = true },
-    { id = "cam_t_lens", label = "camera: Sikke at the lens (open a camera within 3 min)", fx = "cam_lens", args = { test = true } },
+    { id = "cam_t_lens", label = "camera: Sikke at the lens, random outcome (open a camera within 3 min)", fx = "cam_lens", args = { test = true } },
+    { id = "cam_t_lens_scream", label = "camera: Sikke at the lens: scream + dead feed", fx = "cam_lens", args = { test = true, outcome = "scream" } },
+    { id = "cam_t_lens_heat", label = "camera: Sikke at the lens: then walk to that camera (heat spook)", fx = "cam_lens", args = { test = true, outcome = "heat" } },
+    { id = "cam_t_lens_turn", label = "camera: Sikke at the lens: turns to face you", fx = "cam_lens", args = { test = true, outcome = "turn" } },
+    { id = "cam_t_lens_hop", label = "camera: Sikke at the lens: hops to nearer cameras (needs 2+)", fx = "cam_lens", args = { test = true, outcome = "hop" } },
+    { id = "cam_t_lens_freeze", label = "camera: Sikke at the lens: frozen picture (look away, look back)", fx = "cam_lens", args = { test = true, outcome = "freeze" } },
+    { id = "cam_t_lens_blink", label = "camera: Sikke at the lens: gone in a blink + door", fx = "cam_lens", args = { test = true, outcome = "blink" } },
 }
 
 local FIGURE = "/Game/objects/npc/npc_insanity_genericFigure.npc_insanity_genericFigure_C"
@@ -196,6 +218,7 @@ end
 -- R = the running camera spook: { id, gen, a (actor), b (Sikke body), lt (light), cam, real, state, t0, till }
 local R = nil
 M.gen = 0
+local lens_outcome   -- C3, defined below
 local function finish(why)
     if not R then return end
     local r = R
@@ -206,6 +229,7 @@ local function finish(why)
         if r.real and not r.hidden then pcall(function() r.a:dissolve() end) else kill(r.a) end
     end
     kill(r.lt)
+    if M.freeze_restore then pcall(M.freeze_restore) end
     cams_restore(why)
     log(string.format("%s over: %s", r.id, tostring(why)))
 end
@@ -222,6 +246,7 @@ local function arm(id, args, fixed, start)
     if id == "cam_lens" then real = false end   -- user 2026-12-10: Sikke at the lens shows ONLY on the camera, never in the room
     M.gen = M.gen + 1
     R = { id = id, gen = M.gen, real = real, state = "armed", t0 = os.clock(), till = os.clock() + wait }
+    if id == "cam_lens" then R.outcome = lens_outcome(args) end
     local gen = M.gen
     local function poll()
         if not R or R.gen ~= gen then return end
@@ -246,8 +271,8 @@ local function arm(id, args, fixed, start)
     end
     poll()
     local fd = feed()
-    return true, string.format("%s armed for %d min (%d camera(s), %d on; %s; watching now: %s)", M.LABEL[id], math.floor(wait / 60),
-        #list, on, real and "really there" or "camera only", feed_text(fd))
+    return true, string.format("%s armed for %d min (%d camera(s), %d on; %s%s; watching now: %s)", M.LABEL[id], math.floor(wait / 60),
+        #list, on, real and "really there" or "camera only", R.outcome and (", outcome " .. R.outcome) or "", feed_text(fd))
 end
 
 -------------------------------------------------------------------------------- C1 cam_watcher
@@ -332,71 +357,259 @@ watcher_start = function(fd, gen)
 end
 
 -------------------------------------------------------------------------------- C3 cam_lens
--- Feed flickers (camera off 0.4 s), Sikke's face cam_lens_cm in front of the lens on its axis, looking in; quiet
--- "look at you" from the screen; cam_lens_s later he screams and the feed dies (camera off the game's way) for
--- cam_cut_s; he is gone when it comes back. Camera higher than 2.1 m above the floor: he hangs upside down from above
--- (body above, as the window's top spots), else he stands.
+-- Sikke's face cam_lens_cm in front of the watched camera's lens (camera higher than 2.1 m above the floor: he hangs
+-- upside down from above, as the window's top spots, else he stands). Only ever on the camera (1.9.90, user).
+-- 1.9.90 (user 2026-12-10): one random outcome per run, each switchable in F7 > Debug > Scare tuning > Other:
+--  scream    watch him cam_lens_s: scream, the feed dies for cam_cut_s (the 1.9.74 ending)
+--  heat      he just stares; once they leave the feed, walking up to that camera (cam_near_m) within cam_go_s starts a
+--            Sikke spook picked by the heat meter: calm = big (creep, closer, SHOCK), uneasy = middle (behind, peek,
+--            window), hot = small (behind, don't)
+--  turn      back to the lens, he turns round to face it over cam_turn_s, then the scream ending
+--  hop       (2+ cameras on) each camera they open that is nearer to them than his last one has him; the nearest camera
+--            (or cam_hop_max hops) = static cut and a "hello" right behind them
+--  freeze    after cam_frz_s the picture freezes with him in it (capture target taken away, the game's last frame
+--            stays); look away and back within cam_frz_back_s: he is somewhere else, closer, then the static cut
+--  blink     after cam_blink_s one static blip, he is gone, cam_blink_door_s later a door near them bangs
 local EYE = 150
-local function lens_start(fd, gen)
-    if not HAUNT_SIKKE then finish("sikke.lua is missing"); return end
-    local L = lens(fd.cam)
-    if not L then finish("camera has no lens"); return end
-    local face = { X = L.at.X + L.f.X * S.cam_lens_cm, Y = L.at.Y + L.f.Y * S.cam_lens_cm, Z = L.at.Z + L.f.Z * S.cam_lens_cm }
-    if H.trace(L.at, face) then finish(string.format("something is in front of %s's lens", cam_name(fd.cam))); return end
+local OUTCOMES = { "scream", "heat", "turn", "hop", "freeze", "blink" }
+local HEAT_PICK = { { "sk_creep", "sk_closer", "sk_shock" }, { "sk_behind", "sk_peek", "sk_window" }, { "sk_behind", "sk_dont" } }
+
+-- where his face goes in front of camera c: { L, face, feet, high, yaw } or nil, why
+local function lens_place(c, cm)
+    local L = lens(c)
+    if not L then return nil, "camera has no lens" end
+    cm = cm or S.cam_lens_cm
+    local face = { X = L.at.X + L.f.X * cm, Y = L.at.Y + L.f.Y * cm, Z = L.at.Z + L.f.Z * cm }
+    if H.trace(L.at, face) then return nil, string.format("something is in front of %s's lens", cam_name(c)) end
     local down, hl = H.trace(face, { X = face.X, Y = face.Y, Z = face.Z - 600 })
     local high = (not down) or (face.Z - hl.Z > 210)
-    local yaw = L.yaw + 180
+    local feet = high and { X = face.X, Y = face.Y, Z = face.Z + EYE } or { X = face.X, Y = face.Y, Z = face.Z - EYE }
+    return { L = L, face = face, feet = feet, high = high, yaw = L.yaw + 180, cam = c }
+end
+local function body_put(b, P, yaw)
+    pcall(function() b.a:K2_SetActorLocationAndRotation(P.feet, { Pitch = 0, Yaw = yaw or P.yaw, Roll = P.high and 180 or 0 }, false, {}, true) end)
+end
+local function light_put(P)
+    if S.cam_lens_light <= 0 then return end
+    local p = { X = P.face.X - P.L.f.X * 25, Y = P.face.Y - P.L.f.Y * 25, Z = P.face.Z - P.L.f.Z * 25 + 10 }
+    if valid(R.lt) then pcall(function() R.lt:K2_SetActorLocation(p, false, {}, true) end); return end
+    R.lt = light_at(p, S.cam_lens_light, 180)
+    -- 1.9.90: the light lit the wall by the camera in the room too (a glow with nobody there). Lighting channel 1
+    -- only: it lights Sikke's body (channels 0 + 1) and nothing else.
+    local lc_ok = pcall(function() R.lt.PointLightComponent:SetLightingChannels(false, true, false) end)
+    local bc_ok = R.b and pcall(function() R.b.comp:SetLightingChannels(true, true, false) end)
+    if not (lc_ok and bc_ok) then log(string.format("cam_lens: lighting channels light %s body %s", tostring(lc_ok), tostring(bc_ok))) end
+end
+
+-- freeze: the camera's capture components lose their render target, so CaptureScene draws nothing and the screen keeps
+-- the last frame (prop_camera_bad.capture() = cam or cam_ir :CaptureScene()). Put back on every exit.
+local FROZEN = {}
+local function freeze(c, on)
+    if on then
+        for _, n in ipairs({ "cam", "cam_ir" }) do
+            pcall(function()
+                local comp = c[n]
+                local rt = comp.TextureTarget
+                if valid(comp) and valid(rt) then FROZEN[#FROZEN + 1] = { comp = comp, rt = rt }; comp.TextureTarget = nil end
+            end)
+        end
+        log(string.format("%s picture frozen (%d capture targets held)", cam_name(c), #FROZEN))
+    else
+        local n = 0
+        for _, f in ipairs(FROZEN) do
+            pcall(function() if valid(f.comp) and not valid(f.comp.TextureTarget) then f.comp.TextureTarget = f.rt; n = n + 1 end end)
+        end
+        if #FROZEN > 0 then log(string.format("picture unfrozen (%d of %d targets put back)", n, #FROZEN)) end
+        FROZEN = {}
+    end
+end
+M.freeze_restore = function() freeze(nil, false) end
+
+lens_outcome = function(args)
+    if args and args.outcome then return args.outcome end
+    local list, on = cameras()
+    local pool = {}
+    for _, o in ipairs(OUTCOMES) do
+        if (S["cam_o_" .. o] or 1) ~= 0 and not (o == "hop" and on < 2) and not (o == "heat" and not H.run_free) then pool[#pool + 1] = o end
+    end
+    if #pool == 0 then return "scream" end
+    return pool[math.random(#pool)]
+end
+
+local function lens_start(fd, gen)
+    if not HAUNT_SIKKE then finish("sikke.lua is missing"); return end
+    local out = R.outcome or "scream"
+    if out == "hop" then local _, on = cameras(); if on < 2 then log("cam_lens: hop needs 2+ cameras on, scream instead"); out = "scream" end end
+    local P, why0 = nil, nil
+    if out == "freeze" then P = lens_place(fd.cam, S.cam_frz_far_cm) end   -- starts farther off, comes to the lens
+    if not P then P, why0 = lens_place(fd.cam) end
+    if not P then finish(why0); return end
     local cam = fd.cam
     cam_set(cam, false, "lens flicker")
     H.after(0.4, function()
         if not R or R.gen ~= gen then return end
-        local feet = high and { X = face.X, Y = face.Y, Z = face.Z + EYE } or { X = face.X, Y = face.Y, Z = face.Z - EYE }
-        local b, why = HAUNT_SIKKE.body_spawn(feet, yaw, { "idle", "scream" }, "camera lens")
+        local b, why = HAUNT_SIKKE.body_spawn(P.feet, P.yaw, { "idle", "scream" }, "camera lens")
         if not b then cam_set(cam, true, "lens flicker"); finish("body: " .. tostring(why)); return end
         R.b = b
-        if high then pcall(function() b.a:K2_SetActorRotation({ Pitch = 0, Yaw = yaw, Roll = 180 }, false) end) end
-        local n = 0
-        if not R.real then n = hide_from_player(b.a); R.hidden = true end
-        if S.cam_lens_light > 0 then
-            R.lt = light_at({ X = face.X - L.f.X * 25, Y = face.Y - L.f.Y * 25, Z = face.Z - L.f.Z * 25 + 10 }, S.cam_lens_light, 180)
-            -- 1.9.90: the light lit the wall by the camera in the room too (a glow with nobody there). Lighting channel 1
-            -- only: it lights Sikke's body (channels 0 + 1) and nothing else.
-            local lc_ok = pcall(function() R.lt.PointLightComponent:SetLightingChannels(false, true, false) end)
-            local bc_ok = pcall(function() b.comp:SetLightingChannels(true, true, false) end)
-            if not (lc_ok and bc_ok) then log(string.format("cam_lens: lighting channels light %s body %s", tostring(lc_ok), tostring(bc_ok))) end
-        end
+        local yaw0 = out == "turn" and P.L.yaw or P.yaw   -- turn: starts with his back to the lens
+        body_put(b, P, yaw0)
+        local n = hide_from_player(b.a); R.hidden = true
+        light_put(P)
         HAUNT_SIKKE.body_play(b, "idle", true)
         cam_set(cam, true, "lens flicker")
-        log(string.format("cam_lens: face %.0f cm in front of %s, %s, %s (%d meshes hidden)", S.cam_lens_cm, cam_name(cam), high and "hanging from above" or "standing",
-            R.real and "REALLY there" or "camera only", n))
-        local said = false
-        local t, away, born = 0, 0, os.clock()
-        local function tick()
-            if not R or R.gen ~= gen then return end
-            -- 1.9.90 sane ends: hard cap, the player walks up to the camera, or they stop watching that camera
-            if os.clock() - born > S.cam_lens_max_s then finish(string.format("on the camera %.0f s, time is up", S.cam_lens_max_s)); return end
-            local eye = H.camera()
-            if eye and H.dist(eye, L.at) < S.cam_near_m * 100 then finish(string.format("the player came within %.0f m of the camera", S.cam_near_m)); return end
+        log(string.format("cam_lens: face %.0f cm in front of %s, %s, camera only (%d meshes hidden), outcome %s", S.cam_lens_cm, cam_name(cam),
+            P.high and "hanging from above" or "standing", n, out))
+        local said, t, away, born = false, 0, 0, os.clock()
+        local st = { cut = false, frozen = false, moved = false, hops = 0, gone_at = nil, back = 0 }
+        if out == "hop" then   -- already on the camera nearest to them: this is the last one
+            local eye0 = H.camera()
+            local L0 = P.L
+            local nearest = true
+            if eye0 then for _, c in ipairs((cameras())) do local Lc = c.active and lens(c); if Lc and H.dist(Lc.at, eye0) < H.dist(L0.at, eye0) - 1 then nearest = false end end end
+            st.last = nearest
+        end
+        local function cut(why2, then_fn)   -- scream + static + feed dead cam_cut_s, body gone
+            if st.cut then return end
+            st.cut = true
+            HAUNT_SIKKE.body_play(b, "scream", false)
             local f = feed()
-            local watching = f and same(f.cam, cam)
-            if watching then
-                t = t + 0.2; away = 0
-                if not said and t >= 0.6 then said = true; pcall(HAUNT_SIKKE.say, "look_at_you", (f.screen and valid(f.screen)) and H.loc(f.screen) or H.camera(), 0.7 * S.cam_vol, false) end
-                if t >= S.cam_lens_s then
-                    HAUNT_SIKKE.body_play(b, "scream", false)
-                    screen_sound(STATIC, f, 0.8)
-                    H.after(0.35, function()
-                        if not R or R.gen ~= gen then return end
-                        cam_set(cam, false, "lens cut")
-                        HAUNT_SIKKE.body_kill(b, "feed cut"); R.b = nil
-                        kill(R.lt); R.lt = nil
-                        H.after(S.cam_cut_s, function() if R and R.gen == gen then finish("feed back on, empty") end end)
-                    end)
+            screen_sound(STATIC, f, 0.8)
+            H.after(0.35, function()
+                if not R or R.gen ~= gen then return end
+                local c = P.cam
+                if st.frozen then freeze(nil, false); st.frozen = false end
+                cam_set(c, false, "lens cut")
+                HAUNT_SIKKE.body_kill(b, "feed cut (" .. why2 .. ")"); R.b = nil
+                kill(R.lt); R.lt = nil
+                if then_fn then pcall(then_fn) end
+                H.after(S.cam_cut_s, function() if R and R.gen == gen then finish("feed back on, empty (" .. why2 .. ")") end end)
+            end)
+        end
+        local function blip_gone(why2, then_fn)   -- one short static blip, body gone, feed back at once
+            if st.cut then return end
+            st.cut = true
+            local c, f = P.cam, feed()
+            screen_sound(STATIC, f, 0.6)
+            cam_set(c, false, "blink")
+            HAUNT_SIKKE.body_kill(b, why2); R.b = nil
+            kill(R.lt); R.lt = nil
+            H.after(0.3, function()
+                cam_set(c, true, "blink")
+                if then_fn then pcall(then_fn) end
+            end)
+        end
+        local function behind_hello()
+            local eye, yaw = H.camera()
+            if eye and yaw then pcall(HAUNT_SIKKE.say, "hello", H.around(eye, yaw + 180, 90, -10), 1.2 * S.cam_vol, false) end
+        end
+        local tick
+        tick = function()
+            if not R or R.gen ~= gen then return end
+            local eye = H.camera()
+            -- heat: he has left the feed; walking up to the camera starts a Sikke spook picked by heat
+            if st.gone_at then
+                if os.clock() - st.gone_at > S.cam_go_s then finish(string.format("heat: they did not go to the camera within %.0f s", S.cam_go_s)); return end
+                if eye and H.dist(eye, P.L.at) < S.cam_near_m * 100 then
+                    local band = H.heat_band and H.heat_band() or 1
+                    -- his band's spooks in random order first; if none can start here, the next smaller band's
+                    local list, seen = {}, {}
+                    for bb = band, 3 do
+                        local part = {}
+                        for _, x in ipairs(HEAT_PICK[bb]) do if not seen[x] then seen[x] = true; part[#part + 1] = x end end
+                        for i = #part, 2, -1 do local j = math.random(i); part[i], part[j] = part[j], part[i] end
+                        for _, x in ipairs(part) do list[#list + 1] = x end
+                    end
+                    local tried = {}
+                    for _, id in ipairs(list) do
+                        local ok, msg = H.run_free(id, "camera Sikke (heat band " .. band .. ")")
+                        tried[#tried + 1] = id .. ": " .. tostring(msg)
+                        if ok then finish(string.format("heat band %d (%s): they came to the camera, %s started", band, band == 1 and "calm" or band == 2 and "uneasy" or "hot", id)); return end
+                    end
+                    finish("heat: no Sikke spook could start here (" .. table.concat(tried, "; ") .. ")")
                     return
+                end
+                H.after(0.25, tick)
+                return
+            end
+            if st.cut then return end
+            local cap = out == "hop" and S.cam_hop_max_s or out == "freeze" and (S.cam_lens_max_s + S.cam_frz_back_s) or S.cam_lens_max_s
+            if os.clock() - born > cap then
+                if out == "heat" then st.gone_at = os.clock(); HAUNT_SIKKE.body_kill(b, "heat: time on the feed up"); R.b = nil; kill(R.lt); R.lt = nil
+                    log("cam_lens heat: he left the feed after " .. cap .. " s, waiting for them at the camera"); H.after(0.25, tick); return end
+                finish(string.format("on the camera %.0f s, time is up", cap)); return
+            end
+            if out ~= "heat" and eye and H.dist(eye, P.L.at) < S.cam_near_m * 100 then finish(string.format("the player came within %.0f m of the camera", S.cam_near_m)); return end
+            local f = feed()
+            local watching = f and same(f.cam, P.cam)
+            -- hop: they opened a different camera; nearer to them than his = he is on it now
+            if out == "hop" and f and not watching then
+                local list = cameras()
+                local function d(c) local Lc = lens(c); return (Lc and eye) and H.dist(Lc.at, eye) or 1e9 end
+                local nd, od = d(f.cam), d(P.cam)
+                if nd < od then
+                    local P2 = lens_place(f.cam)
+                    if P2 then
+                        P = P2; st.hops = st.hops + 1; body_put(b, P); light_put(P); t = 0; watching = true
+                        local nearest = true
+                        for _, c in ipairs(list) do if c.active and d(c) < nd - 1 then nearest = false end end
+                        st.last = nearest or st.hops >= S.cam_hop_max
+                        log(string.format("cam_lens hop %d: now on %s (%.1f m from them, was %.1f m)%s", st.hops, cam_name(f.cam), nd / 100, od / 100, st.last and ", last one" or ""))
+                    end
+                end
+            end
+            if watching then
+                if st.frozen and st.moved and not st.back_seen then st.back_seen = true; freeze(nil, false); st.frozen = false; t = 0
+                    log("cam_lens freeze: they came back, the picture moves again, he is somewhere else") end
+                t = t + 0.2; away = 0
+                if out == "scream" or out == "turn" then
+                    if not said and t >= 0.6 then said = true; pcall(HAUNT_SIKKE.say, "look_at_you", (f.screen and valid(f.screen)) and H.loc(f.screen) or H.camera(), 0.7 * S.cam_vol, false) end
+                end
+                if out == "scream" then
+                    if t >= S.cam_lens_s then cut("watched " .. S.cam_lens_s .. " s"); return end
+                elseif out == "turn" then
+                    local k = math.min(1, t / math.max(0.2, S.cam_turn_s))
+                    pcall(function() b.a:K2_SetActorRotation({ Pitch = 0, Yaw = P.L.yaw + 180 * k, Roll = P.high and 180 or 0 }, false) end)
+                    if t >= S.cam_turn_s + 0.8 then cut("turned to face them"); return end
+                elseif out == "hop" then
+                    if st.last and t >= 1.5 then cut("hop " .. st.hops .. ", nearest camera", function() H.after(1.0, behind_hello) end); return end
+                elseif out == "freeze" then
+                    if st.back_seen and t >= 1.2 then cut("freeze, seen in his new spot"); return end
+                    if not st.frozen and not st.back_seen and t >= S.cam_frz_s then freeze(P.cam, true); st.frozen = true end
+                elseif out == "blink" then
+                    if t >= S.cam_blink_s then
+                        blip_gone("blink", function()
+                            local g = gen
+                            H.after(S.cam_blink_door_s, function()
+                                if not R or R.gen ~= g then return end
+                                local ok, msg = false, "no door helper"
+                                if H.door then ok, msg = H.door() end
+                                finish("blink: door near them: " .. tostring(msg))
+                            end)
+                        end)
+                        return
+                    end
                 end
             else
                 away = away + 0.2
-                if away >= S.cam_lens_away_s then
+                if out == "freeze" and st.frozen then
+                    -- frozen: they looked away; he moves closer (to the lens) unseen, the picture stays frozen
+                    if not st.moved and away >= 0.4 then
+                        st.moved = true
+                        local P2 = lens_place(P.cam) or P   -- right at the lens (no room there: same spot, turned)
+                        P = P2; body_put(b, P, P.yaw + rnd(-20, 20)); light_put(P)
+                        log("cam_lens freeze: they looked away, he moved while the picture is frozen")
+                    end
+                    if away >= S.cam_frz_back_s then finish(string.format("freeze: they did not come back within %.0f s", S.cam_frz_back_s)); return end
+                elseif out == "hop" then
+                    if away >= S.cam_hop_away_s then finish(string.format("hop: no camera open for %.0f s", S.cam_hop_away_s)); return end
+                elseif out == "heat" then
+                    if away >= S.cam_lens_away_s then
+                        st.gone_at = os.clock()
+                        HAUNT_SIKKE.body_kill(b, "heat: they left the feed"); R.b = nil
+                        kill(R.lt); R.lt = nil
+                        log(string.format("cam_lens heat: they left the feed after %.1f s; going to %s within %.0f s starts a Sikke spook", t, cam_name(P.cam), S.cam_go_s))
+                    end
+                elseif away >= S.cam_lens_away_s then
                     finish(string.format("they were off that camera %.1f s (%.1f s watched, now: %s)", away, t, feed_text(f)))
                     return
                 end
@@ -459,7 +672,7 @@ function M.status(f)
     if R then f:write(string.format("armed_cam=%s %s %d\n", R.id, R.state, math.max(0, math.floor(R.till - os.clock())))) end
 end
 
--- H: S, log, valid, camera, around, gps, player, after, feet_z, dist, loc, trace, gamemode, play_at, spawn_facing, figure_setup
+-- H (optional 1.9.90: run_free, heat_band, door): S, log, valid, camera, around, gps, player, after, feet_z, dist, loc, trace, gamemode, play_at, spawn_facing, figure_setup
 function M.init(helpers, effects)
     H = helpers
     S = H.S
