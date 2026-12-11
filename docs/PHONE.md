@@ -13,4 +13,4 @@ User's: basic (can't answer), hurt, Sikke hello (+ random Sikke spook or nothing
 
 Payoffs run when the phone is answered (click). Ignored = nothing, except G. Cleanup on every exit (answer, time up, PANIC, mod off, level change, sleep/dream/death): ring stopped, glow hidden, lamps back, alarm off, figure removed. Frozen while the game is paused.
 
-1.9.94 (planned as 1.9.85): pickup sound on every answer (not the can't-be-answered one): none set yet (PICKUP = nil in phone.lua: the game has no handset sound; the desk phone only has redphone, its ring). Money plays a random assets/phone/money_*.wav at the player through sikke.lua's MediaPlayer (files not in the repo yet).
+1.9.94 (planned as 1.9.85): pickup sound on every answer (not the can't-be-answered one): assets/phone/phone_pickup.wav, a synthesized handset lift made by kits/phone/pickup_gen.py (the game has no handset sound; the desk phone only has redphone, its ring), played through sikke.lua's MediaPlayer. Money plays a random assets/phone/money_*.wav at the player through sikke.lua's MediaPlayer (files not in the repo yet).

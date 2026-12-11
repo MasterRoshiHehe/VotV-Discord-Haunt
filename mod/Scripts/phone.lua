@@ -94,7 +94,7 @@ local WHISPER = INS .. "insanityVoice_whispersGeneric_Cue.insanityVoice_whispers
 local CRACKLE = INS .. "insanitySfx_crackling_Cue.insanitySfx_crackling_Cue"
 -- 1.9.85 (user 2026-12-11): a receiver pickup sound on every answer, and a random one of the user's three jingles
 -- (mod\assets\phone\money_*.wav, played through sikke.lua's MediaPlayer voice) when the money outcome pays.
-local PICKUP = nil   -- PICKUP_ASSET
+local PICKUP = "phone_pickup.wav"   -- 1.9.94: synthesized handset lift in assets\phone (the game has no pickup sound)
 local TUNES = { "money_upgrade.wav", "money_promo.wav", "money_success.wav" }
 local PDIR = (((debug.getinfo(1, "S").source or ""):match("^@(.*[\\/])") or ""):gsub("[\\/]Scripts[\\/]$", "\\")) .. "assets\\phone\\"
 local SPARK = "/Game/audio/effects/sparkSh_Cue.sparkSh_Cue"
@@ -370,12 +370,12 @@ local function answer(R)
     if out == "basic" then log("they clicked it: it keeps ringing (can't be answered)"); return end
     if out == "nonstop" then
         if R.ns then return end
-        if PICKUP and S.ph_pickup_vol > 0 then pcall(H.play_at, PICKUP, R.at, S.ph_pickup_vol, true) end
+        if PICKUP and S.ph_pickup_vol > 0 and HAUNT_SIKKE then pcall(HAUNT_SIKKE.say, PDIR .. PICKUP, R.at, S.ph_pickup_vol, false) end
         R.ns = os.clock(); R.gap = 1.2; R.left = math.max(R.left, 9)
         log("won't stop: they clicked it, it rings faster")
         return
     end
-    if PICKUP and S.ph_pickup_vol > 0 then pcall(H.play_at, PICKUP, R.at, S.ph_pickup_vol, true) end   -- the receiver lifted
+    if PICKUP and S.ph_pickup_vol > 0 and HAUNT_SIKKE then pcall(HAUNT_SIKKE.say, PDIR .. PICKUP, R.at, S.ph_pickup_vol, false) end   -- the receiver lifted
     local m = "?"
     local ok, e = pcall(function() m = PAY[out](R) end)
     if not ok then m = "ERROR " .. tostring(e) end
