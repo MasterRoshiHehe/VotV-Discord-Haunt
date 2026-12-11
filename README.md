@@ -139,6 +139,7 @@ crash records; user name and tokens masked, nothing uploaded). Send that file.
 - [RE-UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) and Thunderstore's `unreal_shimloader` (mod loading).
 - Ideas from Phasmophobia (Kinetic Games), the Twitch game Daylight, Crowd Control and the VotV Chaos Mod.
 - Discord API (discord.com/developers).
+- Phone money jingles (Upgrade, Promo, Success): sound files supplied by the project owner (source to be added).
 - Haunt Companion font: [Creepster](https://fonts.google.com/specimen/Creepster) by Sideshow (SIL Open Font License 1.1).
 - HauntBot logo: Haunter fan art by [u/shadknight20](https://www.reddit.com/user/shadknight20/), lightly edited.
   Haunter is a Pokémon character (Nintendo / Game Freak). The logo is used with credit but without the artist's or

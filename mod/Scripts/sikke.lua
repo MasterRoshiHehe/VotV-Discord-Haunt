@@ -150,6 +150,7 @@ function M.len(name) return DUR[name] end
 local function exists(p) local f = io.open(p, "rb"); if f then f:close(); return true end return false end
 -- First match: <name>.wav/.mp3, else a random one of <name>1..9, else <name>_placeholder.wav.
 function M.file(name)
+    if name:find("[\\/]") then if exists(name) then return name end return nil end   -- 1.9.85: a full path (phone jingles)
     for _, ext in ipairs({ ".wav", ".mp3" }) do if exists(DIR .. name .. ext) then return DIR .. name .. ext end end
     local v = {}
     for k = 1, 9 do for _, ext in ipairs({ ".wav", ".mp3" }) do if exists(DIR .. name .. k .. ext) then v[#v + 1] = DIR .. name .. k .. ext end end end

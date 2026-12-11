@@ -35,6 +35,7 @@ foreach ($r in $roots) {
         New-Item -ItemType Directory -Force (Join-Path $dst 'assets') | Out-Null
         Copy-Item (Join-Path $src 'assets\*.png') (Join-Path $dst 'assets') -Force
         if (Test-Path (Join-Path $src 'assets\sikke')) { New-Item -ItemType Directory -Force (Join-Path $dst 'assets\sikke') | Out-Null; Copy-Item (Join-Path $src 'assets\sikke\*') (Join-Path $dst 'assets\sikke') -Force }
+        if (Test-Path (Join-Path $src 'assets\phone')) { New-Item -ItemType Directory -Force (Join-Path $dst 'assets\phone') | Out-Null; Copy-Item (Join-Path $src 'assets\phone\*') (Join-Path $dst 'assets\phone') -Force }
         Copy-Item (Join-Path $src 'enabled.txt') (Join-Path $dst 'enabled.txt') -Force
         Write-Host "deployed: $dst"
         $n++

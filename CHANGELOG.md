@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.9.94
+- **The phone: ready for a pickup sound when you answer and a happy jingle (one of three) when it pays out money.** F7 > Debug > Scare tuning > Phone spook: jingle on/off, jingle volume, pickup volume. The sound files are not in this build yet, so for now nothing new is heard.
+
 ## 1.9.93
 - **Sikke behind you no longer just stands there.** Each time he picks one of 7 endings: gone in a shadow poof with a sound, charges you (knock-down + SHOCK), runs away, runs away and turns up behind you again later, crawls off on all fours, follows you (right behind you every time you look away), or says something and vanishes. Never noticed for 25 s: the ending happens anyway.
 - Same for "closer every time" and "behind you, then closer": if you stop looking for 20 s, walk 10 m away, or the time runs out, he takes one of those endings instead of waiting forever.

@@ -1,4 +1,4 @@
--- Haunt 1.9.84: the phone spook (user 2026-12-10, thread "Build phone ringing spook"). Loaded by main.lua after
+-- Haunt 1.9.84 (1.9.85 pickup sound + money jingles): the phone spook (user 2026-12-10, thread "Build phone ringing spook"). Loaded by main.lua after
 -- camera.lua; global HAUNT_PHONE. One spook, 5 points: the red phone on the signal desk rings ph_min_s..ph_max_s
 -- (30-90 s) with one outcome rolled by weight (F7 > Debug > Scare tuning > Phone spook); ph_flicker % of rings also
 -- flicker the room lights with every ring. User's picks 2026-12-10: their 9 outcomes + sleep + A breath, C knock,
@@ -68,6 +68,9 @@ M.DEFS = {
     { key = "ph_sk_vol",   label = "Phone (Sikke): hello volume", kind = "num", def = 0.5, min = 0.1, max = 2, step = 0.1 },
     { key = "ph_flicker",  label = "Phone: chance the room lights flicker with every ring (%, any outcome)", kind = "num", def = 30, min = 0, max = 100, step = 5 },
     { key = "ph_money_max", label = "Phone (money): most dollars", kind = "num", def = 100, min = 1, max = 1000, step = 10 },
+    { key = "ph_money_tune", label = "Phone (money): play a happy jingle when the money comes", kind = "tog", def = 1 },
+    { key = "ph_tune_vol", label = "Phone (money): jingle volume", kind = "num", def = 1, min = 0.1, max = 3, step = 0.1 },
+    { key = "ph_pickup_vol", label = "Phone: pickup sound volume when answered (0 = off)", kind = "num", def = 1, min = 0, max = 3, step = 0.1 },
 }
 for _, o in ipairs(M.OUT) do
     M.DEFS[#M.DEFS + 1] = { key = "ph_w_" .. o.id, label = "Phone outcome weight: " .. o.label, kind = "num", def = o.w, min = 0, max = 50,
@@ -89,6 +92,11 @@ local FIGURE = "/Game/objects/npc/npc_insanity_genericFigure.npc_insanity_generi
 local INS = "/Game/audio/effects/insanityAudioEvents/"
 local WHISPER = INS .. "insanityVoice_whispersGeneric_Cue.insanityVoice_whispersGeneric_Cue"
 local CRACKLE = INS .. "insanitySfx_crackling_Cue.insanitySfx_crackling_Cue"
+-- 1.9.85 (user 2026-12-11): a receiver pickup sound on every answer, and a random one of the user's three jingles
+-- (mod\assets\phone\money_*.wav, played through sikke.lua's MediaPlayer voice) when the money outcome pays.
+local PICKUP = nil   -- PICKUP_ASSET
+local TUNES = { "money_upgrade.wav", "money_promo.wav", "money_success.wav" }
+local PDIR = (((debug.getinfo(1, "S").source or ""):match("^@(.*[\\/])") or ""):gsub("[\\/]Scripts[\\/]$", "\\")) .. "assets\\phone\\"
 local SPARK = "/Game/audio/effects/sparkSh_Cue.sparkSh_Cue"
 local SK_LINES = { "hello", "what", "no", "no_dont", "no_long", "yes", "yeah", "yes_girl", "shock_it" }
 local MISSED = {
@@ -318,7 +326,18 @@ PAY.money = function(R)
     local n = math.random(1, math.max(1, math.floor(S.ph_money_max)))
     local g = H.gamemode()
     local ok = g and pcall(function() g:addPoints(n) end)
-    return ok and string.format("$%d given (mainGamemode:addPoints)", n) or "addPoints failed"
+    if not ok then return "addPoints failed" end
+    local tune = "off"
+    if S.ph_money_tune ~= 0 then
+        local f = PDIR .. TUNES[math.random(#TUNES)]
+        if not HAUNT_SIKKE then tune = "no jingle (sikke.lua's voice player not loaded)"
+        else
+            local cam = H.camera() or R.at
+            H.after(0.5, function() local okt, e = HAUNT_SIKKE.say(f, cam, S.ph_tune_vol, false); if not okt then log("jingle failed: " .. tostring(e)) end end)
+            tune = f:match("([^\\/]+)$")
+        end
+    end
+    return string.format("$%d given (mainGamemode:addPoints), jingle %s", n, tune)
 end
 for id in pairs(TIER) do PAY[id] = function(R) local ok, m = tier_run(id); return m end end
 
@@ -351,10 +370,12 @@ local function answer(R)
     if out == "basic" then log("they clicked it: it keeps ringing (can't be answered)"); return end
     if out == "nonstop" then
         if R.ns then return end
+        if PICKUP and S.ph_pickup_vol > 0 then pcall(H.play_at, PICKUP, R.at, S.ph_pickup_vol, true) end
         R.ns = os.clock(); R.gap = 1.2; R.left = math.max(R.left, 9)
         log("won't stop: they clicked it, it rings faster")
         return
     end
+    if PICKUP and S.ph_pickup_vol > 0 then pcall(H.play_at, PICKUP, R.at, S.ph_pickup_vol, true) end   -- the receiver lifted
     local m = "?"
     local ok, e = pcall(function() m = PAY[out](R) end)
     if not ok then m = "ERROR " .. tostring(e) end
