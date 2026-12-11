@@ -1,7 +1,7 @@
 # Changelog
 
 ## 1.9.94
-- **The phone: you hear the receiver being picked up when you answer** (our own synthesized handset lift, the game has none), and it is ready for a happy jingle (one of three) when it pays out money. F7 > Debug > Scare tuning > Phone spook: jingle on/off, jingle volume, pickup volume. The jingle files are not in this build yet.
+- **The phone: you hear the receiver being picked up when you answer** (our own synthesized handset lift, the game has none), and when the phone pays out money a happy jingle plays (one of three). F7 > Debug > Scare tuning > Phone spook: jingle on/off, jingle volume, pickup volume.
 
 ## 1.9.93
 - **Sikke behind you no longer just stands there.** Each time he picks one of 7 endings: gone in a shadow poof with a sound, charges you (knock-down + SHOCK), runs away, runs away and turns up behind you again later, crawls off on all fours, follows you (right behind you every time you look away), or says something and vanishes. Never noticed for 25 s: the ending happens anyway.
