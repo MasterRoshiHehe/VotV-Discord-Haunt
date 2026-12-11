@@ -41,11 +41,12 @@ times. Every scare is time-limited, never hurts you, never touches story events 
   `haunt-bus`, every player's HauntBot keeps one message there with its game's state (online, Haunt on/off, Spook
   Points, cooldowns, asleep/paused), and board scares travel there as short bot messages that are deleted after use.
   Only people who can see that channel see them; no token, file path or Discord user data is in them.
-- **Phone app (Haunt Companion, optional, off by default).** Friends can scare you from an Android phone only if
+- **Phone app (Haunt Companion, optional, off by default).** Friends can scare you from an Android phone directly if
   you tick *Phone app* in HauntBot's window (button *Phone app*). Then HauntBot keeps one outgoing connection to the
   Haunt relay (`haunt-relay.votvhaunt.workers.dev`, a small open-source program in `relay/` on Cloudflare) and
   answers phone commands exactly like Discord's slash commands: same role check, blocks, prices and cooldowns
-  (no PANIC: only the player can press it). Your bot token never leaves your PC. The relay key in `%LOCALAPPDATA%\VotV\haunt_phone.txt` only lets
+  (no PANIC: only the player can press it). If you leave it off, a friend's phone can still reach you through *their own* HauntBot, which passes the scare on in
+  #haunt-bus like its window does (their Spook Points, your HauntBot's usual checks; no voice clips or sounds that way). Your bot token never leaves your PC. The relay key in `%LOCALAPPDATA%\VotV\haunt_phone.txt` only lets
   HauntBot join that relay. Phones log in with Discord (only your name and server list, scopes `identify guilds`);
   the relay keeps no Discord token. Controlling *your own* HauntBot from the phone (the *Your PC* page) needs a
   6-digit code shown in your HauntBot window. The app (`android/`) is built by GitHub from this repository and

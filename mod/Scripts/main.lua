@@ -11,7 +11,7 @@
 --   haunt_wallets.txt   every haunter's Spook Points wallet (key=points at version day), kept across restarts
 --   haunt.log           what happened and why
 
-local VERSION = "haunt 1.9.91"
+local VERSION = "haunt 1.9.93"
 
 -------------------------------------------------------------------------------- files
 local base = (os.getenv("LOCALAPPDATA") or ".") .. "\\VotV\\"
@@ -2979,7 +2979,20 @@ end
 if HAUNT_CAM then
     local okc, ec = pcall(HAUNT_CAM.init, { S = S, log = log, valid = valid, camera = camera, around = around, gps = gps, player = player,
         after = after, feet_z = feet_z, dist = dist, loc = loc, trace = trace, gamemode = gamemode, play_at = play_at,
-        spawn_facing = function(...) return spawn_facing(...) end, figure_setup = function(...) return figure_setup(...) end }, EFFECTS)
+        spawn_facing = function(...) return spawn_facing(...) end, figure_setup = function(...) return figure_setup(...) end,
+        -- 1.9.90 Sikke at the lens outcomes: heat band, a free Sikke spook (as the phone's run_free), a door bang
+        heat_band = function() if FXF.heat and FXF.heat.band then local ok, b = pcall(FXF.heat.band); if ok then return b end end; return 1 end,
+        run_free = function(n, why)
+            local e = EFFECTS[n]
+            if not e or (S["fx_" .. n] or 0) == 0 then return false, n .. " is off" end
+            local b = blocked()
+            if b then return false, b end
+            local ok, done, msg = pcall(e.run, {}, false)
+            if not ok then log("ERROR in " .. n .. " (" .. tostring(why) .. "): " .. tostring(done)); return false, "error" end
+            if done then log(string.format("%s ran %s for free: %s", tostring(why), n, tostring(msg))) end
+            return done, msg
+        end,
+        door = function() local ok, m = fx_door(); if ok then return ok, m end; return FXF.knock(false) end }, EFFECTS)
     if not okc then log("camera.lua init failed: " .. tostring(ec)); HAUNT_CAM = nil end
 end
 -- 1.9.84 the phone (phone.lua). run_free: a scare run by the phone itself (no charge, no cooldown; its own rules
@@ -4070,7 +4083,7 @@ end
 -- key|label|kind|default|min|max|step per row) into %LOCALAPPDATA%\VotV\ at its start; Haunt shows the rows on a
 -- top-page link and writes the values to <id>_settings.txt (key=value), which that mod re-reads by itself. No file,
 -- no page, so players without the mod see nothing.
-FM.EXT = { "jeepfix", "seasonweeks" }
+FM.EXT = { "jeepfix", "gradualseasons" }
 FM.ext = {}
 function FM.ext_load(id)
     local f = io.open(base .. id .. "_menu.txt", "r")

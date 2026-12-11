@@ -34,6 +34,23 @@ M.DEFS = {
     { key = "sk_charge_wait", label = "Sikke big: stands before sprinting (s)", kind = "num", def = 0.5, min = 0, max = 3, step = 0.1 },
     { key = "sk_glue_cm", label = "Sikke big: face distance at SHOCK (cm)", kind = "num", def = 40, min = 15, max = 120, step = 5 },
     { key = "sk_bh_m", label = "Sikke behind you: distance behind (m)", kind = "num", def = 2.5, min = 1, max = 6, step = 0.5 },
+    { key = "sk_be_wait", label = "Sikke behind you: never noticed, ends after (s)", kind = "num", def = 25, min = 5, max = 120, step = 5 },
+    { key = "sk_be_poof", label = "Sikke behind you ending: shadow poof + sound", kind = "tog", def = 1 },
+    { key = "sk_be_charge", label = "Sikke behind you ending: charges you, knock-down, SHOCK", kind = "tog", def = 1 },
+    { key = "sk_be_run", label = "Sikke behind you ending: runs away", kind = "tog", def = 1 },
+    { key = "sk_be_run_back", label = "Sikke behind you ending: runs away, then behind you again", kind = "tog", def = 1 },
+    { key = "sk_be_crawl", label = "Sikke behind you ending: crawls away on all fours", kind = "tog", def = 1 },
+    { key = "sk_be_follow", label = "Sikke behind you ending: follows you (behind you at every look-away)", kind = "tog", def = 1 },
+    { key = "sk_be_talk", label = "Sikke behind you ending: says something, then gone", kind = "tog", def = 1 },
+    { key = "sk_be_charge_ms", label = "Sikke behind you charge: speed (m/s)", kind = "num", def = 7, min = 2, max = 15, step = 0.5 },
+    { key = "sk_be_run_m", label = "Sikke behind you run away: distance (m)", kind = "num", def = 10, min = 4, max = 25, step = 1 },
+    { key = "sk_be_run_ms", label = "Sikke behind you run away: speed (m/s)", kind = "num", def = 5.5, min = 2, max = 12, step = 0.5 },
+    { key = "sk_be_back_min", label = "Sikke behind you run + back: back after at least (s)", kind = "num", def = 8, min = 2, max = 60, step = 1 },
+    { key = "sk_be_back_max", label = "Sikke behind you run + back: back after at most (s)", kind = "num", def = 20, min = 2, max = 120, step = 1 },
+    { key = "sk_be_crawl_s", label = "Sikke behind you crawl: crawls for up to (s)", kind = "num", def = 8, min = 2, max = 20, step = 1 },
+    { key = "sk_be_follow_s", label = "Sikke behind you follow: follows for up to (s)", kind = "num", def = 25, min = 5, max = 90, step = 5 },
+    { key = "sk_cr_idle", label = "Sikke closer: ends if not looked at for (s)", kind = "num", def = 20, min = 5, max = 120, step = 5 },
+    { key = "sk_cr_far_m", label = "Sikke closer: ends if you walk this far away (m)", kind = "num", def = 10, min = 4, max = 30, step = 1 },
     { key = "sk_cr_start", label = "Sikke closer: starts this far behind (m)", kind = "num", def = 6, min = 2, max = 12, step = 0.5 },
     { key = "sk_cr_step", label = "Sikke closer: step per look-away (m)", kind = "num", def = 1.2, min = 0.3, max = 3, step = 0.1 },
     { key = "sk_cr_end", label = "Sikke closer: SHOCK when looked at within (m)", kind = "num", def = 1.2, min = 0.6, max = 3, step = 0.1 },
@@ -99,7 +116,14 @@ M.TESTS = {
     { id = "sk_t_peek", label = "Sikke: peek from a doorway 3-20 m away", fx = "sk_peek" },
     { id = "sk_t_peek_hold", label = "Sikke: peek, STAYS 60 s looping (for screenshots)", fx = "sk_peek", args = { hold = true }, free = true },
     { id = "sk_t_window", label = "Sikke: face in the nearest window", fx = "sk_window" },
-    { id = "sk_t_behind", label = "Sikke: behind you (turn around)", fx = "sk_behind" },
+    { id = "sk_t_behind", label = "Sikke: behind you (turn around), random ending", fx = "sk_behind" },
+    { id = "sk_t_behind_poof", label = "Sikke: behind you, ending: shadow poof", fx = "sk_behind", args = { ending = "poof" } },
+    { id = "sk_t_behind_charge", label = "Sikke: behind you, ending: charges you", fx = "sk_behind", args = { ending = "charge" } },
+    { id = "sk_t_behind_run", label = "Sikke: behind you, ending: runs away", fx = "sk_behind", args = { ending = "run" } },
+    { id = "sk_t_behind_run_back", label = "Sikke: behind you, ending: runs away, comes back", fx = "sk_behind", args = { ending = "run_back" } },
+    { id = "sk_t_behind_crawl", label = "Sikke: behind you, ending: crawls away", fx = "sk_behind", args = { ending = "crawl" } },
+    { id = "sk_t_behind_follow", label = "Sikke: behind you, ending: follows you", fx = "sk_behind", args = { ending = "follow" } },
+    { id = "sk_t_behind_talk", label = "Sikke: behind you, ending: says something", fx = "sk_behind", args = { ending = "talk" } },
     { id = "sk_t_closer", label = "Sikke: closer every time you look away (ends in SHOCK)", fx = "sk_closer" },
     { id = "sk_t_screen", label = "Sikke: behind you at a screen (sit at a computer first)", fx = "sk_screen" },
     { id = "sk_t_creep", label = "Sikke: behind you, then closer (ends in SHOCK)", fx = "sk_creep" },
@@ -1428,6 +1452,7 @@ end
 -- Like the game's mannequins (mokujin) that turn up behind the player: spawned only where the player can't see,
 -- on a real floor with room for the body and a clear line to the camera (so turning around shows him).
 local BH = { gen = 0, b = nil }
+local bh_end, bh_pick, bh_clips   -- 1.9.93 endings, defined after nav_path (below hide and seek)
 local function bh_busy() return BH.b and not BH.b.dead end
 local function bh_head(p) return { X = p.X, Y = p.Y, Z = p.Z + 150 } end
 -- a spot d cm behind the player (within +-50 deg of straight behind), unseen now
@@ -1462,11 +1487,12 @@ local function bh_shock(b, gen, why)
     H.after(math.max(1.0, (M.len("shock") or 1.5) - 0.6), function() if BH.gen == gen then body_kill(b, "SHOCK done") end end)
 end
 -- A: turn around and he's there; "Heeere", gone a second later
-local function behind_run(fixed)
+local function behind_run(fixed, forced)
     if bh_busy() then return false, "Sikke is already behind someone" end
     local p = behind_spot(S.sk_bh_m * 100)
     if not p then return false, "no free floor behind the player (wall or drop behind)" end
-    local b, why = M.body_spawn(p, face(p, cam_rot()), { "idle" }, "behind")
+    local ending = bh_pick(forced)
+    local b, why = M.body_spawn(p, face(p, cam_rot()), bh_clips({ "idle" }, ending), "behind")
     if not b then return false, "body: " .. tostring(why) end
     BH.b = b; BH.gen = BH.gen + 1
     local gen, t0, said = BH.gen, os.clock(), false
@@ -1480,29 +1506,31 @@ local function behind_run(fixed)
             hallu("behind you: turned around")
             M.say("heeere", bh_head(p), 1.3, false)
             log("behind: player turned around and saw him")
-            H.after(1.0, function() if BH.gen == gen then body_poof(b, "seen: Heeere, gone") end end)
+            H.after(1.0, function() bh_end(b, gen, p, ending, "behind", true, "seen, after Heeere") end)
             return
         end
-        if c and H.dist(c, bh_head(p)) < 100 then body_poof(b, "player within 1 m"); return end
-        if os.clock() - t0 > (fixed and 30 or 45) then body_poof(b, "never turned around"); return end
+        if c and H.dist(c, bh_head(p)) < 100 then body_poof(b, "player within 1 m", nil, true); return end
+        if os.clock() - t0 > S.sk_be_wait then bh_end(b, gen, p, ending, "behind", false, "never turned around"); return end
         H.after(0.1, watch)
     end
     watch()
-    return true, string.format("Sikke stands %.1f m behind the player", S.sk_bh_m)
+    return true, string.format("Sikke stands %.1f m behind the player (ending: %s)", S.sk_bh_m, ending)
 end
 -- B and the mix: Weeping-Angel creep. He only moves while unseen: every look-away brings him sk_cr_step closer
 -- (same bearing from the player). At sk_cr_end he waits; the next look = SHOCK. Looking away for sk_cr_wait s
 -- straight = he's at the shoulder at once.
-local function creep_run(fixed, start_m, first_line, tag)
+local function creep_run(fixed, start_m, first_line, tag, forced)
     if bh_busy() then return false, "Sikke is already behind someone" end
     local p = behind_spot(start_m * 100)
     if not p then return false, "no free floor behind the player (wall or drop behind)" end
-    local b, why = M.body_spawn(p, face(p, cam_rot()), { "idle", "scream" }, tag)
+    local ending = bh_pick(forced)
+    local b, why = M.body_spawn(p, face(p, cam_rot()), bh_clips({ "idle", "scream" }, ending), tag)
     if not b then return false, "body: " .. tostring(why) end
     BH.b = b; BH.gen = BH.gen + 1
     local gen, t0 = BH.gen, os.clock()
     M.body_play(b, "idle", true)
     local seen_now, ever_seen, unseen_t, steps, first = false, false, nil, 0, true
+    local last_evt = os.clock()   -- 1.9.93: last look or step; no stand-off forever
     local function watch()
         if BH.gen ~= gen or b.dead then return end
         local c = cam_rot()
@@ -1518,6 +1546,7 @@ local function creep_run(fixed, start_m, first_line, tag)
             end
             if d <= S.sk_cr_end * 100 + 10 then bh_shock(b, gen, "looked at him at " .. string.format("%.1f m", d / 100)); return end
             ever_seen, seen_now, unseen_t = true, true, nil
+            last_evt = os.clock()
         else
             if seen_now then seen_now = false; unseen_t = os.clock() end
             -- moves once per look-away, a beat after the player turns away
@@ -1527,7 +1556,7 @@ local function creep_run(fixed, start_m, first_line, tag)
                 local q = H.around({ X = c.X, Y = c.Y, Z = p.Z }, face(c, p), nd, 0)
                 local f = floor_at({ X = q.X, Y = q.Y, Z = p.Z + 100 })
                 if f and math.abs(f - p.Z) < 60 and body_room({ X = q.X, Y = q.Y, Z = f }) and aim_off(bh_head(q)) > 60 then
-                    q.Z = f; p = q; steps = steps + 1
+                    q.Z = f; p = q; steps = steps + 1; last_evt = os.clock()
                     bh_put(b, p)
                     H.play_at(STEP_IN, p, 0.9, true)
                     log(string.format("%s: step %d, now %.1f m away", tag, steps, nd / 100))
@@ -1536,11 +1565,17 @@ local function creep_run(fixed, start_m, first_line, tag)
             -- at sk_cr_end he stops and waits for the next look
         end
         if d < 60 then bh_shock(b, gen, "player walked into him"); return end
-        if os.clock() - t0 > (fixed and 90 or S.sk_cr_max_s) then body_poof(b, "time"); return end
+        -- 1.9.93 (user: he just kept standing behind them): a random ending when not looked at for a while, when
+        -- they walk off, or at the time limit
+        local idle = ever_seen and S.sk_cr_idle or S.sk_be_wait
+        local why_end = (os.clock() - t0 > (fixed and 90 or S.sk_cr_max_s)) and "time"
+            or (os.clock() - last_evt > idle and string.format("not looked at for %.0f s", idle))
+            or (ever_seen and d > S.sk_cr_far_m * 100 and string.format("player walked %.1f m away", d / 100)) or nil
+        if why_end then bh_end(b, gen, p, ending, tag, vis, why_end); return end
         H.after(0.1, watch)
     end
     watch()
-    return true, string.format("Sikke creeps up from %.1f m behind the player", start_m)
+    return true, string.format("Sikke creeps up from %.1f m behind the player (ending: %s)", start_m, ending)
 end
 -- C: while the player uses a computer/screen he stands right behind; leave the screen -> one blink, gone
 local function screen_run(fixed)
@@ -2542,16 +2577,230 @@ local function chair_run(fixed)
     return true, "Sikke waits for the player to look away from the chairs"
 end
 
+-------------------------------------------------------------------------------- behind you: random endings (1.9.93)
+-- User 2026-12-10: "sikke behind you ... doesn't disappear ... he just keeps standing behind you until you go to him.
+-- have some random outcomes like: despawning in a shadow poof with a sound, charging the player, running away,
+-- running away and then appearing behind the player again ... think in stuff like this ... utilize animations and
+-- sounds". One ending is picked when the spook starts (its clips are built into the body then), from the ones switched
+-- on in F7 (sk_be_*). Used by sk_behind (after "Heeere", or when never noticed) and by closer / behind-then-closer
+-- when he is not looked at for sk_cr_idle s, the player walks off, or sk_cr_max_s runs out. Every ending removes him
+-- (poof or plain cut for the attack) and is capped in time; M.stop / PANIC kill the body and voices on every path.
+local BH_ENDS = { "poof", "charge", "run", "run_back", "crawl", "follow", "talk" }
+local BH_CLIPS = { poof = {}, charge = { "run", "scream" }, run = { "run" }, run_back = { "run" }, crawl = { "crawl" }, follow = {}, talk = {} }
+local TALK = { "hello", "look_at_you", "help_me", "how" }
+bh_pick = function(forced)
+    if forced and BH_CLIPS[forced] then return forced end
+    local list = {}
+    for _, e in ipairs(BH_ENDS) do if (S["sk_be_" .. e] or 1) ~= 0 then list[#list + 1] = e end end
+    if #list == 0 then return "poof" end
+    return list[math.random(#list)]
+end
+bh_clips = function(base, ending)
+    local out, have = {}, {}
+    for _, c in ipairs(base) do out[#out + 1] = c; have[c] = true end
+    for _, c in ipairs(BH_CLIPS[ending] or {}) do if not have[c] then out[#out + 1] = c; have[c] = true end end
+    return out
+end
+-- a floor point ~m metres from p, away from the camera (+- spread), with a navmesh route (or a clear straight line)
+local function away_route(p, c, m)
+    local base = face(c, p)
+    for _, da in ipairs({ 0, 30, -30, 60, -60, 90, -90 }) do
+        local q = H.around({ X = p.X, Y = p.Y, Z = p.Z }, base + da, m * 100, 0)
+        local f = floor_at({ X = q.X, Y = q.Y, Z = p.Z + 100 })
+        if f and math.abs(f - p.Z) < 120 then
+            q.Z = f
+            local path = nav_path({ X = p.X, Y = p.Y, Z = p.Z + 40 }, { X = q.X, Y = q.Y, Z = q.Z + 40 })
+            if path then return path end
+            if clear({ X = p.X, Y = p.Y, Z = p.Z + 60 }, { X = q.X, Y = q.Y, Z = q.Z + 60 }) then return { { X = p.X, Y = p.Y, Z = p.Z }, q } end
+        end
+    end
+end
+-- move body b along pts at speed (cm/s), facing the way it goes; footsteps every step_s; done(at) at the end or at cap s
+local function bh_move(b, alive, pts, speed, step_s, step_vol, cap, done)
+    local k, tl, st = 2, os.clock(), os.clock()
+    local cur = { X = pts[1].X, Y = pts[1].Y, Z = pts[1].Z }
+    local last_step = st
+    local function step()
+        if not alive() or b.dead then return end
+        local now = os.clock()
+        local left = speed * math.min(0.1, now - tl); tl = now
+        while left > 0 and k <= #pts do
+            local tgt = pts[k]
+            local d = H.dist(cur, tgt)
+            if d <= left then cur = { X = tgt.X, Y = tgt.Y, Z = tgt.Z }; left = left - d; k = k + 1
+            else local r = left / d; cur = { X = cur.X + (tgt.X - cur.X) * r, Y = cur.Y + (tgt.Y - cur.Y) * r, Z = cur.Z + (tgt.Z - cur.Z) * r }; left = 0 end
+        end
+        local fz = floor_at({ X = cur.X, Y = cur.Y, Z = cur.Z + 60 }) or cur.Z
+        local at = { X = cur.X, Y = cur.Y, Z = fz }
+        local tgt = pts[math.min(k, #pts)]
+        pcall(function() b.a:K2_SetActorLocationAndRotation(at, { Pitch = 0, Yaw = face(at, tgt), Roll = 0 }, false, {}, true) end)
+        if step_s and now - last_step >= step_s then last_step = now; H.play_at(STEP_IN, at, step_vol, true) end
+        if k > #pts or now - st > cap then done(at); return end
+        H.after(0.03, step)
+    end
+    step()
+end
+-- ending runner. b = body, p = his feet spot, tag = log name, was_seen = the player is looking at him now
+bh_end = function(b, gen, p, ending, tag, was_seen, why)
+    local function alive() return BH.gen == gen and not b.dead end
+    if not alive() then return end
+    local c, yaw = cam_rot()
+    local head = bh_head(p)
+    log(string.format("%s: ending '%s' (%s)", tag, ending, tostring(why)))
+    if not c then body_poof(b, tag .. ": no camera", nil, true); return end
+    local function gone(at, quiet)
+        if not alive() then return end
+        local h2 = at and bh_head(at) or head
+        if seen(h2, 60) then body_poof(b, tag .. ": " .. ending .. " done", nil, true)
+        elseif quiet then body_kill(b, tag .. ": " .. ending .. " done, out of sight")
+        else body_poof(b, tag .. ": " .. ending .. " done") end
+    end
+    if ending == "poof" then
+        -- shadow poof with the scare sound, seen or not (user: "with a sound")
+        body_poof(b, tag .. ": poof", nil, true)
+        if not was_seen then sting_at(head, 0.9) end
+    elseif ending == "charge" then
+        -- turns, sprints at the player, knocks them over, "SHOCK" in their face, gone (plain cut: an attack)
+        say_any(pool({ "shock_it", "yeah", "come" }), head, 1.6, false)
+        M.body_play(b, "run", true, nil, S.sk_run_x)
+        local from, tc = { X = p.X, Y = p.Y, Z = p.Z }, os.clock()
+        local T = math.max(0.35, H.dist(c, p) / 100 / S.sk_be_charge_ms)
+        local function run()
+            if not alive() then return end
+            local cc, yy = cam_rot()
+            if not cc then body_kill(b, tag .. ": charge, no camera"); return end
+            local goal = H.around(cc, yy, S.sk_glue_cm, 0); goal.Z = cc.Z - 165 + S.sk_glue_up
+            local f = math.min(1, (os.clock() - tc) / T)
+            local at = { X = from.X + (goal.X - from.X) * f, Y = from.Y + (goal.Y - from.Y) * f, Z = from.Z + (goal.Z - from.Z) * f }
+            pcall(function() b.a:K2_SetActorLocationAndRotation(at, { Pitch = 0, Yaw = face(at, cc), Roll = 0 }, false, {}, true) end)
+            if math.floor((os.clock() - tc) / 0.25) ~= math.floor((os.clock() - tc - 0.02) / 0.25) then H.play_at(STEP_IN, at, 2.0, true) end
+            if f < 1 then H.after(0.02, run); return end
+            local kd = false
+            if S.sk_knock == 1 then kd = knock_down() end
+            M.body_play(b, "scream", false)
+            M.say("shock", H.around(cc, yy, 30, -10), S.sk_shock_vol, false)
+            layer(JUMP, cc, 1.6); hallu(tag .. ": charge")
+            log(tag .. ": charged the player" .. (kd and ", knocked down" or ""))
+            local tk = os.clock()
+            local function hold()
+                if not alive() then return end
+                if not kd or os.clock() - tk >= S.sk_knock_s then face_put(b) end
+                if os.clock() - tk > (kd and S.sk_knock_s or 0) + math.max(1.0, (M.len("shock") or 1.5) - 0.6) then
+                    body_kill(b, tag .. ": charge done")
+                    if kd then H.after(1.0, function() get_up(tag .. " charge") end) end
+                    return
+                end
+                H.after(0.02, hold)
+            end
+            hold()
+        end
+        run()
+    elseif ending == "run" or ending == "run_back" then
+        local path = away_route(p, c, S.sk_be_run_m)
+        if not path then log(tag .. ": no room to run away, poof instead"); body_poof(b, tag .. ": poof (no room to run)", nil, true); return end
+        if math.random() < 0.5 then say_any(pool({ "no1", "no2", "no3", "no4", "no5", "no6", "no7", "no8" }), head, 1.2, false) end
+        M.body_play(b, "run", true, nil, S.sk_run_x)
+        bh_move(b, alive, path, S.sk_be_run_ms * 100, 0.28, 1.6, 5, function(at)
+            if ending == "run" then gone(at, true); return end
+            -- gone round the corner... then back behind the player a while later
+            body_kill(b, tag .. ": ran off, comes back")
+            local back = rnd(S.sk_be_back_min, math.max(S.sk_be_back_min, S.sk_be_back_max))
+            log(string.format("%s: ran off %.1f m, back behind the player in %.0f s", tag, H.dist(p, at) / 100, back))
+            H.after(back, function()
+                if BH.gen ~= gen then return end
+                local q = behind_spot(S.sk_bh_m * 100)
+                if not q then log(tag .. ": no free floor behind the player to come back"); BH.b = nil; return end
+                local b2 = M.body_spawn(q, face(q, cam_rot()), { "idle" }, tag .. " back")
+                if not b2 then BH.b = nil; return end
+                BH.b = b2
+                M.body_play(b2, "idle", true)
+                H.play_at(STEP_IN, q, 0.8, true)
+                local t2, said = os.clock(), false
+                local function w2()
+                    if BH.gen ~= gen or b2.dead then return end
+                    if not said then bh_put(b2, q) end
+                    if not said and seen(bh_head(q), 30) then
+                        said = true
+                        hallu(tag .. ": back behind you")
+                        say_any(pool({ "heeere", "hello", "look_at_you" }), bh_head(q), 1.3, false)
+                        log(tag .. ": back behind the player, seen")
+                        H.after(1.2, function() if BH.gen == gen then body_poof(b2, tag .. ": back, seen, gone", nil, true) end end)
+                        return
+                    end
+                    local cc = cam_rot()
+                    if cc and H.dist(cc, bh_head(q)) < 100 then body_poof(b2, tag .. ": back, player within 1 m", nil, true); return end
+                    if os.clock() - t2 > S.sk_be_wait then
+                        M.say("heeere", bh_head(q), 1.0, false)
+                        H.after(1.5, function() if BH.gen == gen then body_poof(b2, tag .. ": back, never noticed", nil, true) end end)
+                        return
+                    end
+                    H.after(0.1, w2)
+                end
+                w2()
+            end)
+        end)
+    elseif ending == "crawl" then
+        -- drops down and crawls off on all fours, then gone in the smoke
+        local path = away_route(p, c, 5)
+        if not path then body_poof(b, tag .. ": poof (no room to crawl)", nil, true); return end
+        M.body_play(b, "crawl", true, nil, 1.3)
+        H.play_at(STEP_IN, p, 1.2, true)
+        bh_move(b, alive, path, S.sk_hs_crawl * 130, 0.6, 0.7, S.sk_be_crawl_s, function(at) gone(at, false) end)
+    elseif ending == "follow" then
+        -- he follows: every time the player looks away he is right behind again (footstep), for sk_be_follow_s;
+        -- caught looking: "look at you" and gone
+        local t0, cur, moved = os.clock(), p, 0
+        local function f()
+            if not alive() then return end
+            local cc = cam_rot()
+            if not cc then body_poof(b, tag .. ": follow, no camera", nil, true); return end
+            local hh = bh_head(cur)
+            if seen(hh, 30) and moved > 0 then
+                say_any(pool({ "look_at_you", "heeere", "hello" }), hh, 1.2, false)
+                hallu(tag .. ": follow, caught")
+                log(string.format("%s: follow, caught after %d moves", tag, moved))
+                H.after(1.0, function() if alive() then body_poof(b, tag .. ": follow, seen", nil, true) end end)
+                return
+            end
+            if aim_off(hh) > 100 or H.dist(cc, hh) > S.sk_bh_m * 100 + 150 then
+                local q = behind_spot(S.sk_bh_m * 100)
+                if q and H.dist(q, cur) > 80 then cur = q; bh_put(b, q); moved = moved + 1; H.play_at(STEP_IN, q, 1.0, true) end
+            end
+            if os.clock() - t0 > S.sk_be_follow_s then gone(cur, false); return end
+            H.after(0.25, f)
+        end
+        H.after(0.8, f)
+    else   -- talk
+        local line = pool(TALK)[math.random(#pool(TALK))]
+        M.say(line, head, 1.1, false)
+        local rec = find_vo(line)
+        local ta = os.clock()
+        local function t()
+            if not alive() then return end
+            local we = words_end(rec)
+            if (we and os.clock() >= we + 0.3) or not rec or rec.done or os.clock() - ta > 6 then body_poof(b, tag .. ": talk (" .. line .. ")", nil, true); return end
+            H.after(0.05, t)
+        end
+        t()
+    end
+end
+
+local function bh_stop(why)
+    BH.gen = BH.gen + 1
+    if BH.b and not BH.b.dead then body_kill(BH.b, why or "stop") end
+    BH.b = nil
+    get_up(why or "stop")
+end
 M.EFFECTS = {
     sk_chair  = { cost = 4,  cd = 900,  stop = function(why) ch_cleanup(why or "stop") end, run = function(_, fixed) return chair_run(fixed) end },   -- 1.9.87
     sk_mann   = { cost = 4,  cd = 900,  stop = function(why) mn_cleanup(why or "stop") end, run = function(_, fixed) return mann_run(fixed) end },
     sk_shock  = { cost = 12, cd = 2400, stop = function(why) big_cleanup(why or "stop") end, run = function(_, fixed) return shock_run(fixed) end },
     sk_peek   = { cost = 4,  cd = 900,  stop = function() PK.gen = PK.gen + 1 end, run = function(a, fixed) return peek_run(fixed, a and a.hold) end },
     sk_dont   = { cost = 2,  cd = 600,  stop = function() DD.gen = DD.gen + 1 end, run = function(_, fixed) return dont_run(fixed) end },
-    sk_behind = { cost = 3,  cd = 600,  stop = function() BH.gen = BH.gen + 1 end, run = function(_, fixed) return behind_run(fixed) end },
-    sk_screen = { cost = 4,  cd = 900,  stop = function() BH.gen = BH.gen + 1 end, run = function(_, fixed) return screen_run(fixed) end },
-    sk_closer = { cost = 7,  cd = 1500, stop = function() BH.gen = BH.gen + 1 end, run = function(_, fixed) return creep_run(fixed, S.sk_cr_start, nil, "closer") end },
-    sk_creep  = { cost = 8,  cd = 1800, stop = function() BH.gen = BH.gen + 1 end, run = function(_, fixed) return creep_run(fixed, S.sk_bh_m, "heeere", "creep") end },
+    sk_behind = { cost = 3,  cd = 600,  stop = bh_stop, run = function(a, fixed) return behind_run(fixed, a and a.ending) end },
+    sk_screen = { cost = 4,  cd = 900,  stop = bh_stop, run = function(_, fixed) return screen_run(fixed) end },
+    sk_closer = { cost = 7,  cd = 1500, stop = bh_stop, run = function(_, fixed) return creep_run(fixed, S.sk_cr_start, nil, "closer") end },
+    sk_creep  = { cost = 8,  cd = 1800, stop = bh_stop, run = function(_, fixed) return creep_run(fixed, S.sk_bh_m, "heeere", "creep") end },
     sk_hide   = { cost = 11, cd = 2400, stop = function(why) hs_cleanup(why or "stop") end, run = function(_, fixed) return hide_run(fixed) end },
     sk_field  = { cost = 12, cd = 2400, stop = function(why) ft_cleanup(why or "stop") end, run = function(_, fixed) return field_run(fixed) end },
     sk_copy   = { cost = 10, cd = 1800, stop = function() CC.gen = CC.gen + 1 end, run = function(_, fixed) return copy_run(fixed) end },

@@ -352,6 +352,12 @@ static partial class HauntBot
             TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "flags", 64 }, { "content", "You are not in that Discord server (any more)." } } } }));
             return;
         }
+        {
+            // a friend without a phone link of their own: this PC passes the scare on through #haunt-bus, like its Player board
+            var dv = d["data"] as Dictionary<string, object>;
+            string vt = dv != null && dv.ContainsKey("phone_via") ? Opt(dv, "player") : null;
+            if (vt != null && !ForMe(vt)) { PhForward(id, tok, gid, user, dv, vt); return; }
+        }
         d.Remove("user");
         member = new Dictionary<string, object>(member);
         member["user"] = user;   // the name and id the relay got from the friend's Discord login
@@ -389,6 +395,15 @@ static partial class HauntBot
         var args = q.ContainsKey("args") ? q["args"] as Dictionary<string, object> : null;
         if (args == null) args = new Dictionary<string, object>();
         if (uid == null || !uid.All(char.IsDigit)) return;
+        string via = Str(args, "via");   // a friend reached through this PC's #haunt-bus (no phone link of their own)
+        if (via != null && (what == "info" || what == "status"))
+        {
+            var r = PhVia(via);
+            if (r == null) return;
+            if (what == "info") PhoneAnswer(q, PhViaInfo(r));
+            else PhoneAnswer(q, new Dictionary<string, object> { { "text", HauntForm.RemoteText(r, "u" + uid) } });
+            return;
+        }
         if (what == "info") PhoneAnswer(q, PhInfo(uid));
         else if (what == "status") PhoneAnswer(q, new Dictionary<string, object> { { "text", PhOwner(uid) && Str(args, "self") == "1" ? StatusText() : StatusText("u" + uid) } });
         else if (what == "pots") PhoneAnswer(q, PhPots(uid));
@@ -757,6 +772,125 @@ static partial class HauntBot
             }
             catch { }
         }
+    }
+
+    // ---------------------------------------------------------------- friends without a phone link (1.9.92)
+    // The phone reaches a player whose own HauntBot has no phone link through any linked HauntBot in the same #haunt-bus:
+    // that PC sends the scare as a board command carrying the phone user's Discord name and id, so the friend's game
+    // charges the phone user's own Spook Points (like a Player board scare). Works with friends' HauntBot 1.9.37 and newer.
+    class PhFwd { public string Iid, Tok, Target; public DateTime At; }
+    static readonly Dictionary<string, PhFwd> phFwd = new Dictionary<string, PhFwd>();
+    class PhWait { public string Uid, Target, Line, Label, Iid, Tok, Name; public DateTime Due; }
+    static readonly List<PhWait> phWaits = new List<PhWait>();
+    static Remote PhVia(string name)
+    {
+        var r = FindOnline(name);
+        return r == null || IsMine(r) ? null : r;
+    }
+    static Dictionary<string, object> PhViaInfo(Remote r)
+    {
+        Func<string, string> v = k => r.Kv.ContainsKey(k) ? r.Kv[k] : "";
+        return new Dictionary<string, object> {
+            { "pid", "via:" + (r.Id ?? Nm(r.Name)) }, { "name", r.Name }, { "player", r.Name }, { "multi", true }, { "ver", "" }, { "running", true }, { "state", v("state") },
+            { "game", v("game") == "1" }, { "enabled", v("enabled") == "1" }, { "allow_discord", v("allow_discord") != "0" }, { "modver", v("version") },
+            { "me", false }, { "owner", false }, { "notify", false }, { "via", true }, { "via_name", Me },
+            { "role", roleName }, { "max_delay", maxDelay }, { "per_friend", perFriend }, { "cooldown", cooldown }, { "skip_max", SkipMax() }, { "voice_seconds", 10 }, { "clip_mb", maxClipMb },
+            { "email_from", EmailFrom }, { "help", HauntHelp.Titles }, { "pooled", Pooled }, { "no_pot", NoPot }, { "new", NewSpooks.Keys.ToArray() },
+            { "tiers", PhTier(BoardTiers(r.Name, true)) }, { "base_tiers", PhTier(BoardTiers(r.Name, false)) },
+            { "base", BoardBasePrices(r.Name).ToDictionary(kv => kv.Key, kv => (object)kv.Value) },
+            { "others", new object[0] }, { "bot", BotName ?? "" } };
+    }
+    static void PhSay(string id, string tok, string text)
+    {
+        TryCallback(id, tok, Json.Serialize(new Dictionary<string, object> { { "type", 4 }, { "data", new Dictionary<string, object> { { "flags", 64 }, { "content", text } } } }));
+    }
+    static void PhFollow(string tok, string text)
+    {
+        try { Http("POST", Api + "/webhooks/" + appId + "/" + tok, Json.Serialize(new Dictionary<string, object> { { "content", text }, { "flags", 64 } }), false); } catch { }
+    }
+    static void PhForward(string id, string tok, string gid, Dictionary<string, object> user, Dictionary<string, object> data, string target)
+    {
+        string uid = Str(user, "id"), un = Str(user, "global_name") ?? Str(user, "username") ?? "friend", cmd = Str(data, "name") ?? "";
+        if (cmd == "haunt-cancel")
+        {
+            int n;
+            lock (phWaits) { n = phWaits.RemoveAll(w => w.Uid == uid); }
+            PhSay(id, tok, n == 0 ? "Nothing of yours is waiting here." : "Cancelled " + n + " waiting scare" + (n == 1 ? "" : "s") + ".");
+            return;
+        }
+        string no = Refusal(uid, gid);
+        if (no != null) { PhSay(id, tok, no); return; }
+        if (!MemberMayScare(gid, uid)) { PhSay(id, tok, "You need the '" + roleName + "' role to scare players."); return; }
+        var r = PhVia(target);
+        if (r == null) { PhSay(id, tok, target + " is not online right now."); return; }
+        if (busChannel == null) { PhSay(id, tok, "Not sent: this server has no #" + BusName + " channel."); return; }
+        string line, label;
+        if (cmd == "spook")
+        {
+            string t = Opt(data, "type") ?? "";
+            if (!Known(t) || Pooled.Contains(t)) { PhSay(id, tok, "Not a scare I can pass on."); return; }
+            string sk = Opt(data, "skip");
+            bool skip = sk != null && (sk == "1" || sk.Equals("true", StringComparison.OrdinalIgnoreCase));
+            line = t + (skip ? " skip=1" : ""); label = Label(t) + (skip ? " (skip the wait)" : "");
+        }
+        else if (cmd == "spook-random") { line = "random"; label = "Random scare"; }
+        else if (cmd == "haunt-email")
+        {
+            string sub = (Opt(data, "subject") ?? "").Trim(), txt = (Opt(data, "text") ?? "").Trim(), fr = Opt(data, "from");
+            int fi;
+            if (sub == "" || txt == "") { PhSay(id, tok, "Write a subject and a text first."); return; }
+            line = "email " + Hex(sub) + " " + Hex(txt) + (fr != null && int.TryParse(fr, out fi) && fi >= 0 && fi < EmailFrom.Length ? " " + fi : "");
+            label = "Email";
+        }
+        else { PhSay(id, tok, "That one only works for players whose own HauntBot has the phone link on."); return; }
+        string why;
+        int delay = CheckDelay(Opt(data, "delay"), uid, out why);
+        if (why != null) { PhSay(id, tok, why); return; }
+        if (delay > 0)
+        {
+            lock (phWaits)
+            {
+                if (phWaits.Count(w => w.Uid == uid) >= perFriend) { PhSay(id, tok, "You already have " + perFriend + " scares waiting. Cancel waiting cancels them."); return; }
+                phWaits.Add(new PhWait { Uid = uid, Target = r.Name, Line = line, Label = label, Iid = id, Tok = tok, Name = un, Due = DateTime.UtcNow.AddSeconds(delay) });
+            }
+            PhSay(id, tok, label + " for " + r.Name + " goes out in " + Span(delay) + " (through " + Me + "'s HauntBot).");
+            new Thread(() =>
+            {
+                Thread.Sleep(delay * 1000);
+                PhWait w;
+                lock (phWaits) { w = phWaits.FirstOrDefault(x => x.Iid == id); if (w != null) phWaits.Remove(w); }
+                if (w != null) PhBusSend(w.Target, w.Line, w.Name, uid, w.Tok, null);
+            }) { IsBackground = true }.Start();
+            return;
+        }
+        PhSay(id, tok, "Sending " + label + " to " + r.Name + "...");
+        PhBusSend(r.Name, line, un, uid, tok, null);
+        LogSpoiler("Phone app: " + un + " (" + GName(gid) + ") " + label + " -> " + r.Name + " (passed on through #" + BusName + ")");
+    }
+    static void PhBusSend(string target, string line, string from, string uid, string tok, string unused)
+    {
+        string rid = Guid.NewGuid().ToString("N").Substring(0, 10);
+        lock (myCmds) myCmds.Add(rid);
+        lock (phFwd) phFwd[rid] = new PhFwd { Tok = tok, Target = target, At = DateTime.UtcNow };
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            string mid = null;
+            try { mid = Str(Json.DeserializeObject(Http("POST", BusUrl(""), BusText("HB1 cmd " + rid + " " + Nm(target) + " " + Nm(from) + " " + uid + "\n" + line), true)) as Dictionary<string, object>, "id"); }
+            catch (Exception e) { PhFollow(tok, "Not sent: " + e.Message); }
+            Thread.Sleep(30000);
+            if (mid != null) try { Http("DELETE", BusUrl("/" + mid), null, true); } catch { }
+            Thread.Sleep(15 * 60000);   // a scare that waits (player asleep/paused) answers again when it plays
+            lock (myCmds) myCmds.Remove(rid);
+            lock (phFwd) phFwd.Remove(rid);
+        });
+    }
+    // HB1 res for a phone-forwarded command: the friend's game's answer goes to the phone, not this PC's board log
+    static bool PhoneBusRes(string rid, string player, string text)
+    {
+        PhFwd f;
+        lock (phFwd) if (!phFwd.TryGetValue(rid, out f)) return false;
+        PhFollow(f.Tok, "[" + player + "] " + text);
+        return true;
     }
 }
 

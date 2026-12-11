@@ -106,12 +106,28 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun pickGuild(g: String) { guild = g; store.guild = g; infos.clear(); selected = null; pots = emptyList(); rituals = emptyList(); viewModelScope.launch { refreshInfo() } }
     fun isMine(i: Info?) = i != null && (i.me || i.owner)
     // the board's list: players whose HauntBot has the phone link (yourself only with "Show me too"), Everyone with 2+
-    fun boardGates(): List<Gate> = gatesHere().filter { showMe || !isMine(infos[it.gate]) }
-    fun boardHasEveryone() = boardGates().size > 1
+    fun boardGates(): List<Gate> = gatesHere().filter { showMe || !isMine(infos[it.gate]) } + viaGates()
+    fun boardHasEveryone() = boardGates().count { !isVia(it.gate) } > 1
+    // 1.9.92 (user 2026-12-10): friends whose own HauntBot has no phone link are reached through a linked HauntBot in the
+    // same #haunt-bus (your own PC first). Key "via|<gate>|<name>".
+    fun isVia(key: String?) = key?.startsWith("via|") == true
+    fun realGate(key: String?): String? = if (isVia(key)) key!!.split("|")[1] else key
+    private fun viaName(key: String) = key.split("|", limit = 3)[2]
+    fun viaGates(): List<Gate> {
+        val real = gatesHere()
+        val linked = real.mapNotNull { infos[it.gate]?.name?.lowercase() }.toSet() + real.map { it.name.lowercase() }
+        val order = real.sortedBy { if (infos[it.gate]?.owner == true) 0 else 1 }
+        val out = mutableListOf<Gate>(); val seen = mutableSetOf<String>()
+        for (g in order) for (n in infos[g.gate]?.others ?: emptyList()) {
+            if (n.lowercase() in linked || !seen.add(n.lowercase())) continue
+            out += Gate("via|" + g.gate + "|" + n, "", n, "", g.guilds)
+        }
+        return out.sortedBy { it.name.lowercase() }
+    }
     fun selInfo(): Info? = selected?.let { infos[it] } ?: if (selected == "everyone") boardGates().firstNotNullOfOrNull { infos[it.gate] } else null
     fun targetName(): String? = when (selected) { null -> null; "everyone" -> "everyone"; else -> infos[selected]?.name }
     fun othersWithoutLink(): List<String> {
-        val linked = gatesHere().map { it.name.lowercase() }.toSet()
+        val linked = gatesHere().map { it.name.lowercase() }.toSet() + viaGates().map { it.name.lowercase() }
         return infos.values.flatMap { it.others }.distinct().filter { it.lowercase() !in linked }
     }
 
@@ -135,7 +151,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val g = guild ?: return
         val got = relay.ask(g, "info")
         for (a in got) if (a.data != null) infos[a.gate] = parseInfo(a.gate, a.data)
-        val alive = gatesHere().map { it.gate }.toSet()
+        val vias = viaGates()
+        for (v in vias) relay.ask(g, "info", JSONObject().put("via", v.name), gate = realGate(v.gate), first = true).firstOrNull()?.data?.let { infos[v.gate] = parseInfo(v.gate, it) }
+        val alive = gatesHere().map { it.gate }.toSet() + vias.map { it.gate }
         infos.keys.filter { it !in alive }.forEach { infos.remove(it) }
     }
     suspend fun refreshStatus() {
@@ -149,6 +167,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         }
         if (s == "everyone") { statusText = "Scares and emails go to every player in the list at once. Each one's game answers below."; return }
         val i = infos[s]
+        if (isVia(s)) {
+            val a = relay.ask(g, "status", JSONObject().put("via", viaName(s)), gate = realGate(s), first = true).firstOrNull()?.data ?: return
+            if (selected == s) statusText = a.optString("text") + "\n\n(Reached through " + (i?.viaName?.ifEmpty { null }?.let { it + "'s" } ?: "your") + " HauntBot. Voice clips, sounds and team scares need " + viaName(s) + "'s own HauntBot with Phone app on.)"
+            return
+        }
         val a = relay.ask(g, "status", JSONObject().put("self", if (i?.owner == true) "1" else "0"), gate = s, first = true).firstOrNull()?.data ?: return
         if (selected == s) statusText = (i?.let { inf -> header(inf) } ?: "") + a.optString("text")
     }
@@ -211,7 +234,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val g = guild ?: run { note("Pick a server first."); return }
         viewModelScope.launch {
             val data = JSONObject().put("name", name).put("type", 1).put("options", JSONArray(opts))
-            val (iid, err) = relay.interact(g, 2, data, gate)
+            if (isVia(gate)) data.put("phone_via", true)
+            val (iid, err) = relay.interact(g, 2, data, realGate(gate))
             if (err != null) note("Not sent: $err") else if (iid != null) { pendingIx[iid] = what; if (!msgs.any { it.key == iid }) put(Msg(iid, "", "", "$what...", emptyList(), System.currentTimeMillis(), pending = true)) }
         }
     }
@@ -253,7 +277,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (delaySecs > 0) o.add(opt("delay", delayArg(delaySecs)))
         command("haunt-email", o, "Email to " + targetName(), gateFor())
     }
-    fun cancelWaiting() = command("haunt-cancel", emptyList(), "Cancel waiting")
+    fun cancelWaiting() {
+        val s = selected
+        if (isVia(s)) command("haunt-cancel", listOf(opt("player", viaName(s!!))), "Cancel waiting", s) else command("haunt-cancel", emptyList(), "Cancel waiting")
+    }
     // 1.9.89: no PANIC for other players (only the player, on the You page for their own PC)
     fun openPot(id: String, gate: String) { val i = infos[gate] ?: return; command("haunt-pot", listOf(opt("type", id)) + (i.target?.let { listOf(opt("player", it)) } ?: emptyList()), "Fear pot for " + i.name, gate) }
     fun openVote(ids: List<String>, gate: String) {
@@ -268,6 +295,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun notify(on: Boolean) = command("haunt-notify", listOf(opt("on", on)), if (on) "Pot alerts on" else "Pot alerts off")
     fun iam(gate: String) { val i = infos[gate] ?: return; command("haunt-iam", i.target?.let { listOf(opt("player", it)) } ?: emptyList(), "This is me: " + i.name, gate) }
     fun voice(clip: JSONObject, delaySecs: Int) {
+        if (isVia(selected)) { note("Voice clips need " + targetName() + "'s own HauntBot with Phone app on."); return }
         val p = playerOpt() ?: return
         val o = p.toMutableList()
         if (delaySecs > 0) o.add(opt("delay", delayArg(delaySecs)))
@@ -281,6 +309,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun soundboard(sid: String, name: String) {
         val g = guild ?: return
         val s = selected ?: run { note("Pick a player first."); return }
+        if (isVia(s)) { note("Sounds need " + targetName() + "'s own HauntBot with Phone app on."); return }
         val args = JSONObject().put("sid", sid).put("vol", store.soundVolume.toDouble())
         val i = if (s == "everyone") null else infos[s]
         if (s == "everyone") args.put("player", "everyone") else i?.target?.let { args.put("player", it) }

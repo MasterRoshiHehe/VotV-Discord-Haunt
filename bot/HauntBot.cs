@@ -38,7 +38,7 @@ class FatalException : Exception { public FatalException(string m) : base(m) { }
 
 static partial class HauntBot
 {
-    internal const string Version = "1.9.91";
+    internal const string Version = "1.9.93";
     const string Api = "https://discord.com/api/v10";
     const string Gateway = "wss://gateway.discord.gg/?v=10&encoding=json";
 
@@ -1290,6 +1290,7 @@ static partial class HauntBot
                 else if (h.Length >= 4 && h[1] == "res")   // HB1 res <rid> <player>
                 {
                     lock (myCmds) if (!myCmds.Contains(h[2])) return;
+                    if (PhoneBusRes(h[2], h[3], rest)) { try { Http("DELETE", BusUrl("/" + mid), null, true); } catch { } return; }   // a phone scare passed on by this PC (PhoneGate.cs)
                     BoardSay("[" + h[3] + "] " + rest);
                     try { Http("DELETE", BusUrl("/" + mid), null, true); } catch { }
                 }
@@ -5038,8 +5039,9 @@ class HauntForm : Form
         if (pickPts != null && pickPts.Text != pts) pickPts.Text = pts;
     }
 
-    static string RemoteText(HauntBot.Remote r)
+    internal static string RemoteText(HauntBot.Remote r, string wk = null)   // wk: whose Spook Points to show (phone app: the phone user's)
     {
+        if (wk == null) wk = HauntBot.MyWalletKey();
         Func<string, string> v = k => r.Kv.ContainsKey(k) ? r.Kv[k] : "?";
         long ago = (long)(DateTime.UtcNow - r.Seen).TotalSeconds;
         if (!Online(r)) return r.Name + ": HauntBot is not running" + (r.Seen == DateTime.MinValue ? "." : " (last seen " + r.Seen.ToLocalTime().ToString("HH:mm") + ").");
@@ -5050,13 +5052,13 @@ class HauntForm : Form
         sb.Append("Right now: " + v("state") + "\n");
         string where = HauntBot.WhereText(r.Kv);   // 1.9.56
         if (where != "") sb.Append(where + "\n");
-        string mine = "pool_" + HauntBot.MyWalletKey();
+        string mine = "pool_" + wk;
         sb.Append("Your Spook Points here: " + (r.Kv.ContainsKey(mine) ? r.Kv[mine] : v("budget_max")) + "/" + v("budget_max") + "\n");
-        string free = HauntBot.FreeText(r.Kv, HauntBot.MyWalletKey()).Trim();
+        string free = HauntBot.FreeText(r.Kv, wk).Trim();
         if (free != "") sb.Append(free + "\n");
         var rm = r.Kv.Where(kv => kv.Key.StartsWith("held_") || kv.Key == "queue_min").ToDictionary(kv => kv.Key, kv => kv.Value);
         var rw = r.Kv.Where(kv => kv.Key.StartsWith("wait_")).Select(kv => { var p = kv.Value.Split(new[] { ' ' }, 3); long t; long.TryParse(p.Length > 1 ? p[1] : "0", out t); return p[0] + " " + Math.Max(0, t - ago) + " " + (p.Length > 2 ? p[2] : "?"); });
-        string wt = HauntBot.WaitingText(rm, ago, rw, false) + HauntBot.BonusText(r.Kv, HauntBot.MyWalletKey());
+        string wt = HauntBot.WaitingText(rm, ago, rw, false) + HauntBot.BonusText(r.Kv, wk);
         if (wt != "") sb.Append(wt.TrimStart('\n') + "\n");
         string heat = (HauntBot.HeatText(r.Kv) + HauntBot.CaughtText(r.Kv) + HauntBot.TeaseText(new Dictionary<string, string>(r.Kv), ago)).Trim();
         if (heat != "") sb.Append(heat + "\n");

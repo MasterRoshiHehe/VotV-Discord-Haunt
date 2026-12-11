@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.9.93
+- **Sikke behind you no longer just stands there.** Each time he picks one of 7 endings: gone in a shadow poof with a sound, charges you (knock-down + SHOCK), runs away, runs away and turns up behind you again later, crawls off on all fours, follows you (right behind you every time you look away), or says something and vanishes. Never noticed for 25 s: the ending happens anyway.
+- Same for "closer every time" and "behind you, then closer": if you stop looking for 20 s, walk 10 m away, or the time runs out, he takes one of those endings instead of waiting forever.
+- F7 > Haunt settings: "Sikke behind you ending: ..." switches each ending on or off, plus speeds, distances and times. F7 Tests has one row per ending.
+
+## 1.9.92
+- **Phone app reaches every friend.** Friends who play with HauntBot but never turned on "Phone app" now show on the phone's
+  Player board too. Your own HauntBot passes the scare on to them through #haunt-bus, the same way the window does, and it uses
+  your own Spook Points. Your friends don't need to update or change anything. Spooks, random spooks, emails, waiting and
+  Cancel waiting work; voice clips, sounds and team scares still need the friend's own HauntBot with Phone app on.
+
 ## 1.9.91
 - **Your Spook Points at the top.** The HauntBot window shows "Spook Points 4/10" in gold in the title row of the Player board
   (between "Player board" and "How to") and of the Pick a scare page, so you see it while you browse scares. The phone app shows it

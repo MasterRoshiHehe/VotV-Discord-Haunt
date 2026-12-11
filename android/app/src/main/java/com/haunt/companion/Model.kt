@@ -13,7 +13,7 @@ data class Info(
     val me: Boolean, val owner: Boolean, val notify: Boolean, val role: String, val maxDelay: Int, val perFriend: Int, val cooldown: Int,
     val skipMax: String, val voiceSeconds: Int, val clipMb: Int, val emailFrom: List<String>, val help: List<String>,
     val pooled: Set<String>, val noPot: Set<String>, val tiers: List<Tier>, val baseTiers: List<Tier>, val base: Map<String, Int>,
-    val others: List<String>, val bot: String,
+    val others: List<String>, val bot: String, val via: Boolean = false, val viaName: String = "",
 ) {
     // player: option value for commands ("" = this PC has no player name: the command goes without player:)
     val target: String? get() = player.ifEmpty { null }
@@ -40,7 +40,7 @@ fun parseInfo(gate: String, o: JSONObject): Info {
         o.optInt("per_friend", 3), o.optInt("cooldown", 10), o.optString("skip_max", "5"), o.optInt("voice_seconds", 10), o.optInt("clip_mb", 8),
         strList(o.optJSONArray("email_from")), strList(o.optJSONArray("help")), strList(o.optJSONArray("pooled")).toSet(), strList(o.optJSONArray("no_pot")).toSet(),
         tiers(o.optJSONObject("tiers"), fresh), tiers(o.optJSONObject("base_tiers"), fresh), b?.keys()?.asSequence()?.associateWith { b.optInt(it) } ?: emptyMap(),
-        strList(o.optJSONArray("others")), o.optString("bot"))
+        strList(o.optJSONArray("others")), o.optString("bot"), o.optBoolean("via"), o.optString("via_name"))
 }
 
 data class PotOpt(val id: String, val label: String, val sum: Int, val price: Int, val mine: Int, val who: String)
